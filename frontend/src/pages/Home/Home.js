@@ -59,7 +59,7 @@ const Home = () => {
       <div className="home-grid">
         <div className="home-card">
           <div className="home-card-content">
-            <HistoriqueArriveesChart />
+            <HistoriqueArriveesChart compact />
           </div>
         </div>
       </div>

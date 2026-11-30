@@ -48,9 +48,9 @@
   --hac-kpi-bg: linear-gradient(135deg, var(--color-warning-subtle), var(--color-warning-subtle));
 }
 
-.hac-kpi--info {
-  --hac-kpi-icon: linear-gradient(135deg, var(--color-sky), var(--color-sky-light));
-  --hac-kpi-bg: linear-gradient(135deg, var(--color-sky-subtle), var(--color-sky-soft));
+.hac-kpi--danger {
+  --hac-kpi-icon: linear-gradient(135deg, var(--color-rose), var(--color-rose-border));
+  --hac-kpi-bg: linear-gradient(135deg, var(--color-rose-soft), var(--color-danger-subtle));
 }
 
 .hac-kpi__icon {
@@ -90,12 +90,34 @@
   border-radius: var(--radius-sm);
 }
 
+/* Liste des produits de la courbe de stock : noms longs tronqués */
+.hac-chart-select--produit {
+  max-width: 260px;
+  text-overflow: ellipsis;
+}
+
 .hac-chart-count {
   font-size: 0.72rem;
   font-weight: 700;
   border: 1px solid var(--color-border);
 }
 
+/* Lien vers la page complète (version compacte de l'accueil) */
+.hac-detail-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--color-primary);
+  text-decoration: none;
+}
+
+.hac-detail-link:hover,
+.hac-detail-link:focus-visible {
+  text-decoration: underline;
+}
+
 .hac-chart-area {
-  height: 400px;
+  height: 340px;
 }

@@ -305,7 +305,7 @@ const HistoriqueArrivees = () => {
             <div className="mb-4">
                 <div className="border-0 shadow-lg ha-card">
                     <div className="p-3 p-md-4 p-lg-5">
-                        <HistoriqueArriveesChart data={data} />
+                        <HistoriqueArriveesChart data={data} loading={loading} />
                     </div>
                 </div>
             </div>

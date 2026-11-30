@@ -21,13 +21,16 @@ router.get('/', authenticateToken, ensureActiveUser, asyncHandler(async (req, re
             produit: {  // 'produit' est le nom du champ de relation (singulier)
                 select: {
                     nom_produit: true,
-                    quantite_en_stock: true
+                    quantite_en_stock: true,
+                    seuil_alerte: true
                 }
             }
         },
-        orderBy: {
-            date_arrivee: 'desc'
-        }
+        // id_arrivage départage les lignes de même date (ordre d'écriture)
+        orderBy: [
+            { date_arrivee: 'desc' },
+            { id_arrivage: 'desc' }
+        ]
     });
     
     // Transformer les données pour le frontend
@@ -40,7 +43,9 @@ router.get('/', authenticateToken, ensureActiveUser, asyncHandler(async (req, re
         ancienne_date_stock: item.ancienne_date_stock,
         remarque: item.remarque,
         nom_produit: item.produit?.nom_produit || 'Produit inconnu',
-        quantite_en_stock: item.produit?.quantite_en_stock || 0
+        quantite_en_stock: item.produit?.quantite_en_stock ?? 0,
+        // null = pas de seuil défini pour ce produit (aucune alerte)
+        seuil_alerte: item.produit?.seuil_alerte ?? null
     }));
     
     res.status(200).json(formattedData);
