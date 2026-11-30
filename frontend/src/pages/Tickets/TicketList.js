@@ -20,7 +20,7 @@ import './Tickets.css';
 import AppModal from '../../components/AppModal/AppModal';
 import PageHeader from '../../components/PageHeader/PageHeader';
 import { tableStyles, paginationOptions } from '../../styles/dataTableTheme';
-import { getTickets, deleteTicket, fetchAllMaterielsIt, assignTicket, fetchCommentaires, fetchCommentairesByTicket, addCommentaire, deleteCommentaire } from '../../services/api';
+import { getTickets, deleteTicket, fetchAllMaterielsIt, assignTicket, fetchCommentairesByTicket, addCommentaire, deleteCommentaire } from '../../services/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { hasPermission, PERMISSIONS } from '../../config/api';
 
@@ -174,25 +174,7 @@ const TicketList = () => {
     setError(null);
     try {
       const data = await getTickets();
-      const ticketsList = Array.isArray(data) ? data : (data.tickets || []);
-      let commentCountMap = {};
-      try {
-        const allComments = await fetchCommentaires();
-        const commentsList = Array.isArray(allComments) ? allComments : (allComments.commentaires || allComments.data || []);
-        if (Array.isArray(commentsList)) {
-          commentCountMap = commentsList.reduce((acc, c) => {
-            const key = c.idTicket;
-            acc[key] = (acc[key] || 0) + 1;
-            return acc;
-          }, {});
-        }
-      } catch (cErr) {
-        console.error('Erreur fetchCommentaires:', cErr);
-      }
-      setTickets(ticketsList.map((t) => ({
-        ...t,
-        commentairesCount: commentCountMap[t.idTicket] || 0,
-      })));
+      setTickets(Array.isArray(data) ? data : (data.tickets || []));
     } catch (err) {
       console.error('Erreur getTickets:', err);
       setError(err.message || 'Erreur lors du chargement des tickets.');

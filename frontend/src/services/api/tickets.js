@@ -48,16 +48,6 @@ export const deleteTicket = async (id) => {
   }
 };
 
-export const fetchCommentaires = async () => {
-  const response = await apiClient.get('/commentaires');
-  return response.data;
-};
-
-export const getCommentaireById = async (commentId) => {
-  const response = await apiClient.get(`/commentaires/${commentId}`);
-  return response.data;
-};
-
 // 'commentData' doit contenir : contenu, idTicket (l'auteur est l'utilisateur connecté, déduit côté serveur)
 export const addCommentaire = async (commentData) => {
   const response = await apiClient.post('/commentaires', commentData);
