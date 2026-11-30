@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useMemo, useCallback } from 'react';
 import DataTable from 'react-data-table-component';
+import { useSearchParams } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import { Alert, Spinner } from 'react-bootstrap';
@@ -47,7 +48,9 @@ const UsersManager = () => {
     const [users, setUsers] = useState([]);
     const [allMateriels, setAllMateriels] = useState([]);
     const [loading, setLoading] = useState(true);
-    const [filterText, setFilterText] = useState('');
+    // ?recherche=… pré-remplit la recherche (liens « À traiter » de l'accueil)
+    const [searchParams] = useSearchParams();
+    const [filterText, setFilterText] = useState(() => searchParams.get('recherche') || '');
     const [filterEquipe, setFilterEquipe] = useState('');
     const [filterLocal, setFilterLocal] = useState('');
     const [filterRole, setFilterRole] = useState('');
@@ -122,7 +125,7 @@ const UsersManager = () => {
             const equipeLower = equipe.toLowerCase();
             const local = user.materiel?.local?.nom_local || '';
             const localLower = local.toLowerCase();
-            const idN = user.materiel?.id_n?.toString().toLowerCase() || '';
+            const idN = (user.materiel?.id_n ?? user.id_n)?.toString().toLowerCase() || '';
             const email1 = getPrimaryEmail(user);
             const email2 = getSecondaryEmail(user);
             const role = user.role?.toLowerCase() || '';

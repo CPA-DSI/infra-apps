@@ -77,6 +77,7 @@
 /* --- Icon Button --- */
 .mailchart-icon-button {
   background: rgba(102, 126, 234, 0.1);
+  border: none;
   padding: 10px;
   border-radius: 12px;
   display: flex;
@@ -87,7 +88,12 @@
   color: var(--mc-text);
 }
 
-.mailchart-icon-button:hover {
+.mailchart-icon-button:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.mailchart-icon-button:hover:not(:disabled) {
   background: rgba(102, 126, 234, 0.2);
   transform: scale(1.05);
 }
@@ -108,15 +114,8 @@
   padding: 18px 12px;
   border-radius: 18px;
   text-align: center;
-  transition: all 0.3s ease;
   box-shadow: 0 4px 15px rgba(0, 0, 0, 0.05);
   border: 1px solid rgba(0, 0, 0, 0.03);
-  cursor: pointer;
-}
-
-.mailchart-metric-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 8px 25px rgba(0, 0, 0, 0.1);
 }
 
 .mailchart-metric-header {
@@ -156,38 +155,6 @@
 .mailchart-metric-card--amber .mailchart-metric-value { color: var(--mc-amber); }
 .mailchart-metric-card--green .mailchart-metric-value { color: var(--mc-green); }
 .mailchart-metric-card--red .mailchart-metric-value { color: var(--mc-red); }
-
-/* --- Total Footer --- */
-.mailchart-total-footer {
-  margin-top: 20px;
-  background: linear-gradient(135deg, var(--mc-purple) 0%, var(--mc-violet) 100%);
-  color: white;
-  padding: 18px 22px;
-  border-radius: 18px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-weight: 600;
-  font-size: 0.875rem;
-  box-shadow: 0 8px 25px rgba(102, 126, 234, 0.35);
-}
-
-.mailchart-total-left {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  text-transform: uppercase;
-  letter-spacing: 1px;
-}
-
-.mailchart-total-value {
-  font-size: 1.375rem;
-  font-weight: 700;
-  letter-spacing: 1px;
-  background: rgba(255, 255, 255, 0.2);
-  padding: 6px 14px;
-  border-radius: 12px;
-}
 
 /* --- Loading Container --- */
 .mailchart-loading-container {
@@ -251,13 +218,16 @@
 }
 
 /* --- Chart Container --- */
+/* width: 100% : ApexCharts calcule sa largeur sur ce conteneur, qui sinon se
+   réduirait à son contenu dans une colonne flex centrée */
 .mailchart-chart-container {
   position: relative;
+  width: 100%;
   margin-top: 20px;
 }
 
-/* --- Donut Grid (deux graphiques côte à côte) --- */
-.mailchart-donut-grid {
+/* --- Grille des deux graphiques côte à côte --- */
+.mailchart-chart-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 24px;
@@ -265,14 +235,14 @@
   margin-bottom: 20px;
 }
 
-.mailchart-donut-item {
+.mailchart-chart-item {
   display: flex;
   flex-direction: column;
   align-items: center;
 }
 
 @media (max-width: 768px) {
-  .mailchart-donut-grid {
+  .mailchart-chart-grid {
     grid-template-columns: 1fr;
     gap: 20px;
   }
@@ -308,4 +278,143 @@
   font-weight: 600;
   color: var(--mc-text-muted);
   margin-top: 2px;
+}
+
+/* --- Icône d'actualisation en cours --- */
+.mailchart-spin {
+  animation: spin 1s linear infinite;
+}
+
+/* --- Erreur d'actualisation (données précédentes conservées) --- */
+.mailchart-inline-error {
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--color-danger-soft);
+  color: var(--color-danger-dark);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+/* --- Graphique sans données --- */
+.mailchart-empty {
+  height: 320px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--mc-text-muted);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+/* --- Bloc « À traiter » --- */
+.mailchart-issues {
+  margin-top: 20px;
+  padding-top: 20px;
+  border-top: 1px solid var(--mc-border);
+}
+
+.mailchart-issues .mailchart-section-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.mailchart-issues-total {
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--color-warning-soft);
+  color: var(--color-warning-dark);
+}
+
+.mailchart-issues-total--ok {
+  background: var(--color-success-soft);
+  color: var(--color-success-dark);
+}
+
+.mailchart-issues-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+}
+
+.mailchart-issue {
+  background: linear-gradient(145deg, var(--color-bg) 0%, var(--color-bg-alt) 100%);
+  border: 1px solid var(--mc-border);
+  border-radius: 14px;
+}
+
+.mailchart-issue-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  font-size: 0.8125rem;
+  color: var(--mc-text);
+}
+
+summary.mailchart-issue-row {
+  cursor: pointer;
+  list-style: none;
+}
+
+summary.mailchart-issue-row::-webkit-details-marker {
+  display: none;
+}
+
+.mailchart-issue-row--ok {
+  color: var(--mc-text-muted);
+}
+
+.mailchart-issue-label {
+  flex: 1;
+  font-weight: 500;
+}
+
+.mailchart-issue-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.mailchart-issue-dot--amber { background: var(--mc-amber); }
+.mailchart-issue-dot--red { background: var(--mc-red); }
+.mailchart-issue-dot--ok { background: var(--mc-green); }
+
+.mailchart-issue-count {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.mailchart-issue-count--amber { color: var(--mc-amber); }
+.mailchart-issue-count--red { color: var(--mc-red); }
+
+.mailchart-issue-users {
+  margin: 0;
+  padding: 0 14px 12px 32px;
+  max-height: 180px;
+  overflow-y: auto;
+  font-size: 0.8125rem;
+  color: var(--mc-text-muted);
+}
+
+.mailchart-issue-users li {
+  padding: 2px 0;
+}
+
+.mailchart-issue-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.mailchart-issue-link:hover,
+.mailchart-issue-link:focus-visible {
+  color: var(--mc-purple);
+  text-decoration: underline;
 }

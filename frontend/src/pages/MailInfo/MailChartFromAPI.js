@@ -1,22 +1,15 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import Chart from 'react-apexcharts';
+import { Link } from 'react-router-dom';
 import { fetchUsers } from '../../services/api';
 import { ROLES } from '../../config/api';
 import { cssVar } from '../../styles/cssVar';
 import './MailChartFromAPI.css';
 
-const sampleUsers = [
-  { id_n: 1, role: 'IT_ADMIN', emails: [{ is_verified: true, is_primary: true }, { is_verified: false, is_primary: false }] },
-  { id_n: 2, role: 'IT_ADMIN', emails: [{ is_verified: true, is_primary: true }] },
-  { id_n: 3, role: 'DIRECTION', emails: [{ is_verified: true, is_primary: true }, { is_verified: true, is_primary: false }] },
-  { id_n: 4, role: 'DIRECTION', emails: [{ is_verified: false, is_primary: true }] },
-  { id_n: 5, role: 'USER', emails: [{ is_verified: true, is_primary: true }] },
-  { id_n: 6, role: 'USER', emails: [{ is_verified: false, is_primary: true }, { is_verified: false, is_primary: false }] },
-  { id_n: 7, role: 'USER', emails: [{ is_verified: true, is_primary: true }] },
-  { id_n: 8, role: 'USER', emails: [{ is_verified: false, is_primary: true }] },
-  { id_n: 9, role: 'USER', emails: [] },
-  { id_n: 10, role: 'DIRECTION', emails: [{ is_verified: true, is_primary: true }, { is_verified: true, is_primary: false }] },
-];
+const FONT_FAMILY = "'Inter Variable', system-ui, sans-serif";
+
+// Même cadence que le tableau de bord Interventions
+export const ACTUALISATION_MS = 5 * 60 * 1000;
 
 // Couleurs du thème (ApexCharts a besoin de valeurs résolues)
 const getMailChartColors = () => ({
@@ -24,96 +17,98 @@ const getMailChartColors = () => ({
   textSub: cssVar('--color-text-sub'),
   textMuted: cssVar('--color-text-muted'),
   border: cssVar('--color-border'),
-  borderStrong: cssVar('--color-border-strong'),
   bg: cssVar('--color-bg'),
   brandStart: cssVar('--color-brand-start'),
   brandEnd: cssVar('--color-brand-end'),
+  // Une même donnée garde la même teinte dans les cartes et les graphiques
+  verified: cssVar('--color-success'),
+  unverified: cssVar('--color-warning'),
+  noEmail: cssVar('--color-danger'),
 });
 
-// Teintes du widget (vérifiés / non vérifiés / sans email), lues dans le thème
-const VERIFIED_COLOR = cssVar('--color-success');
-const UNVERIFIED_COLOR = cssVar('--color-danger');
-const NO_EMAIL_COLOR = cssVar('--color-text-muted');
+const pct = (num, den) => (den > 0 ? Math.round((num / den) * 100) : 0);
+const plural = (n, word) => `${n} ${word}${n > 1 ? 's' : ''}`;
+const userLabel = (user) => user.materiel?.utilisateur || `N° ${user.id_n}`;
+// Lien vers MailInfo, recherche pré-remplie (nom, sinon numéro)
+const userLink = (user) =>
+  `/MailInfo?${new URLSearchParams({ recherche: user.materiel?.utilisateur || String(user.id_n) })}`;
+const formatTime = (date) => date?.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 
-const donutOptions = (c, colors, labels) => ({
-  chart: {
-    type: 'donut',
-    fontFamily: "'Inter Variable', system-ui, sans-serif",
-    animations: { enabled: true, easing: 'easeinout', speed: 800 },
-  },
-  colors,
-  labels,
-  dataLabels: {
-    enabled: true,
-    formatter: (val) => `${Number.isFinite(val) ? val.toFixed(1) : '0'}%`,
-    style: { fontSize: '11px', colors: [c.bg] },
-  },
-  plotOptions: {
-    pie: {
-      donut: {
-        size: '68%',
-        labels: {
-          show: true,
-          name: { show: true, color: c.textSub, fontSize: '12px' },
-          value: {
-            show: true,
-            color: c.text,
-            fontSize: '14px',
-            fontWeight: 700,
-            formatter: (val) => `${val}`,
-          },
-          total: {
-            show: true,
-            label: 'Total',
-            color: c.textSub,
-            formatter: (w) => w.globals.seriesTotals.reduce((a, b) => a + b, 0),
-          },
-        },
-      },
-    },
-  },
-  tooltip: { theme: 'dark', y: { formatter: (val) => `${val} emails` } },
-  legend: { show: true, position: 'bottom', fontSize: '12px', markers: { width: 10, height: 10, radius: 2 } },
-  stroke: { width: 2, colors: [c.bg] },
-});
+// Tranches du graphique « emails par utilisateur »
+const EMAIL_COUNT_BUCKETS = ['0', '1', '2', '3+'];
+const bucketOf = (count) => (count >= 3 ? '3+' : String(count));
+
+const RefreshIcon = ({ spinning = false }) => (
+  <svg
+    aria-hidden="true"
+    width="16"
+    height="16"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    className={spinning ? 'mailchart-spin' : undefined}
+  >
+    <polyline points="23 4 23 10 17 10" />
+    <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
+  </svg>
+);
+
+const MailIcon = () => (
+  <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+    <rect x="2" y="4" width="20" height="16" rx="2" />
+    <path d="M22 7l-10 7L2 7" />
+  </svg>
+);
 
 const MailChartFromAPI = () => {
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
   const [lastUpdated, setLastUpdated] = useState(null);
 
-  useEffect(() => {
-    loadData();
-  }, []);
-
-  const loadData = async () => {
-    setLoading(true);
+  // Premier chargement : écran de chargement. Actualisation : les graphiques
+  // restent affichés, seule l'icône du bouton tourne.
+  const loadData = useCallback(async ({ silent = false } = {}) => {
+    if (silent) setRefreshing(true);
+    else setLoading(true);
     setError(null);
     try {
       const data = await fetchUsers();
-      if (data && data.length > 0) {
-        setUsers(data);
-      } else {
-        setUsers(sampleUsers);
-      }
+      setUsers(Array.isArray(data) ? data : []);
       setLastUpdated(new Date());
     } catch (err) {
       setError(err.message || 'Erreur lors du chargement des données');
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    loadData();
+    const timer = setInterval(() => loadData({ silent: true }), ACTUALISATION_MS);
+    return () => clearInterval(timer);
+  }, [loadData]);
+
+  // Les comptes désactivés ne comptent ni dans les statistiques ni dans les anomalies
+  const activeUsers = useMemo(() => users.filter((u) => u.is_active !== false), [users]);
+  const inactiveCount = users.length - activeUsers.length;
 
   const emailStats = useMemo(() => {
     let verified = 0;
     let unverified = 0;
-    let primaryCount = 0;
-    let secondaryCount = 0;
-    const emailCountByUser = {};
+    const emailCountBuckets = Object.fromEntries(EMAIL_COUNT_BUCKETS.map((b) => [b, 0]));
     const roleCounts = {};
+    const issues = {
+      noEmail: [],
+      primaryUnverified: [],
+      noPrimary: [],
+      multiplePrimary: [],
+    };
 
-    users.forEach((user) => {
+    activeUsers.forEach((user) => {
       const emails = user.emails || [];
       const role = user.role || 'USER';
 
@@ -129,16 +124,22 @@ const MailChartFromAPI = () => {
           unverified++;
           roleCounts[role].unverified++;
         }
-
-        if (email.is_primary) {
-          primaryCount++;
-        } else {
-          secondaryCount++;
-        }
       });
 
-      const count = emails.length;
-      emailCountByUser[count] = (emailCountByUser[count] || 0) + 1;
+      emailCountBuckets[bucketOf(emails.length)]++;
+
+      // Anomalies à traiter
+      const primaries = emails.filter((e) => e.is_primary);
+      if (emails.length === 0) {
+        issues.noEmail.push(user);
+      } else if (primaries.length === 0) {
+        issues.noPrimary.push(user);
+      } else if (primaries.length > 1) {
+        issues.multiplePrimary.push(user);
+      }
+      if (primaries.some((e) => !e.is_verified)) {
+        issues.primaryUnverified.push(user);
+      }
     });
 
     const knownRoles = Object.keys(ROLES);
@@ -155,67 +156,132 @@ const MailChartFromAPI = () => {
     return {
       verified,
       unverified,
-      primaryCount,
-      secondaryCount,
-      emailCountByUser,
+      emailCountBuckets,
       roleBreakdown,
+      issues,
+      // Un utilisateur peut cumuler plusieurs anomalies : on compte aussi les personnes
+      usersWithIssues: new Set(Object.values(issues).flat().map((u) => u.id_n)).size,
       totalEmails: verified + unverified,
-      totalUsers: users.length,
-      usersWithoutEmail: emailCountByUser[0] || 0,
-      usersWithMultipleEmails: Object.entries(emailCountByUser)
-        .filter(([count]) => parseInt(count) > 1)
-        .reduce((sum, [, nb]) => sum + nb, 0),
+      totalUsers: activeUsers.length,
+      usersWithoutEmail: emailCountBuckets['0'],
+      usersWithMultipleEmails: emailCountBuckets['2'] + emailCountBuckets['3+'],
     };
-  }, [users]);
-
-  const pct = (num, den) => (den > 0 ? Math.round((num / den) * 100) : 0);
+  }, [activeUsers]);
 
   const chartColors = useMemo(() => getMailChartColors(), []);
 
+  // --- Donut : statut de vérification (emails uniquement) ---
   const donutVerificationOptions = useMemo(
-    () => donutOptions(
-      chartColors,
-      [VERIFIED_COLOR, UNVERIFIED_COLOR, NO_EMAIL_COLOR],
-      ['Vérifiés', 'Non vérifiés', 'Sans email']
-    ),
-    [chartColors]
-  );
-
-  const donutPrimaryOptions = useMemo(
-    () => donutOptions(
-      chartColors,
-      [chartColors.brandStart, chartColors.brandEnd, chartColors.borderStrong],
-      ['Email principal', 'Email secondaire', 'Aucun email']
-    ),
+    () => ({
+      chart: {
+        type: 'donut',
+        fontFamily: FONT_FAMILY,
+        animations: { enabled: true, easing: 'easeinout', speed: 800 },
+      },
+      colors: [chartColors.verified, chartColors.unverified],
+      labels: ['Vérifiés', 'Non vérifiés'],
+      dataLabels: {
+        enabled: true,
+        formatter: (val) => `${Number.isFinite(val) ? val.toFixed(1) : '0'}%`,
+        style: { fontSize: '11px', colors: [chartColors.bg] },
+      },
+      plotOptions: {
+        pie: {
+          donut: {
+            size: '68%',
+            labels: {
+              show: true,
+              name: { show: true, color: chartColors.textSub, fontSize: '12px' },
+              value: {
+                show: true,
+                color: chartColors.text,
+                fontSize: '14px',
+                fontWeight: 700,
+                formatter: (val) => `${val}`,
+              },
+              total: {
+                show: true,
+                label: 'Emails',
+                color: chartColors.textSub,
+                formatter: (w) => w.globals.seriesTotals.reduce((a, b) => a + b, 0),
+              },
+            },
+          },
+        },
+      },
+      tooltip: { theme: 'dark', y: { formatter: (val) => plural(val, 'email') } },
+      legend: { show: true, position: 'bottom', fontSize: '12px', markers: { width: 10, height: 10, radius: 2 } },
+      stroke: { width: 2, colors: [chartColors.bg] },
+    }),
     [chartColors]
   );
 
   const donutVerificationSeries = useMemo(
-    () => [emailStats.verified, emailStats.unverified, emailStats.usersWithoutEmail],
+    () => [emailStats.verified, emailStats.unverified],
     [emailStats]
   );
 
-  const donutPrimarySeries = useMemo(
-    () => [emailStats.primaryCount, emailStats.secondaryCount, emailStats.usersWithoutEmail],
-    [emailStats]
+  // --- Barres : nombre d'emails par utilisateur ---
+  const barEmailCountOptions = useMemo(
+    () => ({
+      chart: {
+        type: 'bar',
+        fontFamily: FONT_FAMILY,
+        animations: { enabled: true, easing: 'easeinout', speed: 800 },
+        toolbar: { show: false },
+      },
+      // « 0 email » ressort en rouge, les autres tranches dans la couleur de marque
+      colors: [chartColors.noEmail, chartColors.brandStart, chartColors.brandStart, chartColors.brandStart],
+      plotOptions: {
+        bar: { borderRadius: 6, columnWidth: '50%', distributed: true },
+      },
+      dataLabels: {
+        enabled: true,
+        style: { fontSize: '11px', colors: [chartColors.bg] },
+      },
+      legend: { show: false },
+      xaxis: {
+        categories: EMAIL_COUNT_BUCKETS.map((b) => (b === '1' || b === '0' ? `${b} email` : `${b} emails`)),
+        labels: { style: { fontSize: '11px', colors: chartColors.textSub, fontWeight: 500 } },
+        axisBorder: { show: false },
+        axisTicks: { show: false },
+      },
+      yaxis: {
+        labels: {
+          style: { fontSize: '11px', colors: chartColors.textSub },
+          formatter: (val) => (Number.isInteger(val) ? val : ''),
+        },
+        title: { text: 'Utilisateurs', style: { fontSize: '11px', color: chartColors.textMuted } },
+      },
+      tooltip: {
+        theme: 'dark',
+        y: {
+          formatter: (val) => `${plural(val, 'utilisateur')} (${pct(val, emailStats.totalUsers)}%)`,
+        },
+      },
+      grid: { borderColor: chartColors.border, strokeDashArray: 4 },
+    }),
+    [chartColors, emailStats.totalUsers]
   );
 
+  const barEmailCountSeries = useMemo(
+    () => [{ name: 'Utilisateurs', data: EMAIL_COUNT_BUCKETS.map((b) => emailStats.emailCountBuckets[b]) }],
+    [emailStats.emailCountBuckets]
+  );
+
+  // --- Barres empilées : vérification par rôle ---
   const barRoleOptions = useMemo(
     () => ({
       chart: {
         type: 'bar',
-        fontFamily: "'Inter Variable', system-ui, sans-serif",
+        fontFamily: FONT_FAMILY,
         animations: { enabled: true, easing: 'easeinout', speed: 800 },
         toolbar: { show: false },
         stacked: true,
       },
-      colors: [VERIFIED_COLOR, UNVERIFIED_COLOR],
+      colors: [chartColors.verified, chartColors.unverified],
       plotOptions: {
-        bar: {
-          borderRadius: 6,
-          horizontal: false,
-          columnWidth: '45%',
-        },
+        bar: { borderRadius: 6, horizontal: false, columnWidth: '45%' },
       },
       dataLabels: { enabled: false },
       xaxis: {
@@ -225,10 +291,23 @@ const MailChartFromAPI = () => {
         axisTicks: { show: false },
       },
       yaxis: {
-        labels: { style: { fontSize: '11px', colors: chartColors.textSub } },
+        labels: {
+          style: { fontSize: '11px', colors: chartColors.textSub },
+          formatter: (val) => (Number.isInteger(val) ? val : ''),
+        },
         title: { text: "Nombre d'emails", style: { fontSize: '11px', color: chartColors.textMuted } },
       },
-      tooltip: { theme: 'dark', y: { formatter: (val) => `${val} emails` } },
+      tooltip: {
+        theme: 'dark',
+        y: {
+          // Taux rapporté au total du rôle : lisible même pour un petit effectif
+          formatter: (val, { dataPointIndex }) => {
+            const r = emailStats.roleBreakdown[dataPointIndex];
+            const total = r ? r.verified + r.unverified : 0;
+            return `${plural(val, 'email')} (${pct(val, total)}%)`;
+          },
+        },
+      },
       legend: { show: true, position: 'top', fontSize: '11px', markers: { width: 10, height: 10, radius: 2 } },
       grid: { borderColor: chartColors.border, strokeDashArray: 4 },
     }),
@@ -245,12 +324,7 @@ const MailChartFromAPI = () => {
 
   const metricCards = useMemo(
     () => [
-      {
-        label: 'Total Emails',
-        value: emailStats.totalEmails,
-        icon: '📧',
-        colorClass: 'purple',
-      },
+      { label: 'Total Emails', value: emailStats.totalEmails, icon: '📧', colorClass: 'purple' },
       {
         label: 'Vérifiés',
         value: emailStats.verified,
@@ -283,23 +357,36 @@ const MailChartFromAPI = () => {
     [emailStats]
   );
 
+  const issueItems = useMemo(
+    () => [
+      { key: 'primaryUnverified', label: 'Email principal non vérifié', tone: 'amber', users: emailStats.issues.primaryUnverified },
+      { key: 'noEmail', label: 'Sans email', tone: 'red', users: emailStats.issues.noEmail },
+      { key: 'noPrimary', label: 'Aucun email principal', tone: 'red', users: emailStats.issues.noPrimary },
+      { key: 'multiplePrimary', label: 'Plusieurs emails principaux', tone: 'red', users: emailStats.issues.multiplePrimary },
+    ],
+    [emailStats.issues]
+  );
+  const totalIssues = issueItems.reduce((sum, item) => sum + item.users.length, 0);
+
+  const header = (subtitle, actions = null) => (
+    <div className="mailchart-header">
+      <div className="mailchart-header-left">
+        <div className="mailchart-icon-box">
+          <MailIcon />
+        </div>
+        <div>
+          <h3 className="mailchart-title">Statistiques Emails</h3>
+          <p className="mailchart-subtitle">{subtitle}</p>
+        </div>
+      </div>
+      {actions}
+    </div>
+  );
+
   if (loading) {
     return (
       <div className="mailchart-container">
-        <div className="mailchart-header">
-          <div className="mailchart-header-left">
-            <div className="mailchart-icon-box">
-              <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <rect x="2" y="4" width="20" height="16" rx="2" />
-                <path d="M22 7l-10 7L2 7" />
-              </svg>
-            </div>
-            <div>
-              <h3 className="mailchart-title">Statistiques Emails</h3>
-              <p className="mailchart-subtitle">Chargement des données...</p>
-            </div>
-          </div>
-        </div>
+        {header('Chargement des données...')}
         <div className="mailchart-loading-container">
           <div className="mailchart-spinner" />
           <p className="mailchart-loading-text">Chargement des statistiques emails...</p>
@@ -308,31 +395,14 @@ const MailChartFromAPI = () => {
     );
   }
 
-  if (error) {
+  if (error && users.length === 0) {
     return (
       <div className="mailchart-container">
-        <div className="mailchart-header">
-          <div className="mailchart-header-left">
-            <div className="mailchart-icon-box">
-              <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <circle cx="12" cy="12" r="10" />
-                <line x1="12" y1="8" x2="12" y2="12" />
-                <line x1="12" y1="16" x2="12.01" y2="16" />
-              </svg>
-            </div>
-            <div>
-              <h3 className="mailchart-title">Statistiques Emails</h3>
-              <p className="mailchart-subtitle">Erreur de chargement</p>
-            </div>
-          </div>
-        </div>
+        {header('Erreur de chargement')}
         <div className="mailchart-error-container">
           <p className="mailchart-error-message">{error}</p>
-          <button type="button" className="mailchart-retry-button" onClick={loadData}>
-            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <polyline points="23 4 23 10 17 10" />
-              <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
-            </svg>
+          <button type="button" className="mailchart-retry-button" onClick={() => loadData()}>
+            <RefreshIcon />
             Réessayer
           </button>
         </div>
@@ -340,39 +410,59 @@ const MailChartFromAPI = () => {
     );
   }
 
-  return (
-    <div className="mailchart-container">
-      <div className="mailchart-header">
-        <div className="mailchart-header-left">
-          <div className="mailchart-icon-box">
-            <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <rect x="2" y="4" width="20" height="16" rx="2" />
-              <path d="M22 7l-10 7L2 7" />
-            </svg>
-          </div>
-          <div>
-            <h3 className="mailchart-title">Statistiques Emails</h3>
-            <p className="mailchart-subtitle">{emailStats.totalUsers} utilisateurs · {emailStats.totalEmails} emails</p>
-          </div>
-        </div>
-        <div className="mailchart-footer-right">
-          {lastUpdated && (
-            <span className="mailchart-timestamp">
-              Maj {lastUpdated.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}
-            </span>
-          )}
-          <button type="button" className="mailchart-icon-button" onClick={loadData} title="Actualiser" aria-label="Actualiser">
-            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <polyline points="23 4 23 10 17 10" />
-              <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
-            </svg>
-          </button>
+  const headerActions = (
+    <div className="mailchart-footer-right">
+      {lastUpdated && (
+        <span className="mailchart-timestamp">Maj {formatTime(lastUpdated)}</span>
+      )}
+      <button
+        type="button"
+        className="mailchart-icon-button"
+        onClick={() => loadData({ silent: true })}
+        disabled={refreshing}
+        title="Actualiser"
+        aria-label="Actualiser"
+      >
+        <RefreshIcon spinning={refreshing} />
+      </button>
+    </div>
+  );
+
+  if (activeUsers.length === 0) {
+    return (
+      <div className="mailchart-container">
+        {header('Aucune donnée', headerActions)}
+        <div className="mailchart-error-container">
+          <p className="mailchart-error-message">
+            {users.length === 0 ? 'Aucun utilisateur enregistré.' : 'Aucun utilisateur actif.'}
+          </p>
         </div>
       </div>
+    );
+  }
+
+  const subtitle = [
+    emailStats.totalUsers > 1
+      ? `${emailStats.totalUsers} utilisateurs actifs`
+      : `${emailStats.totalUsers} utilisateur actif`,
+    plural(emailStats.totalEmails, 'email'),
+    inactiveCount > 1 && `${inactiveCount} comptes désactivés exclus`,
+    inactiveCount === 1 && '1 compte désactivé exclu',
+  ].filter(Boolean).join(' · ');
+
+  return (
+    <div className="mailchart-container">
+      {header(subtitle, headerActions)}
+
+      {error && (
+        <p className="mailchart-inline-error" role="alert">
+          Actualisation impossible : {error}. Dernières données : {formatTime(lastUpdated)}.
+        </p>
+      )}
 
       <div className="mailchart-badge-wrapper">
-        {metricCards.map((card, index) => (
-          <div key={index} className={`mailchart-metric-card mailchart-metric-card--${card.colorClass}`}>
+        {metricCards.map((card) => (
+          <div key={card.label} className={`mailchart-metric-card mailchart-metric-card--${card.colorClass}`}>
             <div className="mailchart-metric-header">
               <span className="mailchart-metric-icon" aria-hidden="true">{card.icon}</span>
               <span className="mailchart-metric-label">{card.label}</span>
@@ -385,56 +475,71 @@ const MailChartFromAPI = () => {
         ))}
       </div>
 
-      <div className="mailchart-donut-grid">
-        <div className="mailchart-donut-item">
-          <h4 className="mailchart-section-title">Statut de vérification</h4>
+      <div className="mailchart-chart-grid">
+        <div className="mailchart-chart-item">
+          <h4 className="mailchart-section-title">Statut de vérification des emails</h4>
           <div className="mailchart-chart-container">
-            <Chart
-              options={donutVerificationOptions}
-              series={donutVerificationSeries}
-              type="donut"
-              height={320}
-            />
+            {emailStats.totalEmails > 0 ? (
+              <Chart options={donutVerificationOptions} series={donutVerificationSeries} type="donut" height={320} />
+            ) : (
+              <p className="mailchart-empty">Aucun email enregistré</p>
+            )}
           </div>
         </div>
-        <div className="mailchart-donut-item">
-          <h4 className="mailchart-section-title">Email principal vs secondaire</h4>
+        <div className="mailchart-chart-item">
+          <h4 className="mailchart-section-title">Nombre d'emails par utilisateur</h4>
           <div className="mailchart-chart-container">
-            <Chart
-              options={donutPrimaryOptions}
-              series={donutPrimarySeries}
-              type="donut"
-              height={320}
-            />
+            <Chart options={barEmailCountOptions} series={barEmailCountSeries} type="bar" height={320} />
           </div>
         </div>
       </div>
 
-      {emailStats.roleBreakdown.length > 0 && (
+      {emailStats.roleBreakdown.length > 0 && emailStats.totalEmails > 0 && (
         <div className="mailchart-bar-section">
           <h4 className="mailchart-section-title">Vérification par rôle</h4>
           <div className="mailchart-chart-container">
-            <Chart
-              options={barRoleOptions}
-              series={barRoleSeries}
-              type="bar"
-              height={260}
-            />
+            <Chart options={barRoleOptions} series={barRoleSeries} type="bar" height={260} />
           </div>
         </div>
       )}
 
-      <div className="mailchart-total-footer">
-        <div className="mailchart-total-left">
-          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-            <circle cx="9" cy="7" r="4" />
-            <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
-            <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-          </svg>
-          <span>Total Utilisateurs</span>
-        </div>
-        <div className="mailchart-total-value">{emailStats.totalUsers}</div>
+      <div className="mailchart-issues">
+        <h4 className="mailchart-section-title">
+          À traiter
+          <span className={`mailchart-issues-total${totalIssues === 0 ? ' mailchart-issues-total--ok' : ''}`}>
+            {totalIssues === 0
+              ? 'Rien à signaler'
+              : `${plural(totalIssues, 'anomalie')} · ${plural(emailStats.usersWithIssues, 'utilisateur')}`}
+          </span>
+        </h4>
+        <ul className="mailchart-issues-list">
+          {issueItems.map((item) => (
+            <li key={item.key} className="mailchart-issue">
+              {item.users.length > 0 ? (
+                <details>
+                  <summary className="mailchart-issue-row">
+                    <span className={`mailchart-issue-dot mailchart-issue-dot--${item.tone}`} aria-hidden="true" />
+                    <span className="mailchart-issue-label">{item.label}</span>
+                    <span className={`mailchart-issue-count mailchart-issue-count--${item.tone}`}>{item.users.length}</span>
+                  </summary>
+                  <ul className="mailchart-issue-users">
+                    {item.users.map((user) => (
+                      <li key={user.id_n}>
+                        <Link to={userLink(user)} className="mailchart-issue-link">{userLabel(user)}</Link>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              ) : (
+                <div className="mailchart-issue-row mailchart-issue-row--ok">
+                  <span className="mailchart-issue-dot mailchart-issue-dot--ok" aria-hidden="true" />
+                  <span className="mailchart-issue-label">{item.label}</span>
+                  <span className="mailchart-issue-count">0</span>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
       </div>
     </div>
   );
