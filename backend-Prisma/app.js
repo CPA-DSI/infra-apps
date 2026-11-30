@@ -51,6 +51,9 @@ app.use('/api', createCsrfGuard(allowedOrigins));
 
 app.use(cookieParser());
 
+// Import d'interventions : jusqu'à 2000 lignes (descriptions de 5000 caractères
+// max). Déclaré avant le parseur global, qui ignore ensuite le corps déjà lu.
+app.use('/api/interventions/import', express.json({ limit: '10mb' }));
 app.use(express.json({ limit: '1mb' }));
 
 // Le dossier uploads est exclu de Git (contenu utilisateur) : on le recrée au démarrage

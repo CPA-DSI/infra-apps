@@ -1,7 +1,7 @@
 // Historique des interventions : sélecteur de période (raccourcis ou plage libre,
 // flèches = période précédente / suivante de même durée), indicateurs,
 // graphique (clic = zoom sur le jour ou le mois), journal et saisie des interventions.
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import dayjs from 'dayjs';
 import Chart from 'react-apexcharts';
@@ -9,21 +9,25 @@ import DataTable from 'react-data-table-component';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import {
-  FaTools, FaPlus, FaSync, FaFileExcel, FaChevronLeft, FaChevronRight, FaEdit, FaTrash, FaSearch, FaTicketAlt, FaUserSlash, FaLock, FaTimes,
+  FaTools, FaPlus, FaSync, FaFileExcel, FaFileImport, FaChevronLeft, FaChevronRight, FaEdit, FaTrash, FaSearch, FaTicketAlt, FaUserSlash, FaLock, FaTimes,
 } from 'react-icons/fa';
 import PageHeader from '../../components/PageHeader/PageHeader';
 import DateRangeFilter from '../../components/DateRangeFilter/DateRangeFilter';
-import { getInterventions, deleteIntervention } from '../../services/api';
+import { getInterventions, deleteIntervention, importInterventions } from '../../services/api';
 import { MySwal, swalButtons, notify } from '../../utils/swal';
 import { toneClass } from '../../utils/tones';
 import { cssVar } from '../../styles/cssVar';
 import { tableStyles, paginationOptions } from '../../styles/dataTableTheme';
 import InterventionModal from './InterventionModal';
+import ImportInterventionsModal from './ImportInterventionsModal';
+import { lireLignesImport, lignesAEnvoyer, fusionnerApercu } from './importInterventions';
 import {
   TYPE_CONFIG, INTERVENTION_TYPES, formatDuree, libelleSousType, SOUS_TYPE_NON_PRECISE,
   PRESETS_INTERVENTIONS, plageDepuisUrl, decalerPlage, libellePlage, libellePoint,
 } from './interventionConfig';
 import './HistoriqueInterventions.css';
+
+const ORIGINES = { TICKET: 'Ticket', IMPORT: 'Import' };
 
 // Clic sur une barre : un point « jour » ouvre ce jour, un point « mois » ce mois
 const ZOOM = { mois: 'month', jour: 'day' };
@@ -76,6 +80,10 @@ const HistoriqueInterventions = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [modal, setModal] = useState({ show: false, intervention: null, prefill: null });
+  // Import Excel : { nomFichier, lignes (lues dans le navigateur), apercu } ; importing pendant les appels
+  const [importEnCours, setImportEnCours] = useState(null);
+  const [importing, setImporting] = useState(false);
+  const fichierImportRef = useRef(null);
 
   const allerA = useCallback((r) => {
     setSearchParams({ debut: r.debut, fin: r.fin }, { replace: true });
@@ -154,8 +162,49 @@ const HistoriqueInterventions = () => {
     }
   }, [charger]);
 
+  // Import : lecture du fichier, aperçu serveur (rien n'est enregistré), puis fenêtre de confirmation
+  const handleFichierImport = async (e) => {
+    const fichier = e.target.files?.[0];
+    e.target.value = ''; // permet de réimporter le même fichier après correction
+    if (!fichier) return;
+    setImporting(true);
+    try {
+      const wb = XLSX.read(await fichier.arrayBuffer(), { type: 'array' });
+      const feuille = wb.Sheets[wb.SheetNames[0]];
+      const lus = lireLignesImport(feuille ? XLSX.utils.sheet_to_json(feuille, { defval: '', raw: true }) : []);
+      if (lus.erreur) {
+        notify(lus.erreur, 'error');
+        return;
+      }
+      const aEnvoyer = lignesAEnvoyer(lus.lignes);
+      const rapport = aEnvoyer.length ? await importInterventions(aEnvoyer) : null;
+      setImportEnCours({ nomFichier: fichier.name, lignes: aEnvoyer, apercu: fusionnerApercu(lus.lignes, rapport) });
+    } catch (err) {
+      notify(err.message || 'Fichier illisible.', 'error');
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const confirmerImport = async () => {
+    setImporting(true);
+    try {
+      const { importees, doublons, erreurs } = await importInterventions(importEnCours.lignes, { confirmer: true });
+      setImportEnCours(null);
+      const ignorees = doublons + erreurs;
+      notify(`${importees} intervention${importees > 1 ? 's' : ''} importée${importees > 1 ? 's' : ''}${ignorees ? ` (${ignorees} ligne${ignorees > 1 ? 's' : ''} ignorée${ignorees > 1 ? 's' : ''})` : ''}.`);
+      charger();
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setImporting(false);
+    }
+  };
+
   const handleExport = () => {
     const rows = lignes.map(it => ({
+      // Identifiant : un réimport du fichier reconnaît les interventions déjà présentes
+      ID: it.id_intervention,
       Date: dayjs(it.date_intervention).format('DD/MM/YYYY HH:mm'),
       Type: TYPE_CONFIG[it.type]?.label || it.type,
       'Sous-type': libelleSousType(it.type, it.sous_type) || '',
@@ -168,11 +217,12 @@ const HistoriqueInterventions = () => {
       Local: it.local?.nom_local || '',
       Ticket: it.ticket?.numeroTicket || '',
       'Clôture du ticket': it.cloture_ticket ? 'Oui' : '',
-      Origine: it.source === 'TICKET' ? 'Ticket' : 'Saisie',
+      Origine: ORIGINES[it.source] || 'Saisie',
       'Utilisateur bloqué': it.utilisateur_bloque ? 'Oui' : 'Non',
     }));
     const ws = XLSX.utils.json_to_sheet(rows);
-    ws['!cols'] = [{ wch: 17 }, { wch: 14 }, { wch: 60 }, { wch: 50 }, { wch: 11 }, { wch: 24 }, { wch: 14 }, { wch: 22 }, { wch: 16 }, { wch: 18 }, { wch: 16 }, { wch: 9 }, { wch: 18 }];
+    // Une largeur par colonne, dans l'ordre de rows
+    ws['!cols'] = [6, 17, 14, 26, 60, 50, 11, 24, 18, 16, 14, 18, 10, 9, 10].map(wch => ({ wch }));
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Interventions');
     const buffer = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
@@ -287,6 +337,12 @@ const HistoriqueInterventions = () => {
             <button type="button" className="btn-pill btn-pill-primary" onClick={() => setModal({ show: true, intervention: null, prefill: null })}>
               <FaPlus size={15} aria-hidden="true" /> Nouvelle intervention
             </button>
+            <button type="button" className="btn-pill btn-pill-success" onClick={() => fichierImportRef.current?.click()} disabled={importing}
+              title="Importer un fichier Excel au format de l'export">
+              <FaFileImport size={15} aria-hidden="true" /> {importing && !importEnCours ? 'Lecture...' : 'Importer'}
+            </button>
+            <input ref={fichierImportRef} type="file" accept=".xlsx,.xls,.csv" hidden onChange={handleFichierImport}
+              aria-label="Fichier d'interventions à importer" />
             <button type="button" className="btn-pill btn-pill-warning" onClick={handleExport} disabled={!lignes.length}>
               <FaFileExcel size={15} aria-hidden="true" /> Exporter
             </button>
@@ -332,6 +388,7 @@ const HistoriqueInterventions = () => {
           <option value="">Toutes origines</option>
           <option value="TICKET">Depuis un ticket</option>
           <option value="MANUELLE">Saisies</option>
+          <option value="IMPORT">Importées</option>
         </select>
         <button type="button" aria-pressed={bloque} className={`itv-chip ${bloque ? 'is-active tone--danger' : ''}`} onClick={() => setBloque(b => !b)}>
           <FaUserSlash aria-hidden="true" /> Utilisateur bloqué
@@ -425,6 +482,14 @@ const HistoriqueInterventions = () => {
         prefill={modal.prefill}
         onClose={() => setModal({ show: false, intervention: null, prefill: null })}
         onSaved={handleSaved}
+      />
+
+      <ImportInterventionsModal
+        apercu={importEnCours?.apercu}
+        nomFichier={importEnCours?.nomFichier}
+        importing={importing}
+        onClose={() => setImportEnCours(null)}
+        onConfirm={confirmerImport}
       />
     </div>
   );

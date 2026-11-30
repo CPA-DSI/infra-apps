@@ -7,6 +7,8 @@
 //          bord d'accueil) + totaux de la période précédente (« à date » si en cours)
 //          et sa série complète (courbe cumulée comparée)
 //   POST   /api/interventions        : le technicien est l'utilisateur connecté
+//   POST   /api/interventions/import : import Excel { lignes, confirmer } (aperçu puis
+//                                      création, cf. services/importInterventions.js)
 //   PUT    /api/interventions/:id    : uniquement ses propres interventions
 //   DELETE /api/interventions/:id    : idem, suppression logique (refusée pour
 //                                      l'intervention qui a clôturé un ticket)
@@ -23,16 +25,14 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 import {
     INTERVENTION_TYPES, InterventionError, bornesPeriode, statistiques, nomTechnicien, lireBooleen,
     fermerTicketDepuisIntervention, synchroniserFermeture, periodePrecedente, serieInterventions,
-    resumeBlocages, nommerRecurrences, lireSousType, SOUS_TYPES, SOUS_TYPE_NON_PRECISE,
-    bornesPlage, grillePlage, grillePeriode,
+    resumeBlocages, nommerRecurrences, SOUS_TYPES, SOUS_TYPE_NON_PRECISE,
+    bornesPlage, grillePlage, grillePeriode, entierOptionnel, validerChamps,
 } from '../services/interventionService.js';
+import { SOURCE_IMPORT, importerInterventions } from '../services/importInterventions.js';
 
 const router = express.Router();
 router.param('id', validateIdParam);
 router.use(authenticateToken, ensureActiveUser);
-
-const DUREE_MAX_MINUTES = 7 * 24 * 60;
-const DESCRIPTION_MAX = 5000;
 
 const INCLUDE = {
     ticket: { select: { idTicket: true, numeroTicket: true, titre: true, statut: true } },
@@ -52,47 +52,9 @@ const envoyerErreur = (res, err) => {
     throw err;
 };
 
-const entierOptionnel = (valeur, champ) => {
-    if (valeur === undefined || valeur === null || valeur === '') return null;
-    const n = Number(valeur);
-    if (!Number.isInteger(n) || n < 0) throw new InterventionError(`${champ} doit être un entier positif.`);
-    return n;
-};
-
 // Valide le corps d'une création / modification et vérifie les références.
 const lireCorps = async (body) => {
-    const date = new Date(body.date_intervention);
-    if (!body.date_intervention || Number.isNaN(date.getTime())) {
-        throw new InterventionError('La date de l\'intervention est obligatoire.');
-    }
-    if (!INTERVENTION_TYPES.includes(body.type)) {
-        throw new InterventionError(`Type invalide (attendu : ${INTERVENTION_TYPES.join(', ')}).`);
-    }
-    const description = typeof body.description === 'string' ? body.description.trim() : '';
-    if (!description) throw new InterventionError('La description est obligatoire.');
-    if (description.length > DESCRIPTION_MAX) {
-        throw new InterventionError(`La description ne doit pas dépasser ${DESCRIPTION_MAX} caractères.`);
-    }
-    const solution = typeof body.solution === 'string' ? body.solution.trim() : '';
-    if (solution.length > DESCRIPTION_MAX) {
-        throw new InterventionError(`La solution ne doit pas dépasser ${DESCRIPTION_MAX} caractères.`);
-    }
-    const duree = entierOptionnel(body.duree_minutes, 'duree_minutes');
-    if (duree !== null && duree > DUREE_MAX_MINUTES) throw new InterventionError('Durée trop longue (7 jours maximum).');
-
-    const data = {
-        date_intervention: date,
-        type: body.type,
-        sous_type: lireSousType(body.type, body.sous_type),
-        description,
-        solution: solution || null,
-        duree_minutes: duree,
-        utilisateur_bloque: lireBooleen(body.utilisateur_bloque, 'utilisateur_bloque'),
-        id_materiels: entierOptionnel(body.id_materiels, 'id_materiels'),
-        id_ticket: entierOptionnel(body.id_ticket, 'id_ticket'),
-        id_local: entierOptionnel(body.id_local, 'id_local'),
-        id_n_beneficiaire: entierOptionnel(body.id_n_beneficiaire, 'id_n_beneficiaire'),
-    };
+    const data = validerChamps(body);
 
     if (data.id_materiels !== null) {
         const materiel = await prisma.materiels.findFirst({
@@ -149,7 +111,7 @@ router.get('/', requirePermission(PERMISSIONS.INTERVENTIONS_READ), asyncHandler(
             if (!Object.values(SOUS_TYPES).flat().includes(req.query.sous_type)) throw new InterventionError('sous_type invalide.');
             where.sous_type = req.query.sous_type;
         }
-        if (req.query.source === 'TICKET' || req.query.source === 'MANUELLE') where.source = req.query.source;
+        if (['TICKET', 'MANUELLE', SOURCE_IMPORT].includes(req.query.source)) where.source = req.query.source;
         if (req.query.bloque === '1') where.utilisateur_bloque = true;
         // Liens « Récurrences » du tableau de bord
         if (req.query.materiel) where.id_materiels = entierOptionnel(req.query.materiel, 'materiel');
@@ -279,6 +241,22 @@ router.post('/', requirePermission(PERMISSIONS.INTERVENTIONS_WRITE), asyncHandle
         if (!req.user?.id_n) throw new InterventionError('Utilisateur non identifié.', 403);
         const creee = await enregistrer(req);
         res.status(201).json(formatIntervention(creee, req.user.id_n));
+    } catch (err) {
+        envoyerErreur(res, err);
+    }
+}));
+
+// Import Excel (format de l'export de la page) : { lignes, confirmer }.
+// confirmer = false : aperçu, rien n'est enregistré ; true : crée les lignes valides.
+router.post('/import', requirePermission(PERMISSIONS.INTERVENTIONS_WRITE), asyncHandler(async (req, res) => {
+    try {
+        if (!req.user?.id_n) throw new InterventionError('Utilisateur non identifié.', 403);
+        const { lignes, confirmer } = req.body || {};
+        const rapport = await importerInterventions(prisma, lignes, {
+            idN: req.user.id_n,
+            confirmer: lireBooleen(confirmer, 'confirmer'),
+        });
+        res.status(confirmer && rapport.importees ? 201 : 200).json(rapport);
     } catch (err) {
         envoyerErreur(res, err);
     }

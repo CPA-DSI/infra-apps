@@ -85,6 +85,53 @@ export const lireSousType = (type, valeur) => {
     return valeur;
 };
 
+export const DUREE_MAX_MINUTES = 7 * 24 * 60;
+export const DESCRIPTION_MAX = 5000;
+
+export const entierOptionnel = (valeur, champ) => {
+    if (valeur === undefined || valeur === null || valeur === '') return null;
+    const n = Number(valeur);
+    if (!Number.isInteger(n) || n < 0) throw new InterventionError(`${champ} doit être un entier positif.`);
+    return n;
+};
+
+// Valide les champs d'une création / modification (sans accès à la base) :
+// partagé par la saisie (routes/interventionRoutes.js) et l'import.
+export const validerChamps = (body) => {
+    const date = new Date(body.date_intervention);
+    if (!body.date_intervention || Number.isNaN(date.getTime())) {
+        throw new InterventionError('La date de l\'intervention est obligatoire.');
+    }
+    if (!INTERVENTION_TYPES.includes(body.type)) {
+        throw new InterventionError(`Type invalide (attendu : ${INTERVENTION_TYPES.join(', ')}).`);
+    }
+    const description = typeof body.description === 'string' ? body.description.trim() : '';
+    if (!description) throw new InterventionError('La description est obligatoire.');
+    if (description.length > DESCRIPTION_MAX) {
+        throw new InterventionError(`La description ne doit pas dépasser ${DESCRIPTION_MAX} caractères.`);
+    }
+    const solution = typeof body.solution === 'string' ? body.solution.trim() : '';
+    if (solution.length > DESCRIPTION_MAX) {
+        throw new InterventionError(`La solution ne doit pas dépasser ${DESCRIPTION_MAX} caractères.`);
+    }
+    const duree = entierOptionnel(body.duree_minutes, 'duree_minutes');
+    if (duree !== null && duree > DUREE_MAX_MINUTES) throw new InterventionError('Durée trop longue (7 jours maximum).');
+
+    return {
+        date_intervention: date,
+        type: body.type,
+        sous_type: lireSousType(body.type, body.sous_type),
+        description,
+        solution: solution || null,
+        duree_minutes: duree,
+        utilisateur_bloque: lireBooleen(body.utilisateur_bloque, 'utilisateur_bloque'),
+        id_materiels: entierOptionnel(body.id_materiels, 'id_materiels'),
+        id_ticket: entierOptionnel(body.id_ticket, 'id_ticket'),
+        id_local: entierOptionnel(body.id_local, 'id_local'),
+        id_n_beneficiaire: entierOptionnel(body.id_n_beneficiaire, 'id_n_beneficiaire'),
+    };
+};
+
 // Clôture du ticket lié depuis une intervention (case « Clôturer le ticket ») :
 // même résultat qu'une fermeture depuis la page Tickets (fiche de fermeture,
 // statut RESOLU, commentaire), sans créer de seconde intervention.

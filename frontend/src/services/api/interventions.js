@@ -59,3 +59,15 @@ export const deleteIntervention = async (id) => {
     throw new Error(getErrorMessage(error));
   }
 };
+
+// Import Excel : lignes normalisées (pages/Interventions/importInterventions.js).
+// confirmer = false : aperçu sans enregistrement ; true : création des lignes valides.
+// Réponse : { total, a_importer, doublons, erreurs, importees, lignes: [{ ligne, statut, message }] }
+export const importInterventions = async (lignes, { confirmer = false } = {}) => {
+  try {
+    const response = await apiClient.post('/interventions/import', { lignes, confirmer });
+    return response.data;
+  } catch (error) {
+    throw new Error(getErrorMessage(error));
+  }
+};

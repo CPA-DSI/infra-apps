@@ -525,3 +525,111 @@ describe('GET /api/interventions/stats', () => {
         expect((await as(alice).get('/api/interventions/stats?periode=mois&date=2025-11')).status).toBe(403);
     });
 });
+
+describe('POST /api/interventions/import', () => {
+    let local;
+    let ticket;
+
+    // Ligne telle que l'envoie la page (libellés déjà convertis par le navigateur)
+    const ligne = (overrides = {}) => ({
+        ligne: 2,
+        date_intervention: '2026-11-25T08:44',
+        type: 'DEPANNAGE',
+        sous_type: 'RESEAU_CONNEXION',
+        description: 'Wi-Fi qui se déconnecte',
+        solution: 'Pilote mis à jour',
+        duree_minutes: 23,
+        code_pc: 'PCP-HP-0302',
+        local: '',
+        ticket: '',
+        utilisateur_bloque: true,
+        ...overrides,
+    });
+    const importer = (lignes, confirmer = false, user = admin) =>
+        as(user).post('/api/interventions/import').send({ lignes, confirmer });
+
+    beforeEach(async () => {
+        local = await createLocal('BNI');
+        await prisma.materiels.update({
+            where: { id_materiels: alice.materiel.id_materiels },
+            data: { code_pc: 'PCP-HP-0302', id_local: local.id_local },
+        });
+        ticket = await createTicket({ materielId: alice.materiel.id_materiels, demandeurIdN: 10 });
+    });
+
+    it('aperçu : rien n\'est enregistré, chaque ligne a un statut', async () => {
+        const res = await importer([
+            ligne(),
+            ligne({ ligne: 3, code_pc: 'INCONNU' }),
+            ligne({ ligne: 4, type: 'AUTRE', sous_type: '', description: 'Formation', code_pc: '', local: 'bni ' }),
+        ]);
+        expect(res.status).toBe(200);
+        expect(res.body).toMatchObject({ total: 3, a_importer: 2, erreurs: 1, doublons: 0, importees: 0 });
+        expect(res.body.lignes[1]).toEqual({ ligne: 3, statut: 'erreur', message: 'Matériel « INCONNU » introuvable.' });
+        expect(await prisma.intervention.count()).toBe(0);
+    });
+
+    it('confirmation : crée les lignes valides au nom de l\'importateur, sans clôturer le ticket', async () => {
+        const res = await importer([
+            ligne({ ticket: ticket.numeroTicket }),
+            ligne({ ligne: 3, description: '  ' }),
+        ], true);
+        expect(res.status).toBe(201);
+        expect(res.body).toMatchObject({ importees: 1, erreurs: 1 });
+
+        const [it] = await prisma.intervention.findMany();
+        expect(it).toMatchObject({
+            source: 'IMPORT', id_technicien: 1, nom_technicien: '1 - Utilisateur 1',
+            type: 'DEPANNAGE', sous_type: 'RESEAU_CONNEXION', duree_minutes: 23, utilisateur_bloque: true,
+            id_materiels: alice.materiel.id_materiels, id_n_beneficiaire: 10, id_local: local.id_local,
+            id_ticket: ticket.idTicket, cloture_ticket: false,
+        });
+        // Heure de Madagascar conservée
+        expect(it.date_intervention.getHours()).toBe(8);
+        expect(it.date_intervention.getMinutes()).toBe(44);
+        expect((await prisma.ticket.findUnique({ where: { idTicket: ticket.idTicket } })).statut).toBe('NOUVEAU');
+        expect(await prisma.ticketFermeture.count()).toBe(0);
+
+        // Visible avec le filtre « Importées »
+        const liste = await as(admin).get('/api/interventions?debut=2026-11-01&fin=2026-11-30&source=IMPORT');
+        expect(liste.body.interventions).toHaveLength(1);
+    });
+
+    it('écarte les doublons : déjà en base, même ID, ou répétés dans le fichier', async () => {
+        await importer([ligne()], true);
+        const [existante] = await prisma.intervention.findMany();
+
+        const res = await importer([
+            ligne({ description: 'wi-fi qui se déconnecte' }), // même minute, matériel, description (casse ignorée)
+            ligne({ ligne: 3, id_intervention: existante.id_intervention, description: 'Modifiée' }),
+            ligne({ ligne: 4, date_intervention: '2026-11-26T10:00' }),
+            ligne({ ligne: 5, date_intervention: '2026-11-26T10:00' }),
+        ], true);
+        expect(res.body).toMatchObject({ total: 4, doublons: 3, importees: 1 });
+        expect(res.body.lignes.map(l => l.statut)).toEqual(['doublon', 'doublon', 'ok', 'doublon']);
+        expect(res.body.lignes[3].message).toBe('Identique à la ligne 4 du fichier.');
+        expect(await prisma.intervention.count()).toBe(2);
+    });
+
+    it('reprend les règles de la saisie : type, sous-type, durée, local, ticket', async () => {
+        const res = await importer([
+            ligne({ type: 'INCONNU' }),
+            ligne({ ligne: 3, sous_type: 'NOUVEAU_POSTE' }),
+            ligne({ ligne: 4, duree_minutes: 8 * 24 * 60 }),
+            ligne({ ligne: 5, local: 'Nulle part' }),
+            ligne({ ligne: 6, ticket: 'TICK-0000' }),
+            ligne({ ligne: 7, date_intervention: '1990-01-01T10:00' }),
+        ]);
+        expect(res.body.erreurs).toBe(6);
+        expect(res.body.lignes[3].message).toBe('Local « Nulle part » introuvable.');
+        expect(res.body.lignes[4].message).toBe('Ticket « TICK-0000 » introuvable.');
+    });
+
+    it('refuse une liste vide ou trop longue (400), interdit aux USER (403)', async () => {
+        expect((await importer([])).status).toBe(400);
+        expect((await importer(Array.from({ length: 2001 }, (_, i) => ligne({ ligne: i + 2 })))).status).toBe(400);
+        expect((await importer([ligne()], 'oui')).status).toBe(400);
+        expect((await importer([ligne()], true, alice)).status).toBe(403);
+        expect(await prisma.intervention.count()).toBe(0);
+    });
+});

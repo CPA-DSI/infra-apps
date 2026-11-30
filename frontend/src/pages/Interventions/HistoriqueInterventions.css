@@ -509,3 +509,50 @@
         display: none;
     }
 }
+
+/* ---- Import Excel (aperçu) ---- */
+.page-interventions .itv-import-kpis {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+    gap: 12px;
+    margin-bottom: 14px;
+}
+
+.page-interventions .itv-import-kpis .itv-kpi {
+    box-shadow: none;
+    border: 1px solid var(--color-border-light);
+}
+
+.page-interventions .itv-kpi--success strong { color: var(--color-success-dark); }
+.page-interventions .itv-kpi--danger strong { color: var(--color-danger-dark); }
+
+.page-interventions .itv-import-table-wrap {
+    max-height: 340px;
+    margin-top: 14px;
+    overflow: auto;
+    border: 1px solid var(--color-border-light);
+    border-radius: var(--radius-md);
+}
+
+.page-interventions .itv-import-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.85rem;
+}
+
+.page-interventions .itv-import-table th {
+    position: sticky;
+    top: 0;
+    padding: 8px 12px;
+    background: var(--color-bg);
+    color: var(--color-text-sub);
+    font-weight: 600;
+    text-align: left;
+}
+
+.page-interventions .itv-import-table td {
+    padding: 8px 12px;
+    border-top: 1px solid var(--color-border-light);
+    vertical-align: top;
+    color: var(--color-text-main);
+}
