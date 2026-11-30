@@ -16,10 +16,11 @@ import { getHistoriqueArrivees } from '../../services/api';
 import dayjs from 'dayjs';
 import {
     normaliserLignes, filtrerParPeriode, agregerParProduit, topProduits,
-    calculerKpis, courbeStock, produitsSousSeuil, activiteParIntervalle,
+    calculerKpis, courbeStock, produitsSousSeuil, activiteParIntervalle, calculerCouverture,
 } from './historiqueCalculs';
 import { fmt } from './charts/chartsCommuns';
 import ActiviteChart from './charts/ActiviteChart';
+import CouvertureChart from './charts/CouvertureChart';
 import ClassementChart from './charts/ClassementChart';
 import CourbeStockChart from './charts/CourbeStockChart';
 import SousSeuilChart from './charts/SousSeuilChart';
@@ -31,6 +32,11 @@ export const PERIODS = [
     { label: '90 jours', value: 90 },
     { label: 'Tout', value: 0 },
 ];
+
+// Produits affichés dans « Stock restant en jours » (accueil / page complète)
+const MAX_COUVERTURE = { compact: 10, complet: 20 };
+
+const libellePeriode = (jours) => (jours ? `des ${jours} derniers jours` : 'depuis le premier mouvement');
 
 // --- Carte KPI (variant : primary | danger | success | warning) ---
 const KpiCard = ({ icon: Icon, label, value, variant }) => (
@@ -100,6 +106,7 @@ const HistoriqueArriveesChart = ({ data, loading: loadingParent = false, compact
         () => (compact ? null : activiteParIntervalle(lignesPeriode, period)),
         [compact, lignesPeriode, period]
     );
+    const couverture = useMemo(() => calculerCouverture(lignesPeriode, period), [lignesPeriode, period]);
 
     // Produit de la courbe : choix de l'utilisateur, sinon le premier du classement
     const produitsCourbe = useMemo(
@@ -215,6 +222,14 @@ const HistoriqueArriveesChart = ({ data, loading: loadingParent = false, compact
                 />
             </>)}
 
+            {/* Ruptures à venir, puis ruptures déjà là : page Historique et accueil */}
+            <CouvertureChart
+                produits={couverture.produits}
+                sansSortie={couverture.sansSortie}
+                periode={libellePeriode(period)}
+                max={compact ? MAX_COUVERTURE.compact : MAX_COUVERTURE.complet}
+                couleurs={couleurs}
+            />
             <SousSeuilChart sousSeuil={sousSeuil} couleurs={couleurs} />
 
             {/* Sans droit de lecture des stocks, l'API renvoie une liste vide : pas de lien */}

@@ -2,7 +2,7 @@ import dayjs from 'dayjs';
 import {
     normaliserLignes, filtrerParPeriode, agregerParProduit, topProduits,
     calculerKpis, courbeStock, produitsSousSeuil, estSousSeuil,
-    uniteIntervalle, debutIntervalle, activiteParIntervalle,
+    uniteIntervalle, debutIntervalle, activiteParIntervalle, calculerCouverture,
 } from './historiqueCalculs';
 
 const MAINTENANT = dayjs('2026-11-30T12:00:00');
@@ -201,5 +201,38 @@ describe('activiteParIntervalle', () => {
 
     test('sans mouvement : aucun point', () => {
         expect(activiteParIntervalle([], 30, MAINTENANT)).toEqual({ unite: 'day', points: [] });
+    });
+});
+
+describe('calculerCouverture', () => {
+    test('jours restants = stock actuel / sorties moyennes par jour, les plus urgents d\'abord', () => {
+        const lignes = normaliserLignes([
+            ligne(4, 1, -20, '2026-11-25', { quantite_en_stock: 10 }), // 20 sorties / 10 j = 2 par jour → 5 j
+            ligne(3, 2, -5, '2026-11-25', { quantite_en_stock: 50 }),  // 0,5 par jour → 100 j
+            ligne(2, 2, 30, '2026-11-24', { quantite_en_stock: 50 }),
+            ligne(1, 3, 8, '2026-11-24', { quantite_en_stock: 8 }),    // aucune sortie
+        ]);
+        const { produits, sansSortie } = calculerCouverture(lignes, 10, MAINTENANT);
+        expect(produits.map(p => [p.id_produit, p.jours_restants])).toEqual([[1, 5], [2, 100]]);
+        expect(produits[0].sorties_par_jour).toBe(2);
+        expect(sansSortie).toBe(1);
+    });
+
+    test('stock épuisé ou négatif : 0 jour restant', () => {
+        const lignes = normaliserLignes([ligne(1, 1, -3, '2026-11-25', { quantite_en_stock: -2 })]);
+        expect(calculerCouverture(lignes, 30, MAINTENANT).produits[0]).toMatchObject({ stock_actuel: 0, jours_restants: 0 });
+    });
+
+    test('tout l\'historique : durée depuis le premier mouvement', () => {
+        const lignes = normaliserLignes([
+            ligne(2, 1, -10, '2026-11-20T12:00:00', { quantite_en_stock: 30 }),
+            ligne(1, 1, 40, '2026-11-10T12:00:00', { quantite_en_stock: 30 }),
+        ]);
+        // 10 sorties sur 20 jours = 0,5 par jour → 60 jours
+        expect(calculerCouverture(lignes, 0, MAINTENANT).produits[0].jours_restants).toBe(60);
+    });
+
+    test('sans mouvement : liste vide', () => {
+        expect(calculerCouverture([], 30, MAINTENANT)).toEqual({ produits: [], sansSortie: 0 });
     });
 });

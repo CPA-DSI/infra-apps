@@ -50,13 +50,14 @@ describe('HistoriqueArriveesChart', () => {
         render(<HistoriqueArriveesChart data={[ligne(1, 1, 7, recent)]} />);
         expect(screen.getByText('Activité sur la période')).toBeInTheDocument();
         expect(screen.getByText('Entrées et sorties par jour')).toBeInTheDocument();
+        expect(screen.getByText('Stock restant en jours')).toBeInTheDocument();
         expect(screen.getByText('Top des produits par entrées')).toBeInTheDocument();
         expect(screen.getByText('Évolution du stock')).toBeInTheDocument();
         expect(screen.getByText("Produits sous le seuil d'alerte")).toBeInTheDocument();
         expect(screen.queryByRole('link')).not.toBeInTheDocument();
     });
 
-    test('version compacte : KPI et seuils seulement, lien vers la page complète', () => {
+    test('version compacte : KPI, stock restant et seuils seulement, lien vers la page complète', () => {
         render(
             <MemoryRouter>
                 <HistoriqueArriveesChart compact data={[ligne(1, 1, 7, recent)]} />
@@ -65,6 +66,7 @@ describe('HistoriqueArriveesChart', () => {
         expect(screen.queryByText('Activité sur la période')).not.toBeInTheDocument();
         expect(screen.queryByText('Top des produits par entrées')).not.toBeInTheDocument();
         expect(screen.queryByText('Évolution du stock')).not.toBeInTheDocument();
+        expect(screen.getByText('Stock restant en jours')).toBeInTheDocument();
         expect(screen.getByText("Produits sous le seuil d'alerte")).toBeInTheDocument();
         expect(screen.getByRole('link', { name: /Classement et évolution du stock/ }))
             .toHaveAttribute('href', '/HistoriqueArrivees');
@@ -73,6 +75,16 @@ describe('HistoriqueArriveesChart', () => {
     test('version compacte sans données (pas de droit stock) : pas de lien', () => {
         render(<MemoryRouter><HistoriqueArriveesChart compact data={[]} /></MemoryRouter>);
         expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    });
+
+    test('stock restant : rythme de la période et produits sans sortie signalés', () => {
+        render(<HistoriqueArriveesChart data={[
+            ligne(1, 1, -3, recent, { quantite_en_stock: 2 }),
+            ligne(2, 2, 5, recent, { quantite_en_stock: 5 }),
+        ]} />);
+        expect(screen.getByText(
+            'Au rythme des sorties des 30 derniers jours - 1 produit(s) sans sortie non affiché(s)'
+        )).toBeInTheDocument();
     });
 
     test('affiche l\'erreur de chargement', async () => {

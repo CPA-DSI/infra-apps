@@ -177,3 +177,40 @@ export const activiteParIntervalle = (lignes, jours, maintenant = dayjs()) => {
     });
     return { unite, points: Array.from(parCle.values()) };
 };
+
+/** En dessous de ce nombre de jours de stock restant, un produit est signalé comme urgent. */
+export const SEUIL_COUVERTURE_JOURS = 7;
+
+/**
+ * Nombre de jours que le stock actuel peut tenir au rythme des sorties de la période.
+ * Durée observée : `jours`, ou depuis le premier mouvement quand `jours` vaut 0 (au moins 1 jour).
+ * Les produits sans sortie sur la période n'ont pas de durée calculable : ils sont comptés à part.
+ * @returns {{ produits: Array, sansSortie: number }} produits triés du plus urgent au moins urgent.
+ */
+export const calculerCouverture = (lignes, jours, maintenant = dayjs()) => {
+    const fin = dayjs(maintenant).valueOf();
+    let premier = fin;
+    lignes.forEach(item => {
+        const t = dayjs(item.date_arrivee).valueOf();
+        if (t < premier) premier = t;
+    });
+    const dureeJours = jours || Math.max(1, (fin - premier) / 86400000);
+
+    const agregats = agregerParProduit(lignes);
+    const produits = agregats
+        .filter(p => p.sorties > 0)
+        .map(p => {
+            const sortiesParJour = p.sorties / dureeJours;
+            const stock = Math.max(0, p.stock_actuel ?? 0);
+            return {
+                id_produit: p.id_produit,
+                nom_produit: p.nom_produit,
+                stock_actuel: stock,
+                sorties_par_jour: sortiesParJour,
+                jours_restants: Math.round((stock / sortiesParJour) * 10) / 10,
+            };
+        })
+        .sort((a, b) => (a.jours_restants - b.jours_restants) || a.nom_produit.localeCompare(b.nom_produit));
+
+    return { produits, sansSortie: agregats.length - produits.length };
+};
