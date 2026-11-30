@@ -1,39 +1,53 @@
 /**
- * TicketChartCount - Composant React affichant les statistiques des tickets par statut
- * 
- * Ce composant récupère les tickets via l'API et affiche leur répartition par statut
- * avec des animations et une interface utilisateur moderne.
- * 
- * @module TicketChartCount
- * @version 1.0.0
- * @author Development Team
- * @date 2026-02-25
+ * TicketChartCount - Statistiques des tickets (page d'accueil)
+ *
+ * - une carte par statut (nombre et part du total) et le total ;
+ * - trois graphiques ApexCharts : évolution mensuelle (créés / résolus sur
+ *   12 mois), statuts par priorité et délai moyen de résolution par priorité ;
+ * - le tableau des derniers tickets.
  */
 
-// ============================================================================
-// IMPORTS
-// ============================================================================
-
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import Chart from 'react-apexcharts';
 
 import { MdConfirmationNumber, MdTrendingUp, MdAccessTime, MdCheckCircle, MdCancel, MdRefresh, MdErrorOutline } from 'react-icons/md';
 import { FaTicketAlt } from 'react-icons/fa';
 import DataTable from 'react-data-table-component';
 
 import { getTickets } from '../../services/api';
+import { cssVar } from '../../styles/cssVar';
 import { tableStyles, paginationOptions } from '../../styles/dataTableTheme';
 import { toneClass } from '../../utils/tones';
-import { STATUS_CONFIG as TICKET_STATUS_CONFIG, TICKET_STATUSES } from './ticketConfig';
+import { STATUS_CONFIG as TICKET_STATUS_CONFIG, TICKET_STATUSES, PRIORITY_CONFIG } from './ticketConfig';
 import './Tickets.css';
 
 // ============================================================================
 // CONSTANTES & CONFIGURATION
 // ============================================================================
 
-/** Statuts suivis par le graphique (couleurs : tonalités de styles/tones.css) */
+/** Statuts suivis (couleurs : tonalités de styles/tones.css) */
 const STATUS_CONFIG = Object.freeze(
   Object.fromEntries(TICKET_STATUSES.map((key) => [key, TICKET_STATUS_CONFIG[key]]))
 );
+
+const STATUS_KEYS = Object.freeze([...TICKET_STATUSES]);
+
+/** Icône de chaque carte de statut */
+const STATUS_ICONS = Object.freeze({
+  NOUVEAU: MdTrendingUp,
+  EN_COURS: MdAccessTime,
+  RESOLU: MdCheckCircle,
+  FERME: MdCancel,
+});
+
+/** Priorités, de la plus à la moins urgente (axe du graphique par priorité) */
+const PRIORITY_KEYS = Object.freeze(['URGENTE', 'HAUTE', 'MOYENNE', 'BASSE']);
+
+/** Statuts comptés comme « traités » dans l'évolution mensuelle */
+const DONE_STATUSES = Object.freeze(['RESOLU', 'FERME']);
+
+/** Nombre de mois affichés dans l'évolution mensuelle */
+const MONTHS_SHOWN = 12;
 
 /** Thème commun des tableaux, en-têtes plus compacts */
 const TABLE_STYLES = tableStyles({
@@ -41,342 +55,274 @@ const TABLE_STYLES = tableStyles({
   rows: { style: { fontSize: '13px' } },
 });
 
-/** Liste des statuts pour l'itération */
-const STATUS_KEYS = Object.freeze([...TICKET_STATUSES]);
-
-/** Valeurs initiales des statistiques */
 const INITIAL_STATS = Object.freeze({
-  NOUVEAU: 0,
-  EN_COURS: 0,
-  RESOLU: 0,
-  FERME: 0,
-  total: 0
+  ...Object.fromEntries(STATUS_KEYS.map((key) => [key, 0])),
+  total: 0,
 });
 
-/** Configuration de l'animation */
-const ANIMATION_CONFIG = Object.freeze({
-  duration: 800,
-  steps: 20
-});
+const ANIMATION_DURATION_MS = 800;
 
-/** Messages d'erreur */
 const ERROR_MESSAGES = Object.freeze({
   FETCH_FAILED: 'Impossible de charger les statistiques. Veuillez réessayer.',
-  INVALID_DATA: 'Les données reçues sont invalides.'
+  INVALID_DATA: 'Les données reçues sont invalides.',
 });
 
+const FONT = "'Inter Variable', system-ui, sans-serif";
+
 // ============================================================================
-// FONCTIONS UTILITAIRES (PURE FUNCTIONS)
+// FONCTIONS UTILITAIRES (PURES)
 // ============================================================================
 
-/**
- * Normalise une chaîne de statut pour la comparaison
- * @param {string|null} status - Le statut à normaliser
- * @returns {string} Le statut normalisé en minuscules
- */
-const normalizeStatus = (status) => {
-  if (typeof status !== 'string') return '';
-  return status.toLowerCase().replace(/[_\s-]/g, ' ');
+/** Horodatage d'une date, ou null si absente / invalide. */
+const toTime = (value) => {
+  if (!value) return null;
+  const time = new Date(value).getTime();
+  return Number.isNaN(time) ? null : time;
 };
 
-/**
- * Détermine le statut canonique d'un ticket à partir de son statut brut
- * @param {string|null} ticketStatus - Le statut brut du ticket
- * @returns {string|null} Le statut canonique ou null si non reconnu
- */
-const determineCanonicalStatus = (ticketStatus) => {
-  if (!ticketStatus) return null;
-  
-  const normalizedStatus = normalizeStatus(ticketStatus);
-  
-  // Vérifier d'abord la correspondance exacte
-  if (STATUS_CONFIG[ticketStatus]) {
-    return ticketStatus;
-  }
-  
-  // Vérifier les mappings de mots-clés
-  const statusMappings = {
-    NOUVEAU: ['nouveau', 'new', 'open'],
-    EN_COURS: ['cours', 'progress', 'in progress', 'encours', 'en_cours'],
-    RESOLU: ['resolu', 'resolved', 'solve', 'solution'],
-    FERME: ['ferme', 'closed', 'close']
-  };
-  
-  for (const [canonicalStatus, keywords] of Object.entries(statusMappings)) {
-    if (keywords.some(keyword => normalizedStatus.includes(keyword))) {
-      return canonicalStatus;
-    }
-  }
-  
-  return null;
+const formatDate = (value) => {
+  const time = toTime(value);
+  return time === null ? '—' : new Date(time).toLocaleDateString('fr-FR');
 };
 
+/** Couleur pleine d'une tonalité, résolue pour ApexCharts. */
+const toneColor = (tone) => cssVar(tone === 'neutral' ? '--color-text-sub' : `--color-${tone}`);
+
 /**
- * Calcule les statistiques des tickets par statut
- * @param {Array} tickets - Tableau des tickets
- * @returns {Object} Les statistiques calculées
+ * Compte les tickets par statut. Le total est la somme des cartes affichées :
+ * un statut inconnu ne doit pas gonfler le total sans apparaître à l'écran.
  */
 const calculateTicketStats = (tickets) => {
-  if (!Array.isArray(tickets) || tickets.length === 0) {
-    return { ...INITIAL_STATS };
-  }
-
   const stats = { ...INITIAL_STATS };
-  const unclassifiedStatuses = [];
+  if (!Array.isArray(tickets)) return stats;
 
+  const unclassified = [];
   for (const ticket of tickets) {
-    const status = determineCanonicalStatus(ticket.statut);
-    if (status && STATUS_CONFIG[status]) {
-      stats[status]++;
-    } else {
-      unclassifiedStatuses.push(ticket.statut);
-    }
+    if (STATUS_CONFIG[ticket.statut]) stats[ticket.statut]++;
+    else unclassified.push(ticket.statut);
   }
-
-  // Le total reflète la somme des cartes affichées (et non tickets.length) :
-  // un ticket dont le statut n'est reconnu par aucune carte ne doit pas
-  // gonfler silencieusement le total sans apparaître nulle part à l'écran.
   stats.total = STATUS_KEYS.reduce((sum, key) => sum + stats[key], 0);
 
-  if (unclassifiedStatuses.length > 0) {
+  if (unclassified.length > 0) {
     console.warn(
-      `TicketChartCount: ${unclassifiedStatuses.length} ticket(s) avec un statut non reconnu, exclus des statistiques :`,
-      unclassifiedStatuses
+      `TicketChartCount: ${unclassified.length} ticket(s) avec un statut non reconnu, exclus des statistiques :`,
+      unclassified
     );
   }
-
   return stats;
 };
 
 /**
- * Calcule les pourcentages pour chaque statut
- * @param {Object} stats - Les statistiques des tickets
- * @returns {Object} Les pourcentages par statut
+ * Pourcentage par statut, méthode du plus grand reste : la somme des cartes
+ * vaut toujours exactement 100 (33/33/33 => 34/33/33 et non 99 %).
  */
 const calculatePercentages = (stats) => {
-  const { total } = stats;
+  const percentages = Object.fromEntries(STATUS_KEYS.map((key) => [key, 0]));
+  if (!stats.total) return percentages;
 
-  if (total === 0) {
-    return {
-      NOUVEAU: 0,
-      EN_COURS: 0,
-      RESOLU: 0,
-      FERME: 0
-    };
-  }
+  const raw = STATUS_KEYS.map((key) => (stats[key] / stats.total) * 100);
+  STATUS_KEYS.forEach((key, i) => { percentages[key] = Math.floor(raw[i]); });
 
-  // Méthode du plus grand reste : arrondir chaque pourcentage indépendamment
-  // (comme le faisait l'ancien code, via toFixed) peut faire dévier la somme
-  // affichée de 100 % (ex. 33/33/33/0 => 99 %). On répartit donc les unités
-  // d'arrondi restantes aux statuts ayant le plus grand reste, pour garantir
-  // que la somme des 4 cartes vaut toujours exactement 100.
-  const rawPercentages = STATUS_KEYS.map((key) => (stats[key] / total) * 100);
-  const flooredPercentages = rawPercentages.map(Math.floor);
-  const missingUnits = 100 - flooredPercentages.reduce((sum, value) => sum + value, 0);
-
-  const remainderOrder = STATUS_KEYS
-    .map((key, index) => ({ key, remainder: rawPercentages[index] - flooredPercentages[index] }))
+  const missing = 100 - STATUS_KEYS.reduce((sum, key) => sum + percentages[key], 0);
+  const byRemainder = STATUS_KEYS
+    .map((key, i) => ({ key, remainder: raw[i] - percentages[key] }))
     .sort((a, b) => b.remainder - a.remainder);
-
-  const percentages = {};
-  STATUS_KEYS.forEach((key, index) => {
-    percentages[key] = flooredPercentages[index];
-  });
-
-  for (let i = 0; i < missingUnits; i++) {
-    percentages[remainderOrder[i].key] += 1;
-  }
+  for (let i = 0; i < missing; i++) percentages[byRemainder[i].key] += 1;
 
   return percentages;
 };
 
 /**
- * Fonction d'easing pour les animations
- * @param {number} progress - Progression de l'animation (0 à 1)
- * @returns {number} Valeur ajustée avec easing
+ * Tickets créés et traités (résolus ou fermés) par mois, sur les
+ * `months` derniers mois, mois courant inclus.
+ * Date de traitement : date de fermeture si l'API la fournit, sinon date de
+ * dernière mise à jour du ticket (approximation).
  */
-const easeOutCubic = (progress) => {
-  return 1 - Math.pow(1 - progress, 3);
-};
+const buildMonthlySeries = (tickets, now = new Date(), months = MONTHS_SHOWN) => {
+  const start = new Date(now.getFullYear(), now.getMonth() - (months - 1), 1);
+  const categories = [];
+  for (let i = 0; i < months; i++) {
+    const month = new Date(start.getFullYear(), start.getMonth() + i, 1);
+    categories.push(month.toLocaleDateString('fr-FR', { month: 'short', year: '2-digit' }));
+  }
+  const created = new Array(months).fill(0);
+  const resolved = new Array(months).fill(0);
 
-/**
- * Interpole les valeurs entre deux états
- * @param {Object} fromState - État de départ
- * @param {Object} toState - État d'arrivée
- * @param {number} progress - Progression (0 à 1)
- * @returns {Object} État interpolé
- */
-const interpolateStats = (fromState, toState, progress) => {
-  const easedProgress = easeOutCubic(progress);
-  const interpolateValue = (from, to) => Math.round(from + (to - from) * easedProgress);
+  const monthIndex = (time) => {
+    if (time === null) return -1;
+    const date = new Date(time);
+    const index = (date.getFullYear() - start.getFullYear()) * 12 + date.getMonth() - start.getMonth();
+    return index >= 0 && index < months ? index : -1;
+  };
 
-  const interpolated = { total: interpolateValue(fromState.total, toState.total) };
-  for (const key of STATUS_KEYS) {
-    interpolated[key] = interpolateValue(fromState[key], toState[key]);
+  for (const ticket of Array.isArray(tickets) ? tickets : []) {
+    const createdAt = monthIndex(toTime(ticket.dateCreation));
+    if (createdAt >= 0) created[createdAt]++;
+
+    if (DONE_STATUSES.includes(ticket.statut)) {
+      const doneAt = monthIndex(toTime(ticket.fermeture?.dateFermeture ?? ticket.dateMaj));
+      if (doneAt >= 0) resolved[doneAt]++;
+    }
   }
 
-  return interpolated;
+  return { categories, created, resolved };
+};
+
+/**
+ * Délai moyen (en heures) entre création et fermeture, par priorité.
+ * Seuls les tickets ayant une fiche de fermeture sont pris en compte.
+ */
+const buildResolutionDelays = (tickets) => {
+  const sums = PRIORITY_KEYS.map(() => 0);
+  const counts = PRIORITY_KEYS.map(() => 0);
+
+  for (const ticket of Array.isArray(tickets) ? tickets : []) {
+    const row = PRIORITY_KEYS.indexOf(ticket.priorite);
+    const createdAt = toTime(ticket.dateCreation);
+    const closedAt = toTime(ticket.fermeture?.dateFermeture);
+    if (row < 0 || createdAt === null || closedAt === null || closedAt < createdAt) continue;
+    sums[row] += (closedAt - createdAt) / 3600000;
+    counts[row]++;
+  }
+
+  return {
+    categories: PRIORITY_KEYS.map((key) => PRIORITY_CONFIG[key].label),
+    averages: sums.map((sum, i) => (counts[i] ? Math.round((sum / counts[i]) * 10) / 10 : 0)),
+    counts,
+  };
+};
+
+/** Durée en heures => « 45 min », « 5 h », « 2 j 3 h ». */
+const formatDelay = (hours) => {
+  if (!(hours > 0)) return '0 h';
+  if (hours < 1) return `${Math.max(1, Math.round(hours * 60))} min`;
+  const rounded = Math.round(hours);
+  const days = Math.floor(rounded / 24);
+  const rest = rounded % 24;
+  if (!days) return `${rest} h`;
+  return rest ? `${days} j ${rest} h` : `${days} j`;
+};
+
+/** Nombre de tickets par priorité (lignes) et par statut (séries empilées). */
+const buildPriorityMatrix = (tickets) => {
+  const counts = Object.fromEntries(STATUS_KEYS.map((status) => [status, PRIORITY_KEYS.map(() => 0)]));
+  for (const ticket of Array.isArray(tickets) ? tickets : []) {
+    const row = PRIORITY_KEYS.indexOf(ticket.priorite);
+    if (row >= 0 && counts[ticket.statut]) counts[ticket.statut][row]++;
+  }
+  return {
+    categories: PRIORITY_KEYS.map((key) => PRIORITY_CONFIG[key].label),
+    series: STATUS_KEYS.map((status) => ({ name: STATUS_CONFIG[status].label, data: counts[status] })),
+  };
+};
+
+const easeOutCubic = (progress) => 1 - Math.pow(1 - progress, 3);
+
+const interpolateStats = (from, to, progress) => {
+  const eased = easeOutCubic(progress);
+  const result = {};
+  for (const key of [...STATUS_KEYS, 'total']) {
+    result[key] = Math.round(from[key] + (to[key] - from[key]) * eased);
+  }
+  return result;
 };
 
 // ============================================================================
-// HOOKS PERSONNALISÉS
+// HOOKS
 // ============================================================================
 
-/**
- * Hook pour l'animation des statistiques
- * @param {Object} targetStats - Statistiques cibles
- * @param {boolean} isLoading - Indique si le chargement est en cours
- * @returns {Object} Statistiques animées
- */
+/** Fait défiler les compteurs de leur valeur actuelle vers `targetStats`. */
 const useAnimatedStats = (targetStats, isLoading) => {
   const [animatedStats, setAnimatedStats] = useState(INITIAL_STATS);
-  const animationRef = useRef(null);
-  const previousStatsRef = useRef(INITIAL_STATS);
-  const animatedStatsRef = useRef(animatedStats);
+  const currentRef = useRef(INITIAL_STATS);
 
   useEffect(() => {
-    animatedStatsRef.current = animatedStats;
-  }, [animatedStats]);
-
-  useEffect(() => {
-    // Annuler l'animation précédente
-    if (animationRef.current) {
-      clearInterval(animationRef.current);
-    }
-    
-    // Ne pas animer pendant le chargement
     if (isLoading) {
+      currentRef.current = INITIAL_STATS;
       setAnimatedStats(INITIAL_STATS);
-      return;
+      return undefined;
     }
-    
-    const { duration, steps } = ANIMATION_CONFIG;
-    const interval = duration / steps;
-    let currentStep = 0;
-    
-    // Stocker les stats précédentes pour l'interpolation
-    previousStatsRef.current = animatedStatsRef.current;
-    const fromStats = { ...previousStatsRef.current };
-    const toStats = { ...targetStats };
-    
-    animationRef.current = setInterval(() => {
-      currentStep++;
-      const progress = currentStep / steps;
-      
-      if (progress >= 1) {
-        // Animation terminée
-        setAnimatedStats(toStats);
-        clearInterval(animationRef.current);
-        animationRef.current = null;
-      } else {
-        // Interpolation
-        setAnimatedStats(interpolateStats(fromStats, toStats, progress));
-      }
-    }, interval);
-    
-    return () => {
-      if (animationRef.current) {
-        clearInterval(animationRef.current);
-      }
+
+    const from = currentRef.current;
+    let frame = null;
+    let startTime = null;
+
+    const step = (timestamp) => {
+      if (startTime === null) startTime = timestamp;
+      const progress = Math.min((timestamp - startTime) / ANIMATION_DURATION_MS, 1);
+      const next = progress >= 1 ? targetStats : interpolateStats(from, targetStats, progress);
+      currentRef.current = next;
+      setAnimatedStats(next);
+      if (progress < 1) frame = requestAnimationFrame(step);
     };
+    frame = requestAnimationFrame(step);
+
+    return () => cancelAnimationFrame(frame);
   }, [targetStats, isLoading]);
-  
+
   return animatedStats;
 };
 
-/**
- * Hook pour la gestion du chargement des tickets
- * @returns {Object} État et fonctions pour le chargement
- */
+/** Chargement des tickets ; seule la réponse de la dernière requête est retenue. */
 const useTicketLoader = () => {
-  const [stats, setStats] = useState(INITIAL_STATS);
   const [tickets, setTickets] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  
-  const fetchTickets = useCallback(async (isManualRefresh = false) => {
+  const requestIdRef = useRef(0);
+
+  const fetchTickets = useCallback(async (isManualRefresh) => {
+    const requestId = ++requestIdRef.current;
+    const isLatest = () => requestId === requestIdRef.current;
+
+    if (isManualRefresh) setIsRefreshing(true);
+    else setLoading(true);
+    setError(null);
+
     try {
-      if (!isManualRefresh) {
-        setLoading(true);
-      }
-      setError(null);
-      
       const data = await getTickets();
-      
-      // Validation des données reçues
-      if (!Array.isArray(data)) {
-        throw new Error('INVALID_DATA');
-      }
-      
-      const ticketsList = Array.isArray(data) ? data : [];
-      const newStats = calculateTicketStats(ticketsList);
-      setStats(newStats);
-      setTickets(ticketsList);
-      
+      if (!Array.isArray(data)) throw new Error('INVALID_DATA');
+      if (isLatest()) setTickets(data);
     } catch (err) {
+      if (!isLatest()) return;
       console.error('Erreur lors de la récupération des tickets:', err);
-
-      // getTickets() (services/api.js) convertit déjà l'erreur axios en Error
-      // avec un message lisible (réponse serveur, ou "aucune réponse" en cas de
-      // panne réseau) : `err.response`/`err.name` n'existent plus à ce stade,
-      // on réutilise donc directement `err.message`.
-      const errorMessage = err.message === 'INVALID_DATA'
+      // getTickets() renvoie déjà une Error au message lisible (services/api.js).
+      setError(err.message === 'INVALID_DATA'
         ? ERROR_MESSAGES.INVALID_DATA
-        : (err.message || ERROR_MESSAGES.FETCH_FAILED);
-
-      setError(errorMessage);
+        : (err.message || ERROR_MESSAGES.FETCH_FAILED));
     } finally {
-      setLoading(false);
-      setIsRefreshing(false);
+      if (isLatest()) {
+        setLoading(false);
+        setIsRefreshing(false);
+      }
     }
   }, []);
-  
-  const handleRefresh = useCallback(() => {
-    setIsRefreshing(true);
-    fetchTickets(true);
-  }, [fetchTickets]);
-  
-  // Chargement initial
+
+  // Démontage : les réponses en vol ne sont plus « les dernières ».
+  const invalidatePending = useCallback(() => { requestIdRef.current++; }, []);
+
   useEffect(() => {
     fetchTickets(false);
-  }, [fetchTickets]);
-  
-  return {
-    stats,
-    tickets,
-    loading,
-    error,
-    isRefreshing,
-    refresh: handleRefresh
-  };
+    return invalidatePending;
+  }, [fetchTickets, invalidatePending]);
+
+  const refresh = useCallback(() => fetchTickets(true), [fetchTickets]);
+
+  return { tickets, loading, error, isRefreshing, refresh };
 };
 
 // ============================================================================
 // COMPOSANTS ENFANTS
 // ============================================================================
 
-/**
- * Composant StatusCard - Affiche une carte de statistiques pour un statut
- * @param {Object} props - Propriétés du composant
- * @param {string} props.statusKey - Clé du statut
- * @param {number} props.count - Nombre de tickets
- * @param {number} props.percentage - Pourcentage
- * @param {React.ReactNode} props.icon - Icône à afficher
- * @returns {JSX.Element} Carte de statistiques
- */
-const StatusCard = React.memo(({ statusKey, count, percentage, icon }) => {
+const StatusCard = React.memo(({ statusKey, count, percentage }) => {
   const config = STATUS_CONFIG[statusKey];
-
-  // Seul le pourcentage est dynamique ; la couleur vient de la tonalité
-  const cardVars = {
-    '--tcc-pct': `${percentage}%`,
-  };
+  const Icon = STATUS_ICONS[statusKey];
 
   return (
     <div
       className={`tcc-stat-card ${toneClass(config.tone)}`}
-      style={cardVars}
+      style={{ '--tcc-pct': `${percentage}%` }}
       role="figure"
       aria-label={`${config.label}: ${count} tickets (${percentage}%)`}
     >
@@ -389,7 +335,7 @@ const StatusCard = React.memo(({ statusKey, count, percentage, icon }) => {
       </div>
 
       <div className="tcc-stat-card__label-row">
-        {React.cloneElement(icon, { size: 16, color: config.icon, 'aria-hidden': true })}
+        <Icon size={16} aria-hidden="true" />
         <span className="tcc-stat-card__label">{config.label}</span>
       </div>
 
@@ -397,13 +343,14 @@ const StatusCard = React.memo(({ statusKey, count, percentage, icon }) => {
     </div>
   );
 });
-
 StatusCard.displayName = 'StatusCard';
 
-/**
- * Composant LoadingSpinner - Affiche un indicateur de chargement
- * @returns {JSX.Element} Indicateur de chargement
- */
+const StatusBadge = ({ statut }) => {
+  const config = TICKET_STATUS_CONFIG[statut];
+  if (!config) return statut || '—';
+  return <span className={`tck-status-badge tone-chip ${toneClass(config.tone)}`}>{config.label}</span>;
+};
+
 const LoadingSpinner = () => (
   <div className="tcc-loading">
     <div className="tcc-loading__spinner" />
@@ -411,13 +358,6 @@ const LoadingSpinner = () => (
   </div>
 );
 
-/**
- * Composant ErrorMessage - Affiche un message d'erreur avec bouton de retry
- * @param {Object} props - Propriétés du composant
- * @param {string} props.message - Message d'erreur
- * @param {Function} props.onRetry - Fonction de retry
- * @returns {JSX.Element} Message d'erreur
- */
 const ErrorMessage = React.memo(({ message, onRetry }) => (
   <div role="alert" className="tcc-error">
     <MdErrorOutline size={32} className="tcc-error__icon" aria-hidden="true" />
@@ -427,16 +367,8 @@ const ErrorMessage = React.memo(({ message, onRetry }) => (
     </button>
   </div>
 ));
-
 ErrorMessage.displayName = 'ErrorMessage';
 
-/**
- * Composant RefreshButton - Bouton de rafraîchissement
- * @param {Object} props - Propriétés du composant
- * @param {boolean} props.isRefreshing - Indique si le rafraîchissement est en cours
- * @param {Function} props.onClick - Fonction au clic
- * @returns {JSX.Element} Bouton de rafraîchissement
- */
 const RefreshButton = React.memo(({ isRefreshing, onClick }) => (
   <div className="tcc-refresh">
     <button
@@ -451,83 +383,238 @@ const RefreshButton = React.memo(({ isRefreshing, onClick }) => (
     </button>
   </div>
 ));
-
 RefreshButton.displayName = 'RefreshButton';
 
-/**
- * Composant TotalCard - Carte affichant le total des tickets
- * @param {number} total - Nombre total de tickets
- * @returns {JSX.Element} Carte du total
- */
 const TotalCard = React.memo(({ total }) => (
   <div className="tcc-total">
     <span className="tcc-total__label">Total Tickets</span>
     <div className="tcc-total__count">{total}</div>
   </div>
 ));
-
 TotalCard.displayName = 'TotalCard';
+
+/** Options ApexCharts communes aux deux graphiques. */
+const baseChartOptions = () => ({
+  chart: {
+    toolbar: { show: false },
+    zoom: { enabled: false },
+    fontFamily: FONT,
+    foreColor: cssVar('--color-text-sub'),
+    background: 'transparent',
+  },
+  dataLabels: { enabled: false },
+  grid: { borderColor: 'rgba(100, 116, 139, 0.15)', strokeDashArray: 4 },
+  legend: { position: 'top', horizontalAlign: 'right' },
+  tooltip: { theme: 'dark' },
+});
+
+const plural = (n, word) => `${n} ${word}${n > 1 ? 's' : ''}`;
+
+/** Graphique A : tickets créés et traités par mois. */
+const MonthlyTrendChart = React.memo(({ tickets }) => {
+  const { series, options } = useMemo(() => {
+    const { categories, created, resolved } = buildMonthlySeries(tickets);
+    const base = baseChartOptions();
+    return {
+      series: [
+        { name: 'Créés', type: 'area', data: created },
+        { name: 'Résolus / fermés', type: 'line', data: resolved },
+      ],
+      options: {
+        ...base,
+        chart: { ...base.chart, type: 'line' },
+        colors: [cssVar('--color-primary'), cssVar('--color-success')],
+        stroke: { width: [2.5, 2.5], curve: 'smooth' },
+        fill: { type: 'solid', opacity: [0.18, 1] },
+        markers: { size: 0, hover: { size: 4 } },
+        xaxis: {
+          categories,
+          labels: { rotate: 0, hideOverlappingLabels: true },
+          axisBorder: { show: false },
+          axisTicks: { show: false },
+          tooltip: { enabled: false },
+        },
+        yaxis: { min: 0, forceNiceScale: true, labels: { formatter: (v) => Math.round(v) } },
+        tooltip: { ...base.tooltip, shared: true, intersect: false, y: { formatter: (v) => plural(v, 'ticket') } },
+      },
+    };
+  }, [tickets]);
+
+  return (
+    <div className="tcc-chart-panel">
+      <h4 className="tcc-chart-panel__title">Évolution sur {MONTHS_SHOWN} mois</h4>
+      <Chart type="line" series={series} options={options} height={260} />
+    </div>
+  );
+});
+MonthlyTrendChart.displayName = 'MonthlyTrendChart';
+
+/** Graphique B : statuts empilés pour chaque priorité. */
+const PriorityStatusChart = React.memo(({ tickets }) => {
+  const { series, options } = useMemo(() => {
+    const { categories, series: data } = buildPriorityMatrix(tickets);
+    const base = baseChartOptions();
+    return {
+      series: data,
+      options: {
+        ...base,
+        chart: { ...base.chart, type: 'bar', stacked: true },
+        colors: STATUS_KEYS.map((key) => toneColor(STATUS_CONFIG[key].tone)),
+        // Colonnes verticales : mêmes catégories, côte à côte, que le délai de résolution.
+        plotOptions: { bar: { columnWidth: '55%', borderRadius: 3 } },
+        xaxis: {
+          categories,
+          axisBorder: { show: false },
+          axisTicks: { show: false },
+        },
+        yaxis: { min: 0, forceNiceScale: true, labels: { formatter: (v) => Math.round(v) } },
+        tooltip: { ...base.tooltip, shared: true, intersect: false, y: { formatter: (v) => plural(v, 'ticket') } },
+      },
+    };
+  }, [tickets]);
+
+  return (
+    <div className="tcc-chart-panel">
+      <h4 className="tcc-chart-panel__title">Statuts par priorité</h4>
+      <Chart type="bar" series={series} options={options} height={260} />
+    </div>
+  );
+});
+PriorityStatusChart.displayName = 'PriorityStatusChart';
+
+/** Graphique C : délai moyen de résolution par priorité. */
+const ResolutionDelayChart = React.memo(({ tickets }) => {
+  const config = useMemo(() => {
+    const { categories, averages, counts } = buildResolutionDelays(tickets);
+    if (counts.every((n) => n === 0)) return null;
+    const base = baseChartOptions();
+    return {
+      series: [{ name: 'Délai moyen', data: averages }],
+      options: {
+        ...base,
+        chart: { ...base.chart, type: 'bar' },
+        colors: PRIORITY_KEYS.map((key) => toneColor(PRIORITY_CONFIG[key].tone)),
+        plotOptions: { bar: { distributed: true, columnWidth: '55%', borderRadius: 3 } },
+        legend: { show: false },
+        xaxis: { categories, axisBorder: { show: false }, axisTicks: { show: false } },
+        yaxis: { min: 0, forceNiceScale: true, labels: { formatter: (v) => formatDelay(v) } },
+        tooltip: {
+          ...base.tooltip,
+          y: {
+            formatter: (v, { dataPointIndex }) => (counts[dataPointIndex]
+              ? `${formatDelay(v)} (${plural(counts[dataPointIndex], 'ticket')})`
+              : 'Aucun ticket résolu'),
+          },
+        },
+      },
+    };
+  }, [tickets]);
+
+  return (
+    <div className="tcc-chart-panel">
+      <h4 className="tcc-chart-panel__title">Délai moyen de résolution</h4>
+      {config ? (
+        <Chart type="bar" series={config.series} options={config.options} height={260} />
+      ) : (
+        <p className="tcc-chart-panel__empty">Aucun ticket résolu pour le moment.</p>
+      )}
+    </div>
+  );
+});
+ResolutionDelayChart.displayName = 'ResolutionDelayChart';
+
+const DATATABLE_COLUMNS = [
+  { name: 'N° Ticket', selector: (row) => row.numeroTicket, sortable: true, minWidth: '120px', grow: 1 },
+  { name: 'Titre', selector: (row) => row.titre, sortable: true, minWidth: '180px', grow: 2 },
+  { name: 'Demandeur', selector: (row) => row.nomDemandeurFormate || row.nomDemandeur || row.demandeur?.utilisateur || row.demandeur?.email_1 || '—', sortable: true, minWidth: '170px', grow: 1.2 },
+  {
+    name: 'Statut',
+    selector: (row) => STATUS_KEYS.indexOf(row.statut),
+    cell: (row) => <StatusBadge statut={row.statut} />,
+    sortable: true, minWidth: '110px', grow: 0.9, center: true,
+  },
+  {
+    name: 'Créé le',
+    // Tri sur l'horodatage ; dates absentes en dernier dans l'ordre décroissant.
+    selector: (row) => toTime(row.dateCreation) ?? 0,
+    cell: (row) => formatDate(row.dateCreation),
+    sortable: true, minWidth: '110px', grow: 0.9, center: true,
+  },
+];
 
 // ============================================================================
 // COMPOSANT PRINCIPAL
 // ============================================================================
 
-/**
- * TicketChartCount - Composant principal affichant les statistiques des tickets
- * @returns {JSX.Element} Composant de statistiques des tickets
- */
 const TicketChartCount = () => {
-  // Utilisation du hook personnalisé pour le chargement
-  const { stats, tickets, loading, error, isRefreshing, refresh } = useTicketLoader();
-  
-  // Calcul des pourcentages avec useMemo pour la performance
-  const percentages = useMemo(
-    () => calculatePercentages(stats),
-    [stats]
-  );
-  
-  // Animation des statistiques
+  const { tickets, loading, error, isRefreshing, refresh } = useTicketLoader();
+
+  const stats = useMemo(() => calculateTicketStats(tickets), [tickets]);
+  const percentages = useMemo(() => calculatePercentages(stats), [stats]);
   const animatedStats = useAnimatedStats(stats, loading);
-  
-  const formatDate = (dateValue) => {
-    if (!dateValue) return '—';
-    const date = new Date(dateValue);
-    if (Number.isNaN(date.getTime())) return '—';
-    return date.toLocaleDateString('fr-FR');
+
+  const renderContent = () => {
+    if (loading) return <LoadingSpinner />;
+    if (error) return <ErrorMessage message={error} onRetry={refresh} />;
+
+    return (
+      <div className="tcc-content">
+        <div className="tcc-chart-section">
+          <div className="tcc-stats-grid">
+            {STATUS_KEYS.map((key) => (
+              <StatusCard
+                key={key}
+                statusKey={key}
+                count={animatedStats[key]}
+                percentage={percentages[key]}
+              />
+            ))}
+          </div>
+          <TotalCard total={animatedStats.total} />
+        </div>
+
+        <div>
+          <h4 className="tcc-table-title">Derniers tickets</h4>
+          {tickets.length === 0 ? (
+            <div className="tcc-empty">
+              <div className="tcc-empty__body">
+                <div className="tcc-empty__icon" aria-hidden="true">
+                  <FaTicketAlt size={48} />
+                </div>
+                <h3 className="tcc-empty__title">Aucun ticket pour le moment</h3>
+                <p className="tcc-empty__text">Les tickets créés apparaîtront ici.</p>
+              </div>
+            </div>
+          ) : (
+            <DataTable
+              columns={DATATABLE_COLUMNS}
+              data={tickets}
+              pagination
+              paginationPerPage={5}
+              paginationRowsPerPageOptions={[5, 10, 20]}
+              paginationComponentOptions={paginationOptions}
+              progressPending={isRefreshing}
+              progressComponent={<LoadingSpinner />}
+              customStyles={TABLE_STYLES}
+              highlightOnHover
+              pointerOnHover
+            />
+          )}
+        </div>
+
+        {tickets.length > 0 && (
+          <div className="tcc-charts">
+            <MonthlyTrendChart tickets={tickets} />
+            <PriorityStatusChart tickets={tickets} />
+            <ResolutionDelayChart tickets={tickets} />
+          </div>
+        )}
+      </div>
+    );
   };
 
-  const sortedTickets = useMemo(() => {
-    // Les dates manquantes/invalides (NaN) sont repoussées en fin de liste
-    // plutôt que de produire un ordre indéterminé (NaN - NaN dans le comparateur).
-    return [...tickets].sort((a, b) => {
-      const dateA = new Date(a.dateCreation).getTime();
-      const dateB = new Date(b.dateCreation).getTime();
-      const validA = !Number.isNaN(dateA);
-      const validB = !Number.isNaN(dateB);
-
-      if (!validA && !validB) return 0;
-      if (!validA) return 1;
-      if (!validB) return -1;
-
-      return dateB - dateA;
-    });
-  }, [tickets]);
-
-  const datatableColumns = useMemo(() => [
-    { name: 'N° Ticket', selector: (row) => row.numeroTicket, sortable: true, minWidth: '120px', grow: 1 },
-    { name: 'Titre', selector: (row) => row.titre, sortable: true, minWidth: '180px', grow: 2 },
-    { name: 'Demandeur', selector: (row) => row.nomDemandeurFormate || row.nomDemandeur || row.demandeur?.utilisateur || row.demandeur?.email_1 || '—', sortable: true, minWidth: '170px', grow: 1.2 },
-    { name: 'Statut', selector: (row) => row.statut, sortable: true, minWidth: '110px', grow: 0.9, center: true },
-    { name: 'Créé le', cell: (row) => formatDate(row.dateCreation), sortable: true, minWidth: '110px', grow: 0.9, center: true },
-  ], []);
-  
-  // =========================================================================
-  // RENDU DU COMPOSANT
-  // =========================================================================
-  
   return (
     <div className="tcc-container">
-      {/* En-tête */}
       <div className="tcc-header">
         <div className="tcc-header__main">
           <div className="tcc-header__icon" aria-hidden="true">
@@ -538,125 +625,25 @@ const TicketChartCount = () => {
             <span className="tcc-header__subtitle">Répartition par statut</span>
           </div>
         </div>
-
-        <RefreshButton
-          isRefreshing={isRefreshing}
-          onClick={refresh}
-        />
+        <RefreshButton isRefreshing={isRefreshing} onClick={refresh} />
       </div>
 
-      {/* Contenu principal */}
-      {!loading ? (
-        <>
-          {error ? (
-            <ErrorMessage
-              message={error}
-              onRetry={refresh}
-            />
-          ) : (
-            <div className="tcc-content">
-              {/* Section graphique / statistiques */}
-              <div className="tcc-chart-section">
-                {/* Grille des statistiques par statut */}
-                <div className="tcc-stats-grid">
-                  <StatusCard
-                    statusKey="NOUVEAU"
-                    count={animatedStats.NOUVEAU}
-                    percentage={percentages.NOUVEAU}
-                    icon={<MdTrendingUp />}
-                  />
-                  <StatusCard
-                    statusKey="EN_COURS"
-                    count={animatedStats.EN_COURS}
-                    percentage={percentages.EN_COURS}
-                    icon={<MdAccessTime />}
-                  />
-                  <StatusCard
-                    statusKey="RESOLU"
-                    count={animatedStats.RESOLU}
-                    percentage={percentages.RESOLU}
-                    icon={<MdCheckCircle />}
-                  />
-                  <StatusCard
-                    statusKey="FERME"
-                    count={animatedStats.FERME}
-                    percentage={percentages.FERME}
-                    icon={<MdCancel />}
-                  />
-                </div>
-
-                {/* Carte du total */}
-                <TotalCard total={animatedStats.total} />
-              </div>
-
-              {/* Section tableau des tickets */}
-              <div>
-                <h4 className="tcc-table-title">Derniers tickets</h4>
-                {sortedTickets.length === 0 ? (
-                  <div className="tcc-empty">
-                    <div className="tcc-empty__head">
-                      {datatableColumns.map((col, idx) => (
-                        <div
-                          key={idx}
-                          className="tcc-empty__cell"
-                          style={{
-                            flex: col.grow || 1,
-                            minWidth: col.minWidth || 'auto',
-                            textAlign: col.center ? 'center' : 'left',
-                          }}
-                        >
-                          {col.name}
-                        </div>
-                      ))}
-                    </div>
-                    <div className="tcc-empty__body">
-                      <div className="tcc-empty__icon" aria-hidden="true">
-                        <FaTicketAlt size={48} />
-                      </div>
-                      <h3 className="tcc-empty__title">Aucun historique trouvé</h3>
-                      <p className="tcc-empty__text">Essayez avec d'autres filtres.</p>
-                    </div>
-                  </div>
-                ) : (
-                  <DataTable
-                    columns={datatableColumns}
-                    data={sortedTickets}
-                    pagination
-                    paginationPerPage={5}
-                    paginationRowsPerPageOptions={[5, 10, 20]}
-                    paginationComponentOptions={paginationOptions}
-                    progressPending={isRefreshing}
-                    progressComponent={<LoadingSpinner />}
-                    customStyles={TABLE_STYLES}
-                    highlightOnHover
-                    pointerOnHover
-                  />
-                )}
-              </div>
-            </div>
-          )}
-        </>
-      ) : (
-        <LoadingSpinner />
-      )}
+      {renderContent()}
     </div>
   );
 };
 
-// ============================================================================
-// EXPORT
-// ============================================================================
-
 export default TicketChartCount;
 
-// Export des constantes pour les tests
-export { 
-  STATUS_CONFIG, 
-  STATUS_KEYS, 
+export {
+  STATUS_CONFIG,
+  STATUS_KEYS,
   INITIAL_STATS,
   ERROR_MESSAGES,
   calculateTicketStats,
   calculatePercentages,
-  determineCanonicalStatus,
-  normalizeStatus 
+  buildMonthlySeries,
+  buildPriorityMatrix,
+  buildResolutionDelays,
+  formatDelay,
 };

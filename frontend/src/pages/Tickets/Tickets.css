@@ -694,9 +694,14 @@
 
 .tcc-content {
   display: grid;
-  grid-template-columns: 1fr 1.2fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
   gap: 24px;
   align-items: start;
+}
+/* Sans min-width: 0, la largeur minimale du tableau élargit toute la grille
+   (débordement sur mobile) ; le tableau défile alors dans son propre cadre. */
+.tcc-content > * {
+  min-width: 0;
 }
 .tcc-chart-section {
   display: flex;
@@ -872,23 +877,6 @@
   overflow: hidden;
   background: var(--color-bg);
 }
-.tcc-empty__head {
-  display: flex;
-  background: var(--color-surface-alt);
-  min-height: 52px;
-}
-.tcc-empty__cell {
-  padding: 14px;
-  font-size: 0.72rem;
-  font-weight: 600;
-  color: var(--color-text-body);
-  text-transform: uppercase;
-  letter-spacing: 0.02em;
-  background-color: var(--color-surface-alt);
-  border-bottom: 2px solid var(--color-border);
-  white-space: nowrap;
-  user-select: none;
-}
 .tcc-empty__body {
   display: flex;
   flex-direction: column;
@@ -917,6 +905,36 @@
   font-weight: 500;
 }
 
+/* Graphiques ApexCharts : ligne pleine largeur sous les cartes et le tableau */
+.tcc-charts {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 24px;
+}
+.tcc-chart-panel {
+  min-width: 0;
+  padding: 16px 16px 4px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg);
+}
+.tcc-chart-panel__title {
+  margin: 0 0 4px;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--color-text-main);
+}
+.tcc-chart-panel__empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 260px;
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--color-text-muted);
+}
+
 /* ---------- Responsive ---------- */
 @media (max-width: 768px) {
   .tck-stat-card {
@@ -941,7 +959,8 @@
     padding: 18px;
   }
 
-  .tcc-content {
-    grid-template-columns: 1fr;
+  .tcc-content,
+  .tcc-charts {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

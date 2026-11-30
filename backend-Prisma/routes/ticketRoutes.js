@@ -34,7 +34,9 @@ router.get('/', requirePermission(PERMISSIONS.TICKETS_READ), asyncHandler(async 
 
   const tickets = await prisma.ticket.findMany({
     where,
-    include: TICKET_INCLUDE,
+    // Date de fermeture seule : suffit aux statistiques (délai de résolution),
+    // la solution complète reste réservée au détail du ticket.
+    include: { ...TICKET_INCLUDE, fermeture: { select: { dateFermeture: true } } },
     orderBy: { dateCreation: 'desc' },
   });
 
@@ -46,7 +48,7 @@ router.get('/:id', requirePermission(PERMISSIONS.TICKETS_READ), requireTicketOwn
   const { id } = req.params;
   const ticket = await prisma.ticket.findUnique({
     where: { idTicket: parseInt(id, 10) },
-    include: { ...TICKET_INCLUDE, commentaires: true },
+    include: { ...TICKET_INCLUDE, commentaires: true, fermeture: true },
   });
 
   if (!ticket) return ticketIntrouvable(res, id);

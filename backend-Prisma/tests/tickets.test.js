@@ -96,6 +96,18 @@ describe('Lecture des tickets', () => {
         expect(res.body.map((t) => t.idTicket).sort()).toEqual([ticketAlice.idTicket, ticketBob.idTicket].sort());
     });
 
+    it('la liste fournit la date de fermeture seule (statistiques), null si ouvert', async () => {
+        await as(admin).put(`/api/tickets/${ticketAlice.idTicket}/close`).send({ solution: 'Câble changé' });
+
+        const res = await as(admin).get('/api/tickets');
+        const ferme = res.body.find((t) => t.idTicket === ticketAlice.idTicket);
+        const ouvert = res.body.find((t) => t.idTicket === ticketBob.idTicket);
+
+        expect(Object.keys(ferme.fermeture)).toEqual(['dateFermeture']);
+        expect(Number.isNaN(Date.parse(ferme.fermeture.dateFermeture))).toBe(false);
+        expect(ouvert.fermeture).toBeNull();
+    });
+
     it('un USER lit son propre ticket', async () => {
         const res = await as(alice).get(`/api/tickets/${ticketAlice.idTicket}`);
         expect(res.status).toBe(200);
@@ -182,6 +194,17 @@ describe('Fermeture des tickets', () => {
 
         const inexistant = await as(admin).put('/api/tickets/999999/close').send({ solution: 'OK' });
         expect(inexistant.status).toBe(404);
+    });
+
+    it('le détail d\'un ticket fermé inclut sa fiche de fermeture', async () => {
+        await as(admin).put(`/api/tickets/${ticketAlice.idTicket}/close`).send({ solution: 'Câble changé', motif: 'Usure', dureeResolution: '45' });
+
+        const res = await as(alice).get(`/api/tickets/${ticketAlice.idTicket}`);
+
+        expect(res.status).toBe(200);
+        expect(res.body.fermeture).toMatchObject({ solution: 'Câble changé', motif: 'Usure', dureeResolution: 45 });
+        expect((await as(alice).get(`/api/tickets/${ticketBob.idTicket}`)).status).toBe(403);
+        expect((await as(bob).get(`/api/tickets/${ticketBob.idTicket}`)).body.fermeture).toBeNull();
     });
 
     it('rouvrir un ticket supprime sa fiche de fermeture et permet de le refermer', async () => {
