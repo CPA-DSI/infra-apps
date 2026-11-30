@@ -46,8 +46,10 @@ describe('HistoriqueArriveesChart', () => {
         expect(getHistoriqueArrivees).toHaveBeenCalledTimes(1);
     });
 
-    test('version complète : classement, courbe et seuils, sans lien', () => {
+    test('version complète : activité, classement, courbe et seuils, sans lien', () => {
         render(<HistoriqueArriveesChart data={[ligne(1, 1, 7, recent)]} />);
+        expect(screen.getByText('Activité sur la période')).toBeInTheDocument();
+        expect(screen.getByText('Entrées et sorties par jour')).toBeInTheDocument();
         expect(screen.getByText('Top des produits par entrées')).toBeInTheDocument();
         expect(screen.getByText('Évolution du stock')).toBeInTheDocument();
         expect(screen.getByText("Produits sous le seuil d'alerte")).toBeInTheDocument();
@@ -60,6 +62,7 @@ describe('HistoriqueArriveesChart', () => {
                 <HistoriqueArriveesChart compact data={[ligne(1, 1, 7, recent)]} />
             </MemoryRouter>
         );
+        expect(screen.queryByText('Activité sur la période')).not.toBeInTheDocument();
         expect(screen.queryByText('Top des produits par entrées')).not.toBeInTheDocument();
         expect(screen.queryByText('Évolution du stock')).not.toBeInTheDocument();
         expect(screen.getByText("Produits sous le seuil d'alerte")).toBeInTheDocument();

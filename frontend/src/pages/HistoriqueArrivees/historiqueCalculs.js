@@ -129,3 +129,51 @@ export const produitsSousSeuil = (agregats) =>
             const ratio = (p) => (p.seuil_alerte > 0 ? p.stock_actuel / p.seuil_alerte : 0);
             return (ratio(a) - ratio(b)) || a.nom_produit.localeCompare(b.nom_produit);
         });
+
+/** Découpage du graphique d'activité selon la période (0 = tout l'historique). */
+export const uniteIntervalle = (jours) => {
+    if (!jours) return 'month';
+    return jours > 30 ? 'week' : 'day';
+};
+
+/** Début de l'intervalle contenant `date`. Semaines du lundi, sans dépendre de la langue de dayjs. */
+export const debutIntervalle = (date, unite) => {
+    const jour = dayjs(date).startOf('day');
+    if (unite === 'week') return jour.subtract((jour.day() + 6) % 7, 'day');
+    if (unite === 'month') return jour.startOf('month');
+    return jour;
+};
+
+/**
+ * Entrées et sorties (valeurs positives) par jour, semaine ou mois.
+ * Les intervalles sans mouvement sont présents avec 0, pour un axe régulier.
+ * Début : début de la période, ou premier mouvement quand `jours` vaut 0.
+ * @returns {{ unite: string, points: Array<{ x: number, entrees: number, sorties: number }> }}
+ */
+export const activiteParIntervalle = (lignes, jours, maintenant = dayjs()) => {
+    const unite = uniteIntervalle(jours);
+    if (!lignes.length) return { unite, points: [] };
+
+    // reduce plutôt que Math.min(...dates) : pas de limite de taille d'historique
+    let premier = Infinity;
+    let dernier = dayjs(maintenant).valueOf();
+    lignes.forEach(item => {
+        const t = dayjs(item.date_arrivee).valueOf();
+        if (t < premier) premier = t;
+        if (t > dernier) dernier = t;
+    });
+    const debut = jours ? dayjs(maintenant).subtract(jours, 'day').startOf('day') : dayjs(premier);
+    const fin = dayjs(dernier);
+
+    const parCle = new Map();
+    for (let d = debutIntervalle(debut, unite); !d.isAfter(fin); d = d.add(1, unite)) {
+        parCle.set(d.valueOf(), { x: d.valueOf(), entrees: 0, sorties: 0 });
+    }
+    lignes.forEach(item => {
+        const intervalle = parCle.get(debutIntervalle(item.date_arrivee, unite).valueOf());
+        if (!intervalle) return;
+        if (item.quantite_arrivee > 0) intervalle.entrees += item.quantite_arrivee;
+        else intervalle.sorties += -item.quantite_arrivee;
+    });
+    return { unite, points: Array.from(parCle.values()) };
+};

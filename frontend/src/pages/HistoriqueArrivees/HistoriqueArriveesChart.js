@@ -16,9 +16,10 @@ import { getHistoriqueArrivees } from '../../services/api';
 import dayjs from 'dayjs';
 import {
     normaliserLignes, filtrerParPeriode, agregerParProduit, topProduits,
-    calculerKpis, courbeStock, produitsSousSeuil,
+    calculerKpis, courbeStock, produitsSousSeuil, activiteParIntervalle,
 } from './historiqueCalculs';
 import { fmt } from './charts/chartsCommuns';
+import ActiviteChart from './charts/ActiviteChart';
 import ClassementChart from './charts/ClassementChart';
 import CourbeStockChart from './charts/CourbeStockChart';
 import SousSeuilChart from './charts/SousSeuilChart';
@@ -95,6 +96,10 @@ const HistoriqueArriveesChart = ({ data, loading: loadingParent = false, compact
     const classement = useMemo(() => topProduits(agregatsPeriode, topN), [agregatsPeriode, topN]);
     const kpis = useMemo(() => calculerKpis(lignesPeriode, tousLesProduits), [lignesPeriode, tousLesProduits]);
     const sousSeuil = useMemo(() => produitsSousSeuil(tousLesProduits), [tousLesProduits]);
+    const activite = useMemo(
+        () => (compact ? null : activiteParIntervalle(lignesPeriode, period)),
+        [compact, lignesPeriode, period]
+    );
 
     // Produit de la courbe : choix de l'utilisateur, sinon le premier du classement
     const produitsCourbe = useMemo(
@@ -191,8 +196,9 @@ const HistoriqueArriveesChart = ({ data, loading: loadingParent = false, compact
                 </Col>
             </Row>
 
-            {/* Classement et courbe : page Historique seulement */}
+            {/* Activité, classement et courbe : page Historique seulement */}
             {!compact && (<>
+                <ActiviteChart unite={activite.unite} points={activite.points} couleurs={couleurs} />
                 <ClassementChart
                     classement={classement}
                     topN={topN}

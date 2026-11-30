@@ -121,3 +121,14 @@
 .hac-chart-area {
   height: 340px;
 }
+
+/* Activité sur la période : un peu moins haute que la courbe de stock */
+.hac-chart-area--activite {
+  height: 300px;
+}
+
+@media (max-width: 575.98px) {
+  .hac-chart-area--activite {
+    height: 240px;
+  }
+}

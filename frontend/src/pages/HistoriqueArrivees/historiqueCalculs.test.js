@@ -2,6 +2,7 @@ import dayjs from 'dayjs';
 import {
     normaliserLignes, filtrerParPeriode, agregerParProduit, topProduits,
     calculerKpis, courbeStock, produitsSousSeuil, estSousSeuil,
+    uniteIntervalle, debutIntervalle, activiteParIntervalle,
 } from './historiqueCalculs';
 
 const MAINTENANT = dayjs('2026-11-30T12:00:00');
@@ -157,3 +158,48 @@ describe('seuils', () => {
     });
 });
 
+
+describe('activiteParIntervalle', () => {
+    test('découpage selon la période', () => {
+        expect(uniteIntervalle(7)).toBe('day');
+        expect(uniteIntervalle(30)).toBe('day');
+        expect(uniteIntervalle(90)).toBe('week');
+        expect(uniteIntervalle(0)).toBe('month');
+    });
+
+    test('semaine : commence le lundi', () => {
+        // 30/11/2026 est un lundi, 06/12/2026 un dimanche
+        expect(debutIntervalle('2026-12-06T15:00:00', 'week').format('YYYY-MM-DD')).toBe('2026-11-30');
+        expect(debutIntervalle('2026-11-30T08:00:00', 'week').format('YYYY-MM-DD')).toBe('2026-11-30');
+    });
+
+    test('7 jours : un point par jour, jours sans mouvement à 0, entrées et sorties séparées', () => {
+        const lignes = normaliserLignes([
+            ligne(3, 1, -2, '2026-11-29T10:00:00'),
+            ligne(2, 2, 5, '2026-11-29T09:00:00'),
+            ligne(1, 1, 3, '2026-11-24T09:00:00'),
+        ]);
+        const { unite, points } = activiteParIntervalle(lignes, 7, MAINTENANT);
+        expect(unite).toBe('day');
+        expect(points).toHaveLength(8); // du 23/11 au 30/11 inclus
+        expect(points[0].x).toBe(dayjs('2026-11-23').valueOf());
+        expect(points.find(p => p.x === dayjs('2026-11-24').valueOf())).toMatchObject({ entrees: 3, sorties: 0 });
+        expect(points.find(p => p.x === dayjs('2026-11-29').valueOf())).toMatchObject({ entrees: 5, sorties: 2 });
+        expect(points.reduce((s, p) => s + p.entrees + p.sorties, 0)).toBe(10);
+    });
+
+    test('tout l\'historique : par mois, depuis le premier mouvement', () => {
+        const lignes = normaliserLignes([
+            ligne(2, 1, -4, '2026-11-05'),
+            ligne(1, 1, 10, '2026-09-15'),
+        ]);
+        const { unite, points } = activiteParIntervalle(lignes, 0, MAINTENANT);
+        expect(unite).toBe('month');
+        expect(points.map(p => dayjs(p.x).format('YYYY-MM'))).toEqual(['2026-09', '2026-10', '2026-11']);
+        expect(points.map(p => [p.entrees, p.sorties])).toEqual([[10, 0], [0, 0], [0, 4]]);
+    });
+
+    test('sans mouvement : aucun point', () => {
+        expect(activiteParIntervalle([], 30, MAINTENANT)).toEqual({ unite: 'day', points: [] });
+    });
+});
