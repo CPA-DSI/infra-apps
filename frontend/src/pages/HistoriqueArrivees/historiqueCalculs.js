@@ -1,0 +1,131 @@
+// historiqueCalculs.js - Calculs de l'analyse de l'historique de stock (historique_arrive)
+//
+// Chaque ligne d'historique porte une variation SIGNÉE (quantite_arrivee) :
+// positive pour une entrée, négative pour une sortie ou une annulation
+// (voir backend-Prisma/services/stockService.js). Les entrées et les sorties
+// sont donc toujours séparées avant d'être additionnées.
+//
+// Fonctions pures, testées dans historiqueCalculs.test.js.
+
+import dayjs from 'dayjs';
+
+/** Règle « stock bas » identique au backend (constants/seuilsAlerte.js) : seuil null = pas d'alerte. */
+export const estSousSeuil = (stock, seuil) =>
+    seuil !== null && seuil !== undefined && (stock ?? 0) <= seuil;
+
+/** Lignes de l'API → format interne. Les lignes sans produit sont ignorées. */
+export const normaliserLignes = (lignes) =>
+    (Array.isArray(lignes) ? lignes : [])
+        .filter(item => item && item.id_produit !== null && item.id_produit !== undefined)
+        .map(item => {
+            const nom = item.nom_produit ?? item.produit?.nom_produit;
+            return {
+                id_arrivage: item.id_arrivage,
+                id_produit: item.id_produit,
+                nom_produit: nom && nom !== 'Produit inconnu' ? nom : `Produit #${item.id_produit}`,
+                quantite_arrivee: Number(item.quantite_arrivee) || 0,
+                quantite_en_stock: item.quantite_en_stock ?? item.produit?.quantite_en_stock ?? 0,
+                ancienne_quantite_stock: item.ancienne_quantite_stock ?? null,
+                seuil_alerte: item.seuil_alerte ?? item.produit?.seuil_alerte ?? null,
+                date_arrivee: item.date_arrivee,
+            };
+        });
+
+/** Garde les lignes des `jours` derniers jours (0 = tout l'historique). */
+export const filtrerParPeriode = (lignes, jours, maintenant = dayjs()) => {
+    if (!jours) return lignes;
+    const debut = dayjs(maintenant).subtract(jours, 'day').startOf('day').valueOf();
+    return lignes.filter(item => dayjs(item.date_arrivee).valueOf() >= debut);
+};
+
+/**
+ * Agrège les lignes par produit (clé : id_produit, pas le nom, qui peut changer
+ * ou être partagé). Indépendant de l'ordre des lignes reçues.
+ */
+export const agregerParProduit = (lignes) => {
+    const parProduit = new Map();
+    lignes.forEach(item => {
+        let produit = parProduit.get(item.id_produit);
+        if (!produit) {
+            produit = {
+                id_produit: item.id_produit,
+                nom_produit: item.nom_produit,
+                entrees: 0,
+                sorties: 0,          // valeur positive
+                nombre_mouvements: 0,
+                dernier_mouvement: null,
+                stock_actuel: item.quantite_en_stock,
+                seuil_alerte: item.seuil_alerte,
+            };
+            parProduit.set(item.id_produit, produit);
+        }
+        const q = item.quantite_arrivee;
+        if (q > 0) produit.entrees += q;
+        else produit.sorties += -q;
+        produit.nombre_mouvements += 1;
+        if (!produit.dernier_mouvement || dayjs(item.date_arrivee).isAfter(produit.dernier_mouvement)) {
+            produit.dernier_mouvement = item.date_arrivee;
+        }
+    });
+    return Array.from(parProduit.values());
+};
+
+/** Classement par entrées décroissantes (puis sorties), sans modifier le tableau reçu. */
+export const topProduits = (agregats, n) =>
+    [...agregats]
+        .sort((a, b) => (b.entrees - a.entrees) || (b.sorties - a.sorties) || a.nom_produit.localeCompare(b.nom_produit))
+        .slice(0, n);
+
+/** Indicateurs de la période. `tousLesProduits` sert au compteur « sous le seuil » (état actuel). */
+export const calculerKpis = (lignes, tousLesProduits) => {
+    let entrees = 0;
+    let sorties = 0;
+    let dernier = null;
+    lignes.forEach(item => {
+        if (item.quantite_arrivee > 0) entrees += item.quantite_arrivee;
+        else sorties += -item.quantite_arrivee;
+        if (!dernier || dayjs(item.date_arrivee).isAfter(dernier)) dernier = item.date_arrivee;
+    });
+    return {
+        entrees,
+        sorties,
+        produitsActifs: new Set(lignes.map(item => item.id_produit)).size,
+        sousSeuil: tousLesProduits.filter(p => estSousSeuil(p.stock_actuel, p.seuil_alerte)).length,
+        dernierMouvement: dernier,
+    };
+};
+
+/**
+ * Courbe du stock d'un produit : stock après chaque mouvement
+ * (ancienne_quantite_stock + variation), dans l'ordre chronologique.
+ * Un dernier point « aujourd'hui » prolonge la courbe jusqu'au stock actuel.
+ */
+export const courbeStock = (lignes, idProduit, maintenant = dayjs()) => {
+    const mouvements = lignes
+        .filter(item => item.id_produit === idProduit)
+        .sort((a, b) => (dayjs(a.date_arrivee).valueOf() - dayjs(b.date_arrivee).valueOf())
+            || ((a.id_arrivage ?? 0) - (b.id_arrivage ?? 0)));
+    if (!mouvements.length) return [];
+
+    let stock = null;
+    const points = mouvements.map(item => {
+        const avant = item.ancienne_quantite_stock ?? stock ?? 0;
+        stock = avant + item.quantite_arrivee;
+        return { x: dayjs(item.date_arrivee).valueOf(), y: stock };
+    });
+
+    const fin = dayjs(maintenant).valueOf();
+    if (fin > points[points.length - 1].x) {
+        points.push({ x: fin, y: mouvements[mouvements.length - 1].quantite_en_stock });
+    }
+    return points;
+};
+
+/** Produits actuellement sous leur seuil, les plus critiques (stock / seuil le plus bas) d'abord. */
+export const produitsSousSeuil = (agregats) =>
+    agregats
+        .filter(p => estSousSeuil(p.stock_actuel, p.seuil_alerte))
+        .sort((a, b) => {
+            const ratio = (p) => (p.seuil_alerte > 0 ? p.stock_actuel / p.seuil_alerte : 0);
+            return (ratio(a) - ratio(b)) || a.nom_produit.localeCompare(b.nom_produit);
+        });
