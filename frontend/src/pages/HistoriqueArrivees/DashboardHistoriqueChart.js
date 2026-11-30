@@ -234,6 +234,109 @@ const FlowProgressBar = ({ entrees, sorties }) => {
   );
 };
 
+// ─── Graphique Solde net mensuel + cumul ──────────────────────────────────────
+const signed = (n) => `${n > 0 ? '+' : ''}${fmt(n)}`;
+
+const NetFlowChart = ({ monthlyNet, year, rangeStart }) => {
+  // Les mois à venir n'ont pas de solde : null plutôt que 0, pour ne pas
+  // dessiner de fausses barres ni prolonger la courbe cumulée à plat.
+  const series = useMemo(() => {
+    let cumul = 0;
+    const bars = [];
+    const line = [];
+    monthlyNet.forEach((net, i) => {
+      const idx = rangeStart + i;
+      const x = `${MONTHS_SHORT[idx]} ${year}`;
+      const isFuture = year > CURRENT_YEAR || (year === CURRENT_YEAR && idx > CURRENT_MONTH);
+      if (isFuture) {
+        bars.push({ x, y: null });
+        line.push({ x, y: null });
+        return;
+      }
+      cumul += net;
+      bars.push({ x, y: net, fillColor: net < 0 ? THEME.out : THEME.net });
+      line.push({ x, y: cumul });
+    });
+    return [
+      { name: 'Solde du mois', type: 'bar',  data: bars },
+      { name: 'Solde cumulé',  type: 'line', data: line },
+    ];
+  }, [monthlyNet, year, rangeStart]);
+
+  const options = useMemo(() => ({
+    chart: {
+      type: 'line',
+      toolbar: { show: false },
+      fontFamily: FONT,
+      animations: { enabled: true, speed: 600 },
+      background: 'transparent',
+    },
+    plotOptions: {
+      bar: { columnWidth: '45%', borderRadius: 4, borderRadiusApplication: 'end' },
+    },
+    stroke: { width: [0, 3], curve: 'smooth' },
+    markers: { size: [0, 4], strokeWidth: 2, hover: { size: 6 } },
+    colors: [THEME.net, THEME.in],
+    fill: { opacity: [0.85, 1] },
+    dataLabels: { enabled: false },
+    // Ligne de référence à zéro : sépare clairement gains et pertes
+    annotations: { yaxis: [{ y: 0, borderColor: THEME.sub, strokeDashArray: 0, opacity: 0.6 }] },
+    xaxis: {
+      type: 'category',
+      axisBorder: { show: false },
+      axisTicks: { show: false },
+      labels: { style: { colors: THEME.sub, fontSize: '11px', fontFamily: FONT } },
+      tooltip: { enabled: false },
+    },
+    yaxis: {
+      forceNiceScale: true,
+      labels: {
+        style: { colors: [THEME.sub], fontSize: '12px', fontFamily: FONT },
+        formatter: (v) => {
+          const r = Math.round(v);
+          return Math.abs(r) >= 1000 ? `${(r / 1000).toFixed(1)}k` : r.toString();
+        },
+      },
+    },
+    grid: {
+      borderColor: 'rgba(100, 116, 139, 0.1)',
+      strokeDashArray: 4,
+      xaxis: { lines: { show: false } },
+      yaxis: { lines: { show: true } },
+      padding: { top: 0, right: 10, bottom: 0, left: 10 },
+    },
+    legend: {
+      position: 'top',
+      horizontalAlign: 'right',
+      labels: { colors: [THEME.sub, THEME.sub] },
+      markers: { size: 6, shape: 'circle' },
+      itemMargin: { horizontal: 12 },
+    },
+    tooltip: {
+      theme: 'dark',
+      shared: true,
+      intersect: false,
+      style: { fontFamily: FONT, fontSize: '12px' },
+      x: {
+        formatter: (_v, { dataPointIndex }) => `${MONTHS[rangeStart + dataPointIndex] || ''} ${year}`,
+      },
+      y: {
+        formatter: (v) => (v === null || v === undefined ? '—' : `${signed(v)} unités`),
+      },
+    },
+  }), [year, rangeStart]);
+
+  return (
+    <div className="dhc-chart-container dhc-net-chart">
+      <h3 className="dhc-chart-title">
+        <Icons.Box />
+        Solde net mensuel et cumulé
+      </h3>
+      <Chart options={options} series={series} type="line" height={280} />
+    </div>
+  );
+};
+
 // ─── Tableau récapitulatif mensuel ────────────────────────────────────────────
 const MonthlyTable = ({ monthlyEntrees, monthlySorties, year, visibleRange }) => {
   const [open, setOpen] = useState(false);
@@ -656,6 +759,16 @@ const DashboardHistoriqueChart = () => {
             </div>
           )}
         </div>
+
+        {/* ── Solde net mensuel et cumulé ── */}
+        {hasMovements && (
+          <NetFlowChart
+            key={`net-${year}-${period}`}
+            monthlyNet={filteredNet}
+            year={year}
+            rangeStart={rangeStart}
+          />
+        )}
 
         {/* ── Tableau récapitulatif mensuel ── */}
         <MonthlyTable
