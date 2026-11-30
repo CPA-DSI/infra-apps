@@ -51,6 +51,9 @@ const MONTHS_SHOWN = 12;
 
 /** Thème commun des tableaux, en-têtes plus compacts */
 const TABLE_STYLES = tableStyles({
+  // Par défaut « display: table » : le tableau prend la largeur de son texte le
+  // plus long et déborde du bloc ; en bloc, il s'adapte (textes tronqués).
+  tableWrapper: { style: { display: 'block' } },
   headCells: { style: { fontSize: '0.72rem', paddingLeft: '14px', paddingRight: '14px' } },
   rows: { style: { fontSize: '13px' } },
 });
@@ -436,6 +439,9 @@ const MonthlyTrendChart = React.memo(({ tickets }) => {
         },
         yaxis: { min: 0, forceNiceScale: true, labels: { formatter: (v) => Math.round(v) } },
         tooltip: { ...base.tooltip, shared: true, intersect: false, y: { formatter: (v) => plural(v, 'ticket') } },
+        // Panneau étroit (mobile) : 12 libellés de mois se touchent. Sur un axe de
+        // catégories, ApexCharts affiche alors 1 libellé sur round(12 / (2 + 1)) = 4.
+        responsive: [{ breakpoint: 576, options: { xaxis: { tickAmount: 2 } } }],
       },
     };
   }, [tickets]);
@@ -523,22 +529,24 @@ const ResolutionDelayChart = React.memo(({ tickets }) => {
 });
 ResolutionDelayChart.displayName = 'ResolutionDelayChart';
 
+// Largeurs minimales (≈ 600 px au total) calées sur la colonne droite du bloc
+// en bureau ; en dessous, le tableau défile dans son cadre.
 const DATATABLE_COLUMNS = [
-  { name: 'N° Ticket', selector: (row) => row.numeroTicket, sortable: true, minWidth: '120px', grow: 1 },
-  { name: 'Titre', selector: (row) => row.titre, sortable: true, minWidth: '180px', grow: 2 },
-  { name: 'Demandeur', selector: (row) => row.nomDemandeurFormate || row.nomDemandeur || row.demandeur?.utilisateur || row.demandeur?.email_1 || '—', sortable: true, minWidth: '170px', grow: 1.2 },
+  { name: 'N° Ticket', selector: (row) => row.numeroTicket, sortable: true, minWidth: '110px', grow: 1 },
+  { name: 'Titre', selector: (row) => row.titre, sortable: true, minWidth: '150px', grow: 2 },
+  { name: 'Demandeur', selector: (row) => row.nomDemandeurFormate || row.nomDemandeur || row.demandeur?.utilisateur || row.demandeur?.email_1 || '—', sortable: true, minWidth: '140px', grow: 1.2 },
   {
     name: 'Statut',
     selector: (row) => STATUS_KEYS.indexOf(row.statut),
     cell: (row) => <StatusBadge statut={row.statut} />,
-    sortable: true, minWidth: '110px', grow: 0.9, center: true,
+    sortable: true, minWidth: '100px', grow: 0.9, center: true,
   },
   {
     name: 'Créé le',
     // Tri sur l'horodatage ; dates absentes en dernier dans l'ordre décroissant.
     selector: (row) => toTime(row.dateCreation) ?? 0,
     cell: (row) => formatDate(row.dateCreation),
-    sortable: true, minWidth: '110px', grow: 0.9, center: true,
+    sortable: true, minWidth: '100px', grow: 0.9, center: true,
   },
 ];
 
