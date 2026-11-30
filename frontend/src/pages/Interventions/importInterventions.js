@@ -13,9 +13,10 @@ export const normaliser = v => String(v ?? '')
   .normalize('NFD').replace(/[̀-ͯ]/g, '')
   .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
-// En-têtes reconnus (export actuel + variantes courantes). Technicien,
-// Utilisateur et Origine sont ignorés : technicien = la personne qui importe,
-// utilisateur = celui du poste, origine = « Import ».
+// En-têtes reconnus (export actuel + variantes courantes). Origine est ignorée
+// (origine = « Import »). Technicien et Utilisateur (« 1 », « N°1 », « 1 - Nom » ou
+// nom) sont envoyés tels quels : le serveur les retrouve ; technicien vide = la
+// personne qui importe ; l'utilisateur du poste prime sur la colonne Utilisateur.
 const COLONNES = {
   id: ['id', 'n', 'no', 'numero', 'id intervention'],
   date: ['date', 'date intervention', 'date et heure'],
@@ -24,7 +25,9 @@ const COLONNES = {
   description: ['description'],
   solution: ['solution'],
   duree: ['duree hh mm', 'duree', 'duree minutes'],
+  technicien: ['technicien'],
   materiel: ['materiel', 'code pc', 'poste'],
+  utilisateur: ['utilisateur', 'beneficiaire'],
   local: ['local'],
   ticket: ['ticket', 'numero ticket', 'n ticket'],
   cloture: ['cloture du ticket', 'cloture ticket', 'cloture'],
@@ -154,6 +157,8 @@ const lireLigne = (brute, colonnes, numero) => {
       local: txt('local'),
       ticket: txt('ticket'),
       utilisateur_bloque: bloque,
+      technicien: txt('technicien'),
+      utilisateur: txt('utilisateur'),
     },
   };
 };
@@ -195,7 +200,7 @@ export const fusionnerApercu = (lignes, rapport) => {
   const fusion = lignes.map((l) => {
     if (l.erreurs.length) return { ligne: l.ligne, statut: 'erreur', messages: l.erreurs };
     const s = serveur.get(l.ligne) || { statut: 'erreur', message: 'Ligne non vérifiée par le serveur.' };
-    if (s.statut === 'ok') return { ligne: l.ligne, statut: 'ok', messages: l.avertissements };
+    if (s.statut === 'ok') return { ligne: l.ligne, statut: 'ok', messages: [...l.avertissements, ...(s.avertissements || [])] };
     return { ligne: l.ligne, statut: s.statut, messages: [s.message] };
   });
   const compter = statut => fusion.filter(l => l.statut === statut).length;

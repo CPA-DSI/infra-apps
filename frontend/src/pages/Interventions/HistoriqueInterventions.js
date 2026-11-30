@@ -213,7 +213,10 @@ const HistoriqueInterventions = () => {
       'Durée (hh:mm)': it.duree_minutes == null ? '' : formatDuree(it.duree_minutes),
       Technicien: it.nom_technicien || '',
       Matériel: it.materiel?.code_pc || '',
-      Utilisateur: it.materiel?.utilisateur || '',
+      // Bénéficiaire « id - nom » (nom connu s'il est l'utilisateur du poste) : relu par l'import
+      Utilisateur: it.id_n_beneficiaire == null ? ''
+        : it.materiel?.id_n === it.id_n_beneficiaire && it.materiel?.utilisateur
+          ? `${it.id_n_beneficiaire} - ${it.materiel.utilisateur}` : `N°${it.id_n_beneficiaire}`,
       Local: it.local?.nom_local || '',
       Ticket: it.ticket?.numeroTicket || '',
       'Clôture du ticket': it.cloture_ticket ? 'Oui' : '',

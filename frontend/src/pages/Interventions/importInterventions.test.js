@@ -83,6 +83,8 @@ describe('lireLignesImport', () => {
       local: 'BNI',
       ticket: 'TICK-2026-000090',
       utilisateur_bloque: true,
+      technicien: 'N°1',
+      utilisateur: 'Avotra',
     });
   });
 
@@ -139,6 +141,19 @@ test('fusionnerApercu : erreurs du fichier, réponse du serveur, avertissements'
       { ligne: 5, statut: 'doublon', message: 'Déjà présente (intervention n° 12).' },
     ],
   });
+  // Avertissement renvoyé par le serveur ajouté à ceux du navigateur
+  const avecServeur = fusionnerApercu(lignes.slice(3), {
+    lignes: [{ ligne: 5, statut: 'ok', avertissements: ['Utilisateur « Avotra » ignoré : le poste PCP-HP-0302-RFC est attribué à 5 - Avotra.'] }],
+  });
+  expect(avecServeur.lignes[0]).toEqual({
+    ligne: 5,
+    statut: 'ok',
+    messages: [
+      'Clôture du ticket non reprise : le ticket est seulement lié.',
+      'Utilisateur « Avotra » ignoré : le poste PCP-HP-0302-RFC est attribué à 5 - Avotra.',
+    ],
+  });
+
   expect(apercu).toEqual({
     total: 4,
     a_importer: 1,

@@ -44,8 +44,8 @@ const ImportInterventionsModal = ({ apercu, nomFichier, onClose, onConfirm, impo
       </div>
 
       <p className="itv-hint">
-        Vous serez enregistré comme technicien des interventions importées (origine « Import »).
-        Les tickets cités sont liés, jamais clôturés. Les lignes en erreur ou en doublon ne sont pas importées :
+        Sans technicien dans le fichier, vous êtes enregistré comme technicien (origine « Import »).
+        L'utilisateur du poste prime sur la colonne Utilisateur. Les tickets cités sont liés, jamais clôturés. Les lignes en erreur ou en doublon ne sont pas importées :
         corrigez le fichier et relancez l'import si besoin.
       </p>
 

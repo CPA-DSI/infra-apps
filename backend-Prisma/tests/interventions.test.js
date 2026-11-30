@@ -625,6 +625,51 @@ describe('POST /api/interventions/import', () => {
         expect(res.body.lignes[4].message).toBe('Ticket « TICK-0000 » introuvable.');
     });
 
+    it('technicien du fichier : numéro, « N°x », « x - Nom » ou nom ; vide = importateur', async () => {
+        const res = await importer([
+            ligne({ technicien: 'N°2' }),
+            ligne({ ligne: 3, description: 'B', technicien: '2 - Utilisateur 2' }),
+            ligne({ ligne: 4, description: 'C', technicien: 'utilisateur  2' }),
+            ligne({ ligne: 5, description: 'D', technicien: '' }),
+            ligne({ ligne: 6, description: 'E', technicien: '999' }),
+            ligne({ ligne: 7, description: 'F', technicien: 'Inconnu' }),
+        ], true);
+        expect(res.body).toMatchObject({ importees: 4, erreurs: 2 });
+        expect(res.body.lignes[0].avertissements).toEqual(['Technicien 2 - Utilisateur 2 : lui seul pourra modifier cette intervention.']);
+        expect(res.body.lignes[3].avertissements).toBeUndefined();
+        expect(res.body.lignes[4].message).toBe('Technicien « 999 » introuvable.');
+        expect(res.body.lignes[5].message).toBe('Technicien « Inconnu » introuvable.');
+
+        const rows = await prisma.intervention.findMany({ orderBy: { id_intervention: 'asc' } });
+        expect(rows.map(r => [r.id_technicien, r.nom_technicien])).toEqual([
+            [2, '2 - Utilisateur 2'], [2, '2 - Utilisateur 2'], [2, '2 - Utilisateur 2'], [1, '1 - Utilisateur 1'],
+        ]);
+    });
+
+    it('utilisateur : celui du poste prime, la colonne sert sans poste', async () => {
+        await prisma.materiels.create({ data: { utilisateur: 'Utilisateur 10', equipe: 'Equipe test', caracteristiques: 'Homonyme' } }); // sans id_n : ignoré
+        const res = await importer([
+            ligne({ utilisateur: 'Utilisateur 2' }),                                   // poste d'Alice : avertissement
+            ligne({ ligne: 3, description: 'B', utilisateur: '10 - Utilisateur 10' }), // identique au poste : rien
+            ligne({ ligne: 4, description: 'C', code_pc: '', utilisateur: 'N°2' }),
+            ligne({ ligne: 5, description: 'D', code_pc: '', utilisateur: 'Personne' }),
+        ], true);
+        expect(res.body).toMatchObject({ importees: 3, erreurs: 1 });
+        expect(res.body.lignes[0].avertissements).toEqual([
+            'Utilisateur « Utilisateur 2 » ignoré : le poste PCP-HP-0302 est attribué à 10 - Utilisateur 10.',
+        ]);
+        expect(res.body.lignes[1].avertissements).toBeUndefined();
+        expect(res.body.lignes[3].message).toBe('Utilisateur « Personne » introuvable.');
+        const rows = await prisma.intervention.findMany({ orderBy: { id_intervention: 'asc' } });
+        expect(rows.map(r => r.id_n_beneficiaire)).toEqual([10, 10, 2]);
+    });
+
+    it('nom porté par plusieurs personnes : numéro demandé', async () => {
+        await prisma.materiels.update({ where: { id_materiels: admin2.materiel.id_materiels }, data: { utilisateur: 'Utilisateur 1' } });
+        const res = await importer([ligne({ technicien: 'Utilisateur 1' })]);
+        expect(res.body.lignes[0].message).toBe('Technicien « Utilisateur 1 » : plusieurs personnes portent ce nom, indiquez son numéro (1, 2).');
+    });
+
     it('refuse une liste vide ou trop longue (400), interdit aux USER (403)', async () => {
         expect((await importer([])).status).toBe(400);
         expect((await importer(Array.from({ length: 2001 }, (_, i) => ligne({ ligne: i + 2 })))).status).toBe(400);
