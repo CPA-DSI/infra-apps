@@ -88,6 +88,7 @@ const HistoriqueInterventions = () => {
   // Panneau d'import (glisser-déposer) : ouvert / fichier choisi / survol pendant un glisser
   const [showImport, setShowImport] = useState(false);
   const [fichierImport, setFichierImport] = useState(null);
+  const [donneesImport, setDonneesImport] = useState(null); // { brutes, affichees } lues dans le fichier
   const [isDragging, setIsDragging] = useState(false);
 
   const allerA = useCallback((r) => {
@@ -169,17 +170,33 @@ const HistoriqueInterventions = () => {
 
   const fermerPanneauImport = () => {
     setShowImport(false);
-    setFichierImport(null);
+    retirerFichierImport();
     setIsDragging(false);
   };
 
-  const choisirFichier = (fichier) => {
+  // Lecture dès le choix du fichier : lignes brutes (envoyées à l'import) et
+  // lignes formatées comme dans Excel (dates lisibles) pour l'aperçu
+  const choisirFichier = async (fichier) => {
     if (!fichier) return;
     if (!/\.(xlsx|xls|csv)$/i.test(fichier.name)) {
       notify('Format non accepté : choisissez un fichier .xlsx ou .xls.', 'error');
       return;
     }
-    setFichierImport(fichier);
+    try {
+      const wb = XLSX.read(await fichier.arrayBuffer(), { type: 'array' });
+      const feuille = wb.Sheets[wb.SheetNames[0]];
+      const brutes = feuille ? XLSX.utils.sheet_to_json(feuille, { defval: '', raw: true }) : [];
+      const affichees = feuille ? XLSX.utils.sheet_to_json(feuille, { defval: '', raw: false }) : [];
+      setFichierImport(fichier);
+      setDonneesImport({ brutes, affichees });
+    } catch (err) {
+      notify(err.message || 'Fichier illisible.', 'error');
+    }
+  };
+
+  const retirerFichierImport = () => {
+    setFichierImport(null);
+    setDonneesImport(null);
   };
 
   const handleFichierSelect = (e) => {
@@ -210,12 +227,10 @@ const HistoriqueInterventions = () => {
   // Import : lecture du fichier, aperçu serveur (rien n'est enregistré), puis fenêtre de confirmation
   const analyserFichierImport = async () => {
     const fichier = fichierImport;
-    if (!fichier) return;
+    if (!fichier || !donneesImport) return;
     setImporting(true);
     try {
-      const wb = XLSX.read(await fichier.arrayBuffer(), { type: 'array' });
-      const feuille = wb.Sheets[wb.SheetNames[0]];
-      const lus = lireLignesImport(feuille ? XLSX.utils.sheet_to_json(feuille, { defval: '', raw: true }) : []);
+      const lus = lireLignesImport(donneesImport.brutes);
       if (lus.erreur) {
         notify(lus.erreur, 'error');
         return;
@@ -425,7 +440,7 @@ const HistoriqueInterventions = () => {
                   <div className="itv-import-text">{fichierImport.name}</div>
                   <div className="itv-import-filesize">{(fichierImport.size / 1024).toFixed(1)} Ko</div>
                 </div>
-                <button type="button" className="btn-icon btn-icon--danger" onClick={(e) => { e.stopPropagation(); setFichierImport(null); }}
+                <button type="button" className="btn-icon btn-icon--danger" onClick={(e) => { e.stopPropagation(); retirerFichierImport(); }}
                   disabled={importing} aria-label="Retirer le fichier">
                   <FaTimes aria-hidden="true" />
                 </button>
@@ -439,6 +454,38 @@ const HistoriqueInterventions = () => {
               </>
             )}
           </div>
+
+          {donneesImport && (
+            <div className="itv-import-preview">
+              <h3 className="itv-import-preview-title">
+                <FaSearch className="itv-import-accent" aria-hidden="true" />
+                Aperçu des données ({donneesImport.affichees.length} ligne{donneesImport.affichees.length > 1 ? 's' : ''})
+              </h3>
+              {donneesImport.affichees.length > 0 ? (
+                <>
+                  <div className="itv-import-preview-wrap">
+                    <table className="itv-import-preview-table">
+                      <thead>
+                        <tr>{Object.keys(donneesImport.affichees[0]).map(col => <th key={col} scope="col">{col}</th>)}</tr>
+                      </thead>
+                      <tbody>
+                        {donneesImport.affichees.slice(0, 5).map((row, i) => (
+                          <tr key={i}>
+                            {Object.keys(donneesImport.affichees[0]).map(col => (
+                              <td key={col} title={String(row[col] ?? '')}>{String(row[col] ?? '')}</td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <small className="itv-import-preview-note">Aperçu des 5 premières lignes</small>
+                </>
+              ) : (
+                <small className="itv-import-preview-note">Le fichier ne contient aucune ligne.</small>
+              )}
+            </div>
+          )}
 
           <div className="itv-import-actions">
             <button type="button" className="btn btn-outline-secondary rounded-pill px-4" onClick={fermerPanneauImport} disabled={importing}>
