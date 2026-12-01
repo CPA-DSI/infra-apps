@@ -5,10 +5,12 @@ import { authenticateToken, ensureActiveUser, requirePermission } from '../middl
 import { PERMISSIONS } from '../constants/roles.js';
 import { generateExcelReport, sendEmail, getCurrentDateTime } from '../services/reportService.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { emailSendLimiter } from '../middleware/rateLimiters.js';
 
 const router = express.Router();
 
-router.use(authenticateToken, ensureActiveUser, requirePermission(PERMISSIONS.CONFIG_WRITE));
+// Toutes les routes de ce fichier envoient un e-mail : même limite pour chacune.
+router.use(authenticateToken, ensureActiveUser, requirePermission(PERMISSIONS.CONFIG_WRITE), emailSendLimiter);
 
 router.post('/send-report', asyncHandler(async (req, res) => {
     const configQuotidien = await prisma.configEmailQuotidien.findUnique({ where: { id: 1 } });

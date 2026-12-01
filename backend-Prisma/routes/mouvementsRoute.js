@@ -5,6 +5,7 @@ import prisma from '../prismaClient.js';
 import { importMouvementsFromBuffer } from '../services/importMouvements.js';
 import { authenticateToken, ensureActiveUser, requirePermission } from '../middleware/authMiddleware.js';
 import { PERMISSIONS } from '../constants/roles.js';
+import { importLimiter } from '../middleware/rateLimiters.js';
 import { ProduitDejaExistantError } from '../services/produitsService.js';
 import {
     StockError, TYPES_MOUVEMENT, creerMouvement, creerProduitAvecStock,
@@ -48,7 +49,7 @@ const upload = multer({
 // routes/mouvementsRoute.js - Ajoutez cette route d'import
 
 // Route d'importation avec meilleure gestion des erreurs
-router.post('/import', requirePermission(PERMISSIONS.STOCKS_WRITE), upload.single('file'), async (req, res) => {
+router.post('/import', requirePermission(PERMISSIONS.STOCKS_WRITE), importLimiter, upload.single('file'), async (req, res) => {
     try {
         if (!req.file) {
             return res.status(400).json({

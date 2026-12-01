@@ -7,6 +7,7 @@ import express from 'express';
 import prisma from '../prismaClient.js';
 import { authenticateToken, ensureActiveUser, requirePermission } from '../middleware/authMiddleware.js';
 import { PERMISSIONS } from '../constants/roles.js';
+import { emailSendLimiter } from '../middleware/rateLimiters.js';
 import { reloadCronTasks, parseHeureEnvoi } from '../cron-worker.js';
 import {
     generateExcelReport,
@@ -186,7 +187,7 @@ for (const [type, cfg] of Object.entries(EMAIL_CONFIGS)) {
 }
 
 // POST /api/config/mensuel/test - Envoie un e-mail de test mensuel
-router.post('/mensuel/test', requirePermission(PERMISSIONS.CONFIG_WRITE), asyncHandler(async (req, res) => {
+router.post('/mensuel/test', requirePermission(PERMISSIONS.CONFIG_WRITE), emailSendLimiter, asyncHandler(async (req, res) => {
     const config = await prisma.configEmailMensuel.findUnique({ where: { id: 1 } });
 
     if (!config) {

@@ -9,6 +9,7 @@ import fs from 'fs';
 import prisma from './prismaClient.js';
 import { createCsrfGuard, CSRF_HEADER_NAME } from './middleware/csrfMiddleware.js';
 import { errorHandler } from './middleware/errorHandler.js';
+import { parseTrustProxy } from './config/trustProxy.js';
 
 import authRoutes from './routes/authRoutes.js';
 import cronRoutes from './routes/cronRoutes.js';
@@ -33,6 +34,10 @@ import ecransRoutes from './routes/ecransRoutes.js';
 import interventionRoutes from './routes/interventionRoutes.js';
 
 const app = express();
+
+// Adresse IP réelle du client derrière un reverse proxy (limiteurs de débit) :
+// voir config/trustProxy.js et la variable TRUST_PROXY.
+app.set('trust proxy', parseTrustProxy(process.env.TRUST_PROXY));
 
 const allowedOrigins = process.env.CORS_ORIGIN
     ? process.env.CORS_ORIGIN.split(',').map((origin) => origin.trim())

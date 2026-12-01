@@ -22,6 +22,7 @@ import { authenticateToken, ensureActiveUser, requirePermission } from '../middl
 import { validateIdParam } from '../middleware/validateIdParam.js';
 import { PERMISSIONS, hasPermission } from '../constants/roles.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { importLimiter } from '../middleware/rateLimiters.js';
 import {
     INTERVENTION_TYPES, InterventionError, bornesPeriode, statistiques, nomTechnicien, lireBooleen,
     fermerTicketDepuisIntervention, synchroniserFermeture, periodePrecedente, serieInterventions,
@@ -248,7 +249,7 @@ router.post('/', requirePermission(PERMISSIONS.INTERVENTIONS_WRITE), asyncHandle
 
 // Import Excel (format de l'export de la page) : { lignes, confirmer }.
 // confirmer = false : aperçu, rien n'est enregistré ; true : crée les lignes valides.
-router.post('/import', requirePermission(PERMISSIONS.INTERVENTIONS_WRITE), asyncHandler(async (req, res) => {
+router.post('/import', requirePermission(PERMISSIONS.INTERVENTIONS_WRITE), importLimiter, asyncHandler(async (req, res) => {
     try {
         if (!req.user?.id_n) throw new InterventionError('Utilisateur non identifié.', 403);
         const { lignes, confirmer } = req.body || {};

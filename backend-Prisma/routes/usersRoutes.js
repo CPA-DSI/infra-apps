@@ -3,6 +3,7 @@ import prisma from '../prismaClient.js';
 import bcrypt from 'bcryptjs';
 import { authenticateToken, ensureActiveUser, requirePermission } from '../middleware/authMiddleware.js';
 import { PERMISSIONS, UserRole } from '../constants/roles.js';
+import { importLimiter } from '../middleware/rateLimiters.js';
 import { encryptPassMail, decryptPassMail, encryptSecret, decryptSecret } from '../services/passMailCrypto.js';
 import { validateIdParam } from '../middleware/validateIdParam.js';
 import { sendError } from '../middleware/errorHandler.js';
@@ -139,7 +140,7 @@ router.post('/', authenticateToken, ensureActiveUser, requirePermission(PERMISSI
 });
 
 // POST /api/users/import - Import en masse depuis Excel (colonnes de l'export utilisateurs)
-router.post('/import', authenticateToken, ensureActiveUser, requirePermission(PERMISSIONS.USERS_WRITE), async (req, res) => {
+router.post('/import', authenticateToken, ensureActiveUser, requirePermission(PERMISSIONS.USERS_WRITE), importLimiter, async (req, res) => {
     const { items } = req.body;
 
     if (!Array.isArray(items) || items.length === 0) {
