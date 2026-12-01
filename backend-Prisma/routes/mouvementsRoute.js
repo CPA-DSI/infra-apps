@@ -253,16 +253,18 @@ router.get('/:id', requirePermission(PERMISSIONS.STOCKS_READ), async (req, res) 
 // asyncHandler : une erreur hors du try (base injoignable…) aboutit à une
 // réponse 500 au lieu d'arrêter le processus Node.
 router.post('/', requirePermission(PERMISSIONS.STOCKS_WRITE), asyncHandler(async (req, res) => {
+    // nom_utilisateur n'est pas lu : le libellé du collaborateur est calculé
+    // ci-dessous à partir de son matricule (id_materiels).
     const {
         id_produit, id_local_source, id_local_destination, quantite, id_materiels,
-        nom_produit, nom_utilisateur, date_mouvement, type_mouvement, motif
+        nom_produit, date_mouvement, type_mouvement, motif
     } = req.body;
 
     // Conversions
     const id_produit_int = id_produit ? parseInt(id_produit, 10) : null;
     const id_local_source_int = id_local_source ? parseInt(id_local_source, 10) : null;
     const id_local_destination_int = id_local_destination ? parseInt(id_local_destination, 10) : null;
-    const id_materiels_int = id_materiels ? parseInt(id_materiels, 10) : null;
+    const id_materiels_int = parseOptionalId(id_materiels);
     const quantite_int = parseInt(quantite, 10);
 
     // Validation type
@@ -304,6 +306,19 @@ router.post('/', requirePermission(PERMISSIONS.STOCKS_WRITE), asyncHandler(async
         return res.status(400).json({ error: "La source (local) est requise pour une sortie." });
     }
 
+    // Collaborateur obligatoire (comme dans le formulaire) ; son libellé est
+    // calculé ici, le texte éventuellement envoyé par le client est ignoré.
+    if (id_materiels_int === null) {
+        return res.status(400).json({ error: "Le collaborateur est obligatoire." });
+    }
+    if (Number.isNaN(id_materiels_int)) {
+        return res.status(400).json({ error: "Le champ id_materiels est invalide." });
+    }
+    const libelle = await libelleCollaborateur(prisma, id_materiels_int);
+    if (!libelle) {
+        return res.status(400).json({ error: "Collaborateur introuvable." });
+    }
+
     // Vérification existence produit (pour ENTREE)
     if (type_mouvement === 'ENTREE' && nom_produit) {
         const existingProduct = await prisma.produits.findFirst({
@@ -324,7 +339,7 @@ router.post('/', requirePermission(PERMISSIONS.STOCKS_WRITE), asyncHandler(async
                 id_local_source: id_local_source_int,
                 id_local_destination: id_local_destination_int,
                 id_materiels: id_materiels_int,
-                nom_utilisateur: nom_utilisateur || null,
+                nom_utilisateur: libelle,
                 motif: motif || null
             };
             const include = {
@@ -385,6 +400,16 @@ function parseOptionalId(value) {
   return Number.isInteger(n) && n > 0 ? n : NaN;
 }
 
+// Libellé « matricule - nom » du collaborateur d'un mouvement (même format que
+// le formulaire), calculé à partir de son matricule. null si l'utilisateur
+// n'existe pas ; « Inconnu » s'il n'a pas de fiche matériel.
+async function libelleCollaborateur(client, idN) {
+  const user = await client.users.findUnique({ where: { id_n: idN }, select: { id_n: true } });
+  if (!user) return null;
+  const fiche = await client.materiels.findUnique({ where: { id_n: idN }, select: { utilisateur: true } });
+  return `${idN} - ${fiche?.utilisateur || 'Inconnu'}`;
+}
+
 // ----------------------------------------------------
 // UPDATE an existing movement (PUT /:id)
 // ----------------------------------------------------
@@ -394,8 +419,9 @@ router.put('/:id', requirePermission(PERMISSIONS.STOCKS_WRITE), async (req, res)
   // de masse sur id_mouvement, created_at, etc.)
   const {
     date_mouvement, quantite, id_produit, id_local_source, id_local_destination,
-    id_materiels, type_mouvement, motif, remarque, nom_utilisateur
+    id_materiels, type_mouvement, motif, remarque
   } = req.body;
+  // nom_utilisateur n'est pas lu : il suit le collaborateur (id_materiels), voir plus bas.
 
   try {
     const mouvementId = parseInt(id, 10);
@@ -433,6 +459,16 @@ router.put('/:id', requirePermission(PERMISSIONS.STOCKS_WRITE), async (req, res)
       idsOptionnels[champ] = parsed;
     }
 
+    // Nouveau collaborateur : libellé recalculé à partir de son matricule.
+    // Sans collaborateur (mouvement importé sans matricule), le nom existant est conservé.
+    if (idsOptionnels.id_materiels) {
+      const libelle = await libelleCollaborateur(prisma, idsOptionnels.id_materiels);
+      if (!libelle) {
+        return res.status(400).json({ error: "Collaborateur introuvable." });
+      }
+      dataToUpdate.nom_utilisateur = libelle;
+    }
+
     // Transaction : l'ancien mouvement est relu sous verrou, sinon deux
     // modifications simultanées calculent leur delta sur le même état.
     let ancienneQuantite;
@@ -465,7 +501,6 @@ router.put('/:id', requirePermission(PERMISSIONS.STOCKS_WRITE), async (req, res)
       Object.assign(dataToUpdate, idsOptionnels);
       if (motif !== undefined) dataToUpdate.motif = motif;
       if (remarque !== undefined) dataToUpdate.remarque = remarque || null;
-      if (nom_utilisateur !== undefined) dataToUpdate.nom_utilisateur = nom_utilisateur;
 
       return tx.mouvement.update({
         where: { id_mouvement: mouvementId },

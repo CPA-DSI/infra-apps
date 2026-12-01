@@ -75,9 +75,11 @@ const HistoriqueModal = ({ isOpen, onClose, materielId, materielData, onHistoriq
 
     useEffect(() => {
         if (materielData?.utilisateur && materielData?.equipe === 'Informatique DSI') {
-            setFormData(prev => ({
+            // Pré-sélectionne aussi le technicien : c'est son matricule qui est envoyé au serveur
+            setFormData(prev => (prev.id_materiel_dsi ? prev : {
                 ...prev,
-                nom_utilisateur: prev.nom_utilisateur || `${materielData.id_n || 'N/A'} - ${materielData.utilisateur}${materielData.equipe ? ` (${materielData.equipe})` : ''}`
+                id_materiel_dsi: materielData.id_n ? String(materielData.id_n) : '',
+                nom_utilisateur: `${materielData.id_n || 'N/A'} - ${materielData.utilisateur}${materielData.equipe ? ` (${materielData.equipe})` : ''}`
             }));
         }
     }, [materielData]);
@@ -112,9 +114,7 @@ const HistoriqueModal = ({ isOpen, onClose, materielId, materielData, onHistoriq
         if (!formData.nouvelle_valeur?.trim()) {
             errors.nouvelle_valeur = 'La nouvelle valeur est requise';
         }
-        if (!formData.nom_utilisateur?.trim()) {
-            errors.nom_utilisateur = 'Le nom de l\'utilisateur est requis';
-        }
+        // Technicien facultatif : sans choix, le serveur enregistre l'utilisateur connecté
         setFormErrors(errors);
         return Object.keys(errors).length === 0;
     };
@@ -140,9 +140,11 @@ const HistoriqueModal = ({ isOpen, onClose, materielId, materielData, onHistoriq
                     nom_utilisateur: `${selectedMaterial.id_n || 'N/A'} - ${selectedMaterial.utilisateur || 'Inconnu'}${selectedMaterial.equipe ? ` (${selectedMaterial.equipe})` : ''}`
                 }));
             } else {
+                // Aucun technicien : l'auteur sera l'utilisateur connecté
                 setFormData(prev => ({
                     ...prev,
-                    [name]: value
+                    [name]: value,
+                    nom_utilisateur: ''
                 }));
             }
         } else {
@@ -177,7 +179,9 @@ const HistoriqueModal = ({ isOpen, onClose, materielId, materielData, onHistoriq
                 id_materiels: materielId,
                 ancienne_valeur: formData.ancienne_valeur || null,
                 nouvelle_valeur: formData.nouvelle_valeur,
-                nom_utilisateur: formData.nom_utilisateur
+                // Matricule du technicien DSI choisi : le serveur vérifie qu'il fait partie
+                // de l'équipe et enregistre son nom (sans choix : l'utilisateur connecté)
+                id_n_auteur: formData.id_materiel_dsi || undefined
             };
 
             await createHistoriqueMateriel(payload);
@@ -338,7 +342,7 @@ const HistoriqueModal = ({ isOpen, onClose, materielId, materielData, onHistoriq
                                     name="nom_utilisateur"
                                     value={formData.nom_utilisateur}
                                     readOnly
-                                    placeholder="Nom de la personne ayant effectué la modification"
+                                    placeholder="Vous-même si aucun technicien n'est choisi"
                                     aria-label="Auteur de la modification"
                                     className={`mat-histo-input ${formErrors.nom_utilisateur ? 'is-invalid' : ''}`}
                                 />

@@ -199,7 +199,7 @@ describe('Routes stock (HTTP)', () => {
             id_produit: produit.id_produit,
             id_local_source: local.id_local,
             quantite: 3,
-            nom_utilisateur: 'Admin',
+            id_materiels: 1,
             date_mouvement: '2026-10-01',
         });
 
@@ -219,7 +219,7 @@ describe('Routes stock (HTTP)', () => {
             id_produit: produit.id_produit,
             id_local_source: local.id_local,
             quantite: 5,
-            nom_utilisateur: 'Admin',
+            id_materiels: 1,
         });
 
         expect(res.status).toBe(400);
@@ -234,7 +234,7 @@ describe('Routes stock (HTTP)', () => {
             nom_produit: 'Clavier USB',
             id_local_destination: local.id_local,
             quantite: 8,
-            nom_utilisateur: 'Admin',
+            id_materiels: 1,
         });
 
         expect(res.status).toBe(201);
@@ -248,7 +248,7 @@ describe('Routes stock (HTTP)', () => {
     it('DELETE /api/mouvements/:id annule l\'effet du mouvement sur le stock', async () => {
         const produit = await createProduit({ quantite: 10 });
         const creation = await as(admin).post('/api/mouvements').send({
-            type_mouvement: 'SORTIE', id_produit: produit.id_produit, id_local_source: local.id_local, quantite: 4, nom_utilisateur: 'Admin',
+            type_mouvement: 'SORTIE', id_produit: produit.id_produit, id_local_source: local.id_local, quantite: 4, id_materiels: 1,
         });
         expect(creation.status).toBe(201);
 

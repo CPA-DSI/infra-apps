@@ -157,7 +157,6 @@ const HistoriqueMateriel = () => {
             champ_modifie: '',
             ancienne_valeur: '',
             nouvelle_valeur: '',
-            nom_utilisateur: '',
         });
         setFormError('');
         setShowAddModal(true);
@@ -188,7 +187,7 @@ const HistoriqueMateriel = () => {
                 champ_modifie: formData.champ_modifie,
                 ancienne_valeur: formData.ancienne_valeur || null,
                 nouvelle_valeur: formData.nouvelle_valeur || null,
-                nom_utilisateur: formData.nom_utilisateur || null,
+                // « Modifié par » est l'utilisateur connecté, enregistré par le serveur
             };
 
             await createHistoriqueMateriel(payload);
@@ -598,10 +597,6 @@ const HistoriqueMateriel = () => {
                     <input id="hm-nouvelle-valeur" type="text" name="nouvelle_valeur" value={formData.nouvelle_valeur} onChange={handleFormChange} className="add-modal-input" placeholder="Nouvelle valeur" />
                 </div>
 
-                <div className="add-modal-form-group">
-                    <label htmlFor="hm-nom-utilisateur" className="add-modal-label">Nom de l'utilisateur</label>
-                    <input id="hm-nom-utilisateur" type="text" name="nom_utilisateur" value={formData.nom_utilisateur} onChange={handleFormChange} className="add-modal-input" placeholder="Nom de l'utilisateur (laisser vide pour Système)" />
-                </div>
             </AppModal>
         </div>
     );

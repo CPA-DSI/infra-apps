@@ -5,6 +5,7 @@ import { authenticateToken, ensureActiveUser, requirePermission } from '../middl
 import { validateIdParam } from '../middleware/validateIdParam.js';
 import { canViewAllMateriels, PERMISSIONS } from '../constants/roles.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { nomTechnicien } from '../services/interventionService.js';
 
 const router = express.Router();
 router.param('id', validateIdParam);
@@ -144,20 +145,46 @@ router.get('/:id', asyncHandler(async (req, res) => {
     });
 }));
 
+// Membres de l'équipe DSI proposés comme auteur d'une modification (même règle
+// que la liste de pages/Materiels/HistoriqueModal.js côté frontend).
+const estMembreDSI = (fiche) => fiche.equipe === 'Informatique DSI' || Boolean(fiche.utilisateur?.includes('DSI'));
+
 // POST /api/historique_materiels - Créer un nouvel historique
 router.post('/', requirePermission(PERMISSIONS.MATERIELS_WRITE), asyncHandler(async (req, res) => {
-    const { id_materiels, ancienne_valeur, nouvelle_valeur, nom_utilisateur } = req.body;
+    // « Modifié par » (nom_utilisateur) est calculé par le serveur, jamais repris
+    // du corps de la requête : le technicien DSI choisi (id_n_auteur), sinon
+    // l'utilisateur connecté.
+    const { id_materiels, ancienne_valeur, nouvelle_valeur, id_n_auteur } = req.body;
 
-    if (!id_materiels) {
+    if (id_materiels === undefined || id_materiels === null || id_materiels === '') {
         return res.status(400).json({ error: 'Veuillez fournir id_materiels' });
+    }
+    const idMateriels = Number(id_materiels);
+    if (!Number.isInteger(idMateriels) || idMateriels <= 0) {
+        return res.status(400).json({ error: 'Le champ id_materiels est invalide.' });
+    }
+    const materiel = await prisma.materiels.findUnique({ where: { id_materiels: idMateriels }, select: { id_materiels: true } });
+    if (!materiel) {
+        return res.status(404).json({ error: `Matériel avec l'ID ${idMateriels} non trouvé.` });
+    }
+
+    let auteurIdN = req.user?.id_n;
+    if (id_n_auteur !== undefined && id_n_auteur !== null && id_n_auteur !== '') {
+        auteurIdN = Number(id_n_auteur);
+        const fiche = Number.isInteger(auteurIdN) && auteurIdN > 0
+            ? await prisma.materiels.findUnique({ where: { id_n: auteurIdN }, select: { utilisateur: true, equipe: true } })
+            : null;
+        if (!fiche || !estMembreDSI(fiche)) {
+            return res.status(400).json({ error: "L'auteur choisi n'est pas un membre de l'équipe Informatique DSI." });
+        }
     }
 
     const nouvelHistorique = await prisma.historiqueMateriel.create({
         data: {
-            id_materiels,
+            id_materiels: idMateriels,
             ancienne_valeur,
             nouvelle_valeur,
-            nom_utilisateur,
+            nom_utilisateur: await nomTechnicien(prisma, auteurIdN),
         }
     });
 
