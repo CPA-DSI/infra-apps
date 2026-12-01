@@ -47,8 +47,15 @@ export const AuthProvider = ({ children }) => {
     setMustChangePassword(false);
   }, []);
 
-    const checkAuth = useCallback(async () => {
-    setIsLoading(true);
+  /**
+   * Relit le profil (/auth/me), ce qui réémet aussi le cookie de session.
+   * @param {{ silent?: boolean }} [options] silent : rafraîchissement en cours
+   * d'utilisation, sans passer par isLoading. AppLayout remplace toute la page
+   * par « Chargement... » tant que isLoading est vrai : les formulaires et
+   * modales ouverts seraient démontés et leur saisie perdue.
+   */
+  const checkAuth = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setIsLoading(true);
     try {
       const data = await getCurrentUserProfile();
 
@@ -89,7 +96,7 @@ export const AuthProvider = ({ children }) => {
       clearAuthState();
       return null;
     } finally {
-      setIsLoading(false);
+      if (!silent) setIsLoading(false);
     }
   }, [clearAuthState]);
 
@@ -311,7 +318,8 @@ export const AuthProvider = ({ children }) => {
           resumedElsewhere = false;
           scheduleWarning();
         } else if (result.isConfirmed) {
-          checkAuth();
+          // Prolonge la session sans démonter la page (saisie en cours conservée)
+          checkAuth({ silent: true });
           scheduleWarning();
           broadcastActivity(true);
         } else {

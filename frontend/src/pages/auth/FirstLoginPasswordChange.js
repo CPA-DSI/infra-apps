@@ -159,7 +159,8 @@ const FirstLoginPasswordChange = () => {
 
       setMustChangePassword(false);
 
-      await checkAuth();
+      // Sans écran de chargement : le message de succès s'affiche sur la page en place
+      await checkAuth({ silent: true });
 
       Swal.fire({
         icon: 'success',

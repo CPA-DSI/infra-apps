@@ -163,6 +163,54 @@ describe('AuthContext', () => {
       });
       expect(Swal.fire).toHaveBeenCalledTimes(2);
     });
+
+    test('"Rester connecté" prolonge la session sans démonter la page (saisie conservée)', async () => {
+      getCurrentUserProfile.mockResolvedValue({ role: 'USER' });
+      let resolveWarning;
+      Swal.fire.mockImplementation(() => new Promise((resolve) => { resolveWarning = resolve; }));
+
+      // Comme AppLayout : toute la page est remplacée pendant isLoading
+      const Page = () => {
+        const { isLoading } = useAuth();
+        if (isLoading) return <div>chargement</div>;
+        return <input data-testid="saisie" defaultValue="" />;
+      };
+
+      vi.useFakeTimers();
+      render(
+        <AuthProvider>
+          <Page />
+        </AuthProvider>
+      );
+      await waitFor(() => expect(screen.getByTestId('saisie')).toBeInTheDocument());
+      const champ = screen.getByTestId('saisie');
+      champ.value = 'texte en cours de saisie';
+
+      act(() => {
+        vi.advanceTimersByTime(9 * 60 * 1000);
+      });
+      // /auth/me ne répond pas tout de suite (aller-retour réseau)
+      let resolveProfile;
+      getCurrentUserProfile.mockClear();
+      getCurrentUserProfile.mockImplementation(() => new Promise((resolve) => { resolveProfile = resolve; }));
+
+      await act(async () => {
+        resolveWarning({ isConfirmed: true });
+      });
+
+      // Pendant l'appel : la session est prolongée côté serveur (/auth/me réémet
+      // le cookie), sans écran de chargement à la place de la page.
+      expect(getCurrentUserProfile).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText('chargement')).not.toBeInTheDocument();
+
+      await act(async () => {
+        resolveProfile({ role: 'USER' });
+      });
+
+      // Le champ n'a jamais été démonté : même élément, même valeur.
+      expect(screen.getByTestId('saisie')).toBe(champ);
+      expect(champ.value).toBe('texte en cours de saisie');
+    });
   });
 
   describe('maintien de session pendant une opération longue (holdSession)', () => {
