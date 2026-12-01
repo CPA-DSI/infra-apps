@@ -397,7 +397,7 @@ function getNormalizedData(donnees) {
  * peuvent être légitimes) : la k-ième occurrence n'est ignorée que si la base
  * contenait déjà au moins k mouvements identiques.
  */
-export async function importerMouvements(donnees) {
+export async function importerMouvements(donnees, saisie = {}) {
     console.log(`📊 Début de l'importation de ${donnees.length} mouvements...`);
 
     let count = 0;
@@ -413,7 +413,9 @@ export async function importerMouvements(donnees) {
     // Contexte de détection des doublons propre à cet import
     const contexteDoublons = {
         idsCrees: [],               // mouvements créés par CET import (exclus de la comparaison)
-        doublonsParCle: new Map()   // nb de lignes déjà ignorées par clé de doublon
+        doublonsParCle: new Map(),  // nb de lignes déjà ignorées par clé de doublon
+        // Auteur de l'import, enregistré sur chaque mouvement créé : { saisi_par, nom_saisi_par }
+        saisie
     };
 
     const normalizedData = getNormalizedData(donnees);
@@ -625,7 +627,8 @@ async function traiterMouvement(row, caches, errorDetails, contexteDoublons) {
                 id_materiels: materielId,
                 motif,
                 remarque: row.remarque || null,
-                nom_utilisateur: row.nomUtilisateur
+                nom_utilisateur: row.nomUtilisateur,
+                ...contexteDoublons.saisie
             }
         });
         return { doublon: false, produitId, mouvement };
@@ -649,7 +652,7 @@ async function traiterMouvement(row, caches, errorDetails, contexteDoublons) {
  * Version API pour être utilisée dans le contrôleur Express
  * CORRECTION MAJEURE: Lecture avec raw: true pour préserver les dates
  */
-export async function importMouvementsFromBuffer(buffer, filename) {
+export async function importMouvementsFromBuffer(buffer, filename, saisie = {}) {
     try {
         console.log(`📂 Lecture du fichier: ${filename}`);
         
@@ -701,7 +704,7 @@ export async function importMouvementsFromBuffer(buffer, filename) {
             }
         }
         
-        const result = await importerMouvements(data);
+        const result = await importerMouvements(data, saisie);
         
         const complements = [];
         if (result.doublons > 0) complements.push(`${result.doublons} doublon(s) ignoré(s)`);

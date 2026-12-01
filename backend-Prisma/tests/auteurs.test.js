@@ -129,3 +129,52 @@ describe('Historique des matériels : « Modifié par » calculé par le serveur
         expect(horsDsi.body.error).toBe("L'auteur choisi n'est pas un membre de l'équipe Informatique DSI.");
     });
 });
+
+describe('Mouvements : « saisi par »', () => {
+    it("enregistre l'utilisateur connecté à la création, sans le changer en modification", async () => {
+        const autreAdmin = await createUser({ idN: 2, role: 'IT_ADMIN', email: 'admin2@test.local', withMateriel: true });
+
+        const cree = await as(admin).post('/api/mouvements').send(sortie({ id_materiels: 1, saisi_par: 999, nom_saisi_par: 'Faux' }));
+        expect(cree.status).toBe(201);
+        expect(cree.body.mouvement).toMatchObject({ saisi_par: 1, nom_saisi_par: '1 - Utilisateur 1' });
+
+        const modif = await as(autreAdmin).put(`/api/mouvements/${cree.body.mouvement.id_mouvement}`).send({ motif: 'Corrigé', saisi_par: 2 });
+        expect(modif.status).toBe(200);
+        expect(await prisma.mouvement.findUnique({ where: { id_mouvement: cree.body.mouvement.id_mouvement } }))
+            .toMatchObject({ saisi_par: 1, nom_saisi_par: '1 - Utilisateur 1', motif: 'Corrigé' });
+
+        const liste = await as(admin).get('/api/mouvements');
+        expect(liste.body.mouvements.find((m) => m.id_mouvement === cree.body.mouvement.id_mouvement))
+            .toMatchObject({ nom_saisi_par: '1 - Utilisateur 1' });
+    });
+
+    it("les mouvements importés sont « saisis par » la personne qui lance l'import", async () => {
+        const XLSX = await import('xlsx');
+        const feuille = XLSX.utils.aoa_to_sheet([
+            ['Date', 'Produit', 'Type', 'Quantité', 'Utilisateur'],
+            ['2026-11-15', produit.nom_produit, 'ENTREE_QUANTITE', 3, 'Nom du fichier'],
+        ]);
+        const classeur = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(classeur, feuille, 'Mouvements');
+        const fichier = XLSX.write(classeur, { type: 'buffer', bookType: 'xlsx' });
+
+        const res = await as(admin).post('/api/mouvements/import').attach('file', fichier, 'mouvements.xlsx');
+
+        expect(res.status).toBe(200);
+        const mouvements = await prisma.mouvement.findMany();
+        expect(mouvements).toHaveLength(1);
+        expect(mouvements[0]).toMatchObject({ nom_utilisateur: 'Nom du fichier', saisi_par: 1, nom_saisi_par: '1 - Utilisateur 1' });
+    });
+
+    it("supprimer l'utilisateur garde son nom sur les mouvements qu'il a saisis", async () => {
+        const tech = await createUser({ idN: 2, role: 'IT_ADMIN', email: 'tech@test.local', withMateriel: true });
+        const cree = await as(tech).post('/api/mouvements').send(sortie({ id_materiels: 1 }));
+        expect(cree.status).toBe(201);
+
+        await prisma.materiels.update({ where: { id_materiels: tech.materiel.id_materiels }, data: { id_n: null } });
+        expect((await as(admin).delete(`/api/users/${tech.id_user}`)).status).toBe(200);
+
+        expect(await prisma.mouvement.findUnique({ where: { id_mouvement: cree.body.mouvement.id_mouvement } }))
+            .toMatchObject({ saisi_par: null, nom_saisi_par: '2 - Utilisateur 2' });
+    });
+});

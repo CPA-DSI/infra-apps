@@ -183,6 +183,13 @@ const DetailsStockModal = ({ show, handleClose, selectedItemId }) => {
                   </div>
                 </div>
                 <div className="info-card">
+                  <div className="info-icon" aria-hidden="true"><FaUser /></div>
+                  <div className="info-content">
+                    <span className="info-label">Saisi par</span>
+                    <span className="info-value">{item.nom_saisi_par || 'Non renseigné'}</span>
+                  </div>
+                </div>
+                <div className="info-card">
                   <div className="info-icon" aria-hidden="true"><FaUsers /></div>
                   <div className="info-content">
                     <span className="info-label">Équipe</span>

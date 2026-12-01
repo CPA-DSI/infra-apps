@@ -282,13 +282,14 @@ const Mouvements = () => {
             const date_mouvement = item.date_mouvement ? new Date(item.date_mouvement).toLocaleDateString().toLowerCase() : '';
             const nom_produit = item.produits?.nom_produit || item.nom_produit || '';
             const nom_utilisateur = item.nom_utilisateur || '';
+            const nom_saisi_par = item.nom_saisi_par || '';
             const equipe = item.materiels?.equipe || item.equipe || '';
             const type_mouvement = item.type_mouvement || '';
             const local_source = item.localSource?.nom_local || item.nom_local_source || '';
             const local_destination = item.localDestination?.nom_local || item.nom_local_destination || '';
 
             const matchSearch = (
-                date_mouvement.includes(lowerCaseSearch) || nom_produit.toLowerCase().includes(lowerCaseSearch) || nom_utilisateur.toLowerCase().includes(lowerCaseSearch) || equipe.toLowerCase().includes(lowerCaseSearch) || type_mouvement.toLowerCase().includes(lowerCaseSearch) || local_source.toLowerCase().includes(lowerCaseSearch) || local_destination.toLowerCase().includes(lowerCaseSearch)
+                date_mouvement.includes(lowerCaseSearch) || nom_produit.toLowerCase().includes(lowerCaseSearch) || nom_utilisateur.toLowerCase().includes(lowerCaseSearch) || nom_saisi_par.toLowerCase().includes(lowerCaseSearch) || equipe.toLowerCase().includes(lowerCaseSearch) || type_mouvement.toLowerCase().includes(lowerCaseSearch) || local_source.toLowerCase().includes(lowerCaseSearch) || local_destination.toLowerCase().includes(lowerCaseSearch)
             );
 
             const matchType = !filterType || (
@@ -346,11 +347,13 @@ const Mouvements = () => {
                 item.localSource?.nom_local || item.nom_local_source || 'N/A',
                 item.localDestination?.nom_local || item.nom_local_destination || 'N/A',
                 item.commentaire || 'N/A',
+                // Vide pour les mouvements antérieurs à l'enregistrement de l'auteur
+                item.nom_saisi_par || '',
             ];
         });
 
         const header = [
-            ["ID Mouvement", "Date", "Type", "Quantité", "Produit", "Utilisateur", "Équipe", "Local Source", "Local Destination", "Commentaire"],
+            ["ID Mouvement", "Date", "Type", "Quantité", "Produit", "Utilisateur", "Équipe", "Local Source", "Local Destination", "Commentaire", "Saisi par"],
         ];
 
         // Merge header + data rows then build the sheet in one pass
@@ -741,6 +744,18 @@ const handleImportSubmit = useCallback(async () => {
                         </small>
                     )}
                 </div>
+            ),
+        },
+        {
+            // Qui a enregistré le mouvement (vide pour les mouvements antérieurs)
+            name: 'Saisi par',
+            selector: row => row.nom_saisi_par || '',
+            sortable: true,
+            grow: 1,
+            cell: row => (
+                <span className="mvt-cell-small" title={row.nom_saisi_par || 'Non renseigné'}>
+                    {row.nom_saisi_par || '—'}
+                </span>
             ),
         },
         {

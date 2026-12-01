@@ -32,6 +32,7 @@ model Users {
   affectations         AffectationMateriel[]   @relation("AffectationBeneficiaire")
   affectations_faites  AffectationMateriel[]   @relation("AffectationAuteur")
   mouvements           Mouvement[]             @relation("MouvementBeneficiaire")
+  mouvements_saisis    Mouvement[]             @relation("MouvementSaisiPar")
   tickets_assignes     Ticket[]                @relation("TicketAssigne")
   tickets_crees        Ticket[]                @relation("TicketDemandeur")
   tickets_fermes       TicketFermeture[]
@@ -303,6 +304,11 @@ model Mouvement {
   // Matricule (users.id_n) du bénéficiaire, pas un id de fiche matériel :
   // mettre en stock ou supprimer une fiche ne le touche donc pas.
   beneficiaire         Users?   @relation("MouvementBeneficiaire", fields: [id_materiels], references: [id_n], onDelete: SetNull, onUpdate: Cascade)
+  // Qui a saisi le mouvement (utilisateur connecté, ou auteur de l'import Excel).
+  // Vide pour les mouvements antérieurs à cette colonne ; le nom reste si l'utilisateur est supprimé.
+  saisi_par            Int?
+  nom_saisi_par        String?  @db.VarChar(255)
+  auteurSaisie         Users?   @relation("MouvementSaisiPar", fields: [saisi_par], references: [id_n], onDelete: SetNull, onUpdate: Cascade)
   produits             Produits @relation(fields: [id_produit], references: [id_produit])
 
   @@map("mouvements")

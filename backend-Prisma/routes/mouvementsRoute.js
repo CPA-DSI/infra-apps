@@ -15,6 +15,7 @@ import { toDateOnly, todayDateOnly } from '../services/dateOnly.js';
 import { validateIdParam } from '../middleware/validateIdParam.js';
 import { sendError } from '../middleware/errorHandler.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { nomTechnicien } from '../services/interventionService.js';
 
 const router = express.Router();
 router.param('id', validateIdParam);
@@ -91,7 +92,8 @@ router.post('/import', requirePermission(PERMISSIONS.STOCKS_WRITE), importLimite
             });
         }
         
-        const result = await importMouvementsFromBuffer(req.file.buffer, req.file.originalname);
+        // Les mouvements importés sont « saisis par » la personne qui lance l'import
+        const result = await importMouvementsFromBuffer(req.file.buffer, req.file.originalname, await auteurSaisie(prisma, req.user?.id_n));
         
         res.status(200).json({
             success: true,
@@ -318,6 +320,8 @@ router.post('/', requirePermission(PERMISSIONS.STOCKS_WRITE), asyncHandler(async
     if (!libelle) {
         return res.status(400).json({ error: "Collaborateur introuvable." });
     }
+    // Qui saisit le mouvement : l'utilisateur connecté
+    const saisie = await auteurSaisie(prisma, req.user?.id_n);
 
     // Vérification existence produit (pour ENTREE)
     if (type_mouvement === 'ENTREE' && nom_produit) {
@@ -340,7 +344,8 @@ router.post('/', requirePermission(PERMISSIONS.STOCKS_WRITE), asyncHandler(async
                 id_local_destination: id_local_destination_int,
                 id_materiels: id_materiels_int,
                 nom_utilisateur: libelle,
-                motif: motif || null
+                motif: motif || null,
+                ...saisie
             };
             const include = {
                 produits: { select: { nom_produit: true, quantite_en_stock: true, seuil_alerte: true } }
@@ -398,6 +403,13 @@ function parseOptionalId(value) {
   if (value === null || value === undefined || value === '') return null;
   const n = Number(value);
   return Number.isInteger(n) && n > 0 ? n : NaN;
+}
+
+// Champs « saisi par » d'un mouvement (matricule + nom figé, conservé si
+// l'utilisateur est supprimé), à partir de l'utilisateur connecté.
+async function auteurSaisie(client, idN) {
+  if (!idN) return { saisi_par: null, nom_saisi_par: null };
+  return { saisi_par: idN, nom_saisi_par: await nomTechnicien(client, idN) };
 }
 
 // Libellé « matricule - nom » du collaborateur d'un mouvement (même format que
