@@ -36,6 +36,55 @@ export const sendError = (res, error, context = '', fallbackMessage = 'Erreur in
     return res.status(500).json({ error: fallbackMessage });
 };
 
+// Erreurs JavaScript « techniques » (bug, donnée inattendue) : leur message
+// n'a pas de sens pour l'utilisateur.
+const ERREURS_TECHNIQUES = [TypeError, ReferenceError, RangeError, SyntaxError];
+
+const champsConcernes = (meta) => {
+    const cible = meta?.target ?? meta?.column_name ?? meta?.field_name;
+    if (Array.isArray(cible)) return cible.join(', ');
+    return typeof cible === 'string' ? cible : '';
+};
+
+/**
+ * Message lisible pour une ligne d'import en échec (rapport renvoyé au client).
+ * Les erreurs Prisma et les erreurs JavaScript inattendues sont traduites ou
+ * remplacées par un message générique ; les erreurs métier (messages rédigés
+ * en français, StockError…) sont conservées. Le détail technique reste à
+ * journaliser côté serveur par l'appelant.
+ * @param {unknown} error
+ * @returns {string}
+ */
+export const describeRowError = (error) => {
+    if (error instanceof Prisma.PrismaClientKnownRequestError) {
+        const champs = champsConcernes(error.meta);
+        const precision = champs ? ` (${champs})` : '';
+        switch (error.code) {
+            case 'P2000': return `Valeur trop longue${precision}.`;
+            case 'P2002': return `Valeur déjà utilisée par un autre enregistrement${precision}.`;
+            case 'P2003': return PRISMA_HTTP.P2003[1];
+            case 'P2025': return PRISMA_HTTP.P2025[1];
+            default: return 'Erreur de base de données : ligne non enregistrée.';
+        }
+    }
+    if (error instanceof Prisma.PrismaClientValidationError) {
+        const manquant = /Argument `(\w+)` is missing/.exec(error.message);
+        if (manquant) return `Champ obligatoire manquant : ${manquant[1]}.`;
+        const invalide = /Argument `(\w+)`: Invalid value/.exec(error.message);
+        if (invalide) return `Valeur invalide pour le champ ${invalide[1]}.`;
+        return 'Données invalides : ligne non enregistrée.';
+    }
+    if (error instanceof Prisma.PrismaClientUnknownRequestError
+        || error instanceof Prisma.PrismaClientInitializationError
+        || error instanceof Prisma.PrismaClientRustPanicError) {
+        return 'Erreur de base de données : ligne non enregistrée.';
+    }
+    if (!(error instanceof Error) || ERREURS_TECHNIQUES.some((Type) => error instanceof Type) || !error.message) {
+        return 'Erreur inattendue : ligne non enregistrée.';
+    }
+    return error.message;
+};
+
 // Filet de sécurité pour les erreurs non interceptées (next(err), JSON invalide…)
 // eslint-disable-next-line no-unused-vars
 export const errorHandler = (err, req, res, next) => {

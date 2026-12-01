@@ -3,6 +3,7 @@
 // marques, locaux et utilisateurs manquants, écriture groupée des matériels,
 // puis ouverture des affectations et rattachement des écrans.
 import prisma from '../prismaClient.js';
+import { describeRowError } from '../middleware/errorHandler.js';
 import bcrypt from 'bcryptjs';
 import { ETAT_PAR_DEFAUT, ETATS_STATUT_RETIRES, ouvrirAffectationInitiale, rattacherEcranParCode } from './affectationService.js';
 import {
@@ -244,6 +245,13 @@ async function findOrCreateUser(id_n, nomUtilisateur, equipe, localName, firstEm
 export const listLocaux = () => prisma.locaux.findMany({
     orderBy: { nom_local: 'asc' }
 });
+
+// Ligne d'import en échec : message lisible pour le rapport client, détail
+// technique (Prisma…) dans les logs serveur uniquement.
+const erreurDeLigne = (row, error) => {
+    console.error(`[ERREUR] Import matériel ligne ${row.index} (${row.utilisateur ?? '?'}):`, error);
+    return { index: row.index, utilisateur: row.utilisateur, error: describeRowError(error) };
+};
 
 /**
  * Importe les lignes d'un fichier d'inventaire.
@@ -591,7 +599,7 @@ export async function importMateriels(items, idNAuteur) {
                     await prisma.materiels.create({ data: row.data });
                     successCount++;
                 } catch (rowError) {
-                    errors.push({ index: row.index, utilisateur: row.utilisateur, error: rowError.message });
+                    errors.push(erreurDeLigne(row, rowError));
                 }
             }
         }
@@ -604,7 +612,7 @@ export async function importMateriels(items, idNAuteur) {
             successCount++;
             updatedCount++;
         } catch (rowError) {
-            errors.push({ index: row.index, utilisateur: row.utilisateur, error: rowError.message });
+            errors.push(erreurDeLigne(row, rowError));
         }
     }
 
@@ -628,7 +636,7 @@ export async function importMateriels(items, idNAuteur) {
             successCount++;
             updatedCount++;
         } catch (rowError) {
-            errors.push({ index: row.index, utilisateur: row.utilisateur, error: rowError.message });
+            errors.push(erreurDeLigne(row, rowError));
         }
     }
 

@@ -14,6 +14,7 @@ import {
 import { toDateOnly, todayDateOnly } from '../services/dateOnly.js';
 import { validateIdParam } from '../middleware/validateIdParam.js';
 import { sendError } from '../middleware/errorHandler.js';
+import { asyncHandler } from '../utils/asyncHandler.js';
 
 const router = express.Router();
 router.param('id', validateIdParam);
@@ -226,7 +227,9 @@ router.get('/:id', requirePermission(PERMISSIONS.STOCKS_READ), async (req, res) 
 // ----------------------------------------------------
 // CREATE a new movement (POST /)
 // ----------------------------------------------------
-router.post('/', requirePermission(PERMISSIONS.STOCKS_WRITE), async (req, res) => {
+// asyncHandler : une erreur hors du try (base injoignable…) aboutit à une
+// réponse 500 au lieu d'arrêter le processus Node.
+router.post('/', requirePermission(PERMISSIONS.STOCKS_WRITE), asyncHandler(async (req, res) => {
     const {
         id_produit, id_local_source, id_local_destination, quantite, id_materiels,
         nom_produit, nom_utilisateur, date_mouvement, type_mouvement, motif
@@ -262,7 +265,7 @@ router.post('/', requirePermission(PERMISSIONS.STOCKS_WRITE), async (req, res) =
 
     // Validation spécifique selon le type
     if (type_mouvement === 'ENTREE') {
-        if (!nom_produit || !nom_produit.trim()) {
+        if (typeof nom_produit !== 'string' || !nom_produit.trim()) {
             return res.status(400).json({ error: "Le nom du produit est requis pour le type ENTREE." });
         }
         if (!id_local_destination_int) {
@@ -350,7 +353,7 @@ router.post('/', requirePermission(PERMISSIONS.STOCKS_WRITE), async (req, res) =
         // StockError (ex. "Stock insuffisant...") : son statut 4xx et son message
         sendError(res, err, 'POST /api/mouvements', "Erreur lors de l'enregistrement du mouvement.");
     }
-});
+}));
 
 // Convertit un identifiant optionnel ("" / null => null). Retourne NaN si invalide.
 function parseOptionalId(value) {

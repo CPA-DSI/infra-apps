@@ -1,5 +1,6 @@
 // backend/services/importMouvements.js
 import prisma from '../prismaClient.js';
+import { describeRowError } from '../middleware/errorHandler.js';
 import * as XLSX from 'xlsx';
 import { creerNouveauProduit, trouverProduitParNom } from './produitsService.js';
 import { creerMouvement, TYPES_MOUVEMENT } from './stockService.js';
@@ -475,8 +476,9 @@ export async function importerMouvements(donnees) {
             }
         } catch (error) {
             errors++;
-            errorDetails.push(`${row.typeMouvement || 'INCONNU'} - ${row.produitNom}: ${error.message}`);
-            console.error(`❌ ${error.message}`);
+            // Message lisible pour le rapport ; détail technique (Prisma…) dans les logs seulement
+            errorDetails.push(`${row.typeMouvement || 'INCONNU'} - ${row.produitNom}: ${describeRowError(error)}`);
+            console.error(`❌ ${row.typeMouvement || 'INCONNU'} - ${row.produitNom}:`, error);
         }
     }
 

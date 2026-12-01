@@ -6,7 +6,8 @@ import { PERMISSIONS, UserRole } from '../constants/roles.js';
 import { importLimiter } from '../middleware/rateLimiters.js';
 import { encryptPassMail, decryptPassMail, encryptSecret, decryptSecret } from '../services/passMailCrypto.js';
 import { validateIdParam } from '../middleware/validateIdParam.js';
-import { sendError } from '../middleware/errorHandler.js';
+import { sendError, describeRowError } from '../middleware/errorHandler.js';
+import { asyncHandler } from '../utils/asyncHandler.js';
 
 const router = express.Router();
 router.param('id', validateIdParam);
@@ -140,11 +141,16 @@ router.post('/', authenticateToken, ensureActiveUser, requirePermission(PERMISSI
 });
 
 // POST /api/users/import - Import en masse depuis Excel (colonnes de l'export utilisateurs)
-router.post('/import', authenticateToken, ensureActiveUser, requirePermission(PERMISSIONS.USERS_WRITE), importLimiter, async (req, res) => {
+// asyncHandler : une erreur hors des try (base injoignable…) aboutit à une
+// réponse 500 au lieu d'arrêter le processus Node.
+router.post('/import', authenticateToken, ensureActiveUser, requirePermission(PERMISSIONS.USERS_WRITE), importLimiter, asyncHandler(async (req, res) => {
     const { items } = req.body;
 
     if (!Array.isArray(items) || items.length === 0) {
         return res.status(400).json({ error: "Aucune donnée à importer." });
+    }
+    if (items.some((item) => !item || typeof item !== 'object' || Array.isArray(item))) {
+        return res.status(400).json({ error: "Lignes d'import invalides." });
     }
 
     const ROLE_LABELS = { 'Admin IT': 'IT_ADMIN', 'Direction': 'DIRECTION', 'Utilisateur': 'USER' };
@@ -346,14 +352,15 @@ router.post('/import', authenticateToken, ensureActiveUser, requirePermission(PE
 
             stats.success++;
         } catch (error) {
-            console.error(`Erreur import utilisateur (${rowLabel}):`, error.message);
+            // Détail technique (Prisma…) dans les logs ; message lisible dans le rapport
+            console.error(`Erreur import utilisateur (${rowLabel}):`, error);
             stats.failed++;
-            errors.push(`${rowLabel}: ${error.message}`);
+            errors.push(`${rowLabel}: ${describeRowError(error)}`);
         }
     }
 
     res.json({ message: 'Import terminé.', stats, errors });
-});
+}));
 
 // PUT /api/users/:id
 router.put('/:id', authenticateToken, ensureActiveUser, requirePermission(PERMISSIONS.USERS_WRITE), async (req, res) => {

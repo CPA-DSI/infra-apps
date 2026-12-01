@@ -15,6 +15,15 @@ try {
     process.exit(1);
 }
 
+// Filet de sécurité : une promesse rejetée sans gestionnaire (route async non
+// protégée, tâche cron…) arrêterait tout le processus Node, donc l'API pour
+// tous les utilisateurs. On la journalise et le serveur continue.
+// Les routes doivent tout de même passer par asyncHandler / try-catch pour
+// répondre au client.
+process.on('unhandledRejection', (reason) => {
+    console.error('❌ Promesse rejetée non gérée :', reason);
+});
+
 // Import dynamique : les routes ne sont chargées qu'après la vérification ci-dessus.
 const { default: app } = await import('./app.js');
 
