@@ -62,9 +62,9 @@ export const fetchEquipeDetails = async () => {
   }
 };
 
-export const fetchSSDStats = async () => {
+export const fetchEtatParc = async () => {
   try {
-    const response = await apiClient.get('/materiels/capacite-ssd');
+    const response = await apiClient.get('/materiels/etat-parc');
     return response.data;
   } catch (error) {
     throw new Error(getErrorMessage(error));

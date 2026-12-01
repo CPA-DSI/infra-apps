@@ -1,0 +1,304 @@
+// État du parc : priorité de renouvellement des PC, calculée par le serveur
+// à partir des caractéristiques (processeur, RAM, SSD).
+// Chaque chiffre est cliquable et filtre la liste des PC concernés.
+
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import Chart from 'react-apexcharts';
+import {
+  FaLaptop, FaWindows, FaHdd, FaMemory, FaClipboardList,
+  FaExclamationCircle, FaExclamationTriangle, FaTools, FaCheckCircle, FaQuestionCircle,
+} from 'react-icons/fa';
+import { fetchEtatParc } from '../../services/api';
+import { getChartTheme, darkChartBase } from '../../styles/chartTheme';
+import './DashboardParc.css';
+
+// Palette de statut (rouge, orange, jaune, vert) + gris pour « à compléter ».
+// Couleurs fixes : la couleur suit la priorité, jamais son rang dans la liste.
+export const PRIORITES = [
+  { cle: 'remplacer', libelle: 'À remplacer en priorité', couleur: '#dc3c3d', Icone: FaExclamationCircle,
+    aide: 'Intel 5e génération ou plus ancien, ou 4 Go de RAM' },
+  { cle: 'remplacer_ensuite', libelle: 'À remplacer ensuite', couleur: '#f18a59', Icone: FaExclamationTriangle,
+    aide: 'Intel 6e ou 7e génération : non pris en charge par Windows 11' },
+  { cle: 'mettre_a_niveau', libelle: 'À mettre à niveau', couleur: '#fbb315', Icone: FaTools,
+    aide: 'Processeur compatible, mais SSD de 128 Go ou moins, ou moins de 8 Go de RAM' },
+  { cle: 'ok', libelle: 'OK', couleur: '#0aac23', Icone: FaCheckCircle,
+    aide: 'Compatible Windows 11, SSD et RAM suffisants' },
+  { cle: 'a_completer', libelle: 'À compléter', couleur: '#94a3b8', Icone: FaQuestionCircle,
+    aide: 'Processeur non identifié dans les caractéristiques' },
+];
+const PRIORITE_PAR_CLE = Object.fromEntries(PRIORITES.map(p => [p.cle, p]));
+
+const INDICATEURS = [
+  { cle: 'non_compatibles_win11', libelle: 'PC non compatibles Windows 11', Icone: FaWindows,
+    filtre: { type: 'win11', libelle: 'PC non compatibles Windows 11' } },
+  { cle: 'ssd_petit', libelle: 'SSD de 128 Go ou moins', Icone: FaHdd,
+    filtre: { type: 'ssd', libelle: 'PC avec un SSD de 128 Go ou moins' } },
+  { cle: 'ram_faible', libelle: '4 Go de RAM ou moins', Icone: FaMemory,
+    filtre: { type: 'ram', libelle: 'PC avec 4 Go de RAM ou moins' } },
+  { cle: 'a_completer', libelle: 'Fiches à compléter', Icone: FaClipboardList,
+    filtre: { type: 'priorite', valeur: 'a_completer', libelle: 'Fiches à compléter' } },
+];
+
+const filtrePriorite = (cle) => ({ type: 'priorite', valeur: cle, libelle: PRIORITE_PAR_CLE[cle].libelle });
+
+// Prédicat d'un filtre de la liste ; mêmes seuils que le serveur.
+export const correspond = (filtre, pc) => {
+  switch (filtre.type) {
+    case 'priorite': return pc.priorite === filtre.valeur;
+    case 'win11': return pc.compatible_win11 === false;
+    case 'ssd': return pc.ssd_go !== null && pc.ssd_go <= 128;
+    case 'ram': return pc.ram_go !== null && pc.ram_go <= 4;
+    case 'groupe': return pc.groupe === filtre.groupe && (!filtre.valeur || pc.priorite === filtre.valeur);
+    default: return true;
+  }
+};
+
+const pourcentage = (n, total) => (total > 0 ? Math.round((n / total) * 100) : 0);
+
+const DashboardParc = () => {
+  const theme = useMemo(getChartTheme, []);
+  const [donnees, setDonnees] = useState(null);
+  const [erreur, setErreur] = useState(null);
+  const [chargement, setChargement] = useState(true);
+  const [filtre, setFiltre] = useState(() => filtrePriorite('remplacer'));
+
+  const charger = useCallback(async () => {
+    setChargement(true);
+    setErreur(null);
+    try {
+      setDonnees(await fetchEtatParc());
+    } catch (err) {
+      setErreur(err.message || 'Impossible de charger l\'état du parc.');
+    } finally {
+      setChargement(false);
+    }
+  }, []);
+
+  useEffect(() => { charger(); }, [charger]);
+
+  const groupes = useMemo(() => donnees?.par_processeur ?? [], [donnees]);
+
+  const graphique = useMemo(() => {
+    const base = darkChartBase(theme);
+    return {
+      series: PRIORITES.map(p => ({ name: p.libelle, data: groupes.map(g => g[p.cle]) })),
+      options: {
+        ...base,
+        chart: {
+          ...base.chart,
+          type: 'bar',
+          stacked: true,
+          toolbar: { show: false },
+          animations: { enabled: false },
+          events: {
+            dataPointSelection: (_e, _ctx, { seriesIndex, dataPointIndex }) => {
+              const groupe = groupes[dataPointIndex]?.groupe;
+              const priorite = PRIORITES[seriesIndex];
+              if (!groupe || !priorite) return;
+              setFiltre({ type: 'groupe', groupe, valeur: priorite.cle, libelle: `${groupe} — ${priorite.libelle}` });
+            },
+          },
+        },
+        colors: PRIORITES.map(p => p.couleur),
+        plotOptions: {
+          bar: {
+            columnWidth: '55%',
+            borderRadius: 4,
+            borderRadiusApplication: 'end',
+            borderRadiusWhenStacked: 'last',
+            dataLabels: { total: { enabled: true, offsetY: -4, style: { color: theme.text, fontSize: '12px', fontWeight: 600 } } },
+          },
+        },
+        // Espace de 2 px entre les segments empilés.
+        stroke: { show: true, width: 2, colors: [theme.bg] },
+        dataLabels: { enabled: false },
+        xaxis: {
+          categories: groupes.map(g => g.groupe),
+          axisBorder: { color: theme.grid },
+          axisTicks: { show: false },
+          labels: { style: { colors: theme.textSub, fontSize: '12px' } },
+        },
+        yaxis: {
+          labels: { style: { colors: theme.textSub }, formatter: (v) => Math.round(v) },
+          title: { text: 'Nombre de PC', style: { color: theme.textSub, fontWeight: 500 } },
+        },
+        grid: { ...base.grid, xaxis: { lines: { show: false } } },
+        legend: { ...base.legend, position: 'bottom', markers: { shape: 'circle' }, itemMargin: { horizontal: 10, vertical: 4 } },
+        tooltip: {
+          theme: 'dark',
+          shared: false,
+          intersect: true,
+          y: { formatter: (v) => `${v} PC` },
+        },
+        states: { active: { filter: { type: 'none' } } },
+      },
+    };
+  }, [groupes, theme]);
+
+  const liste = useMemo(
+    () => (donnees?.postes ?? []).filter(pc => correspond(filtre, pc)),
+    [donnees, filtre],
+  );
+
+  if (chargement) {
+    return (
+      <div className="dash-card dash-card--state dparc">
+        <div className="dparc-spinner" aria-hidden="true" />
+        <p className="dparc-muted">Analyse du parc en cours...</p>
+      </div>
+    );
+  }
+
+  if (erreur) {
+    return (
+      <div className="dash-card dash-card--state dparc">
+        <p className="dparc-muted">⚠️ {erreur}</p>
+        <button type="button" className="dparc-bouton" onClick={charger}>Réessayer</button>
+      </div>
+    );
+  }
+
+  const total = donnees?.total ?? 0;
+  if (total === 0) {
+    return (
+      <div className="dash-card dash-card--state dparc">
+        <FaLaptop className="dparc-vide-icone" aria-hidden="true" />
+        <p className="dparc-muted">Aucun PC dans l'inventaire.</p>
+      </div>
+    );
+  }
+
+  const estActif = (f) => filtre.type === f.type && filtre.valeur === f.valeur && !filtre.groupe;
+
+  return (
+    <div className="dash-card dparc">
+      <div className="dash-header">
+        <div className="dparc-titre">
+          <div className="dparc-titre-icone" aria-hidden="true"><FaLaptop /></div>
+          <div>
+            <h3 className="dash-title">État du parc</h3>
+            <p className="dash-subtitle">
+              Renouvellement et mises à niveau des PC — {total} PC analysés d'après leurs caractéristiques
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Chiffres clés */}
+      <div className="dparc-indicateurs">
+        {INDICATEURS.map(({ cle, libelle, Icone, filtre: f }) => {
+          const valeur = donnees.indicateurs[cle];
+          return (
+            <button
+              key={cle}
+              type="button"
+              className={`dparc-indicateur${estActif(f) ? ' is-actif' : ''}`}
+              onClick={() => setFiltre(f)}
+              aria-pressed={estActif(f)}
+            >
+              <Icone className="dparc-indicateur-icone" aria-hidden="true" />
+              <span className="dparc-indicateur-valeur">{valeur}</span>
+              <span className="dparc-indicateur-libelle">{libelle}</span>
+              <span className="dparc-indicateur-part">{pourcentage(valeur, total)} % du parc</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Répartition par priorité */}
+      <div className="dparc-section">
+        <h4 className="dparc-section-titre">Priorité de renouvellement</h4>
+        <div className="dparc-barre" role="img"
+          aria-label={PRIORITES.map(p => `${p.libelle} : ${donnees.par_priorite[p.cle]}`).join(', ')}>
+          {PRIORITES.filter(p => donnees.par_priorite[p.cle] > 0).map(p => (
+            <div
+              key={p.cle}
+              className="dparc-barre-segment"
+              style={{ flexGrow: donnees.par_priorite[p.cle], background: p.couleur }}
+              title={`${p.libelle} : ${donnees.par_priorite[p.cle]} PC`}
+            />
+          ))}
+        </div>
+        <div className="dparc-priorites">
+          {PRIORITES.map(p => {
+            const f = filtrePriorite(p.cle);
+            const n = donnees.par_priorite[p.cle];
+            return (
+              <button
+                key={p.cle}
+                type="button"
+                className={`dparc-priorite${estActif(f) ? ' is-actif' : ''}`}
+                onClick={() => setFiltre(f)}
+                aria-pressed={estActif(f)}
+                title={p.aide}
+              >
+                <p.Icone className="dparc-priorite-icone" style={{ color: p.couleur }} aria-hidden="true" />
+                <span className="dparc-priorite-libelle">{p.libelle}</span>
+                <span className="dparc-priorite-valeur">{n}</span>
+                <span className="dparc-priorite-part">{pourcentage(n, total)} %</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Répartition par processeur */}
+      <div className="dparc-section">
+        <h4 className="dparc-section-titre">PC par génération de processeur</h4>
+        <p className="dparc-aide">Windows 11 demande un Intel de 8e génération ou plus récent. Cliquez sur un segment pour voir les PC.</p>
+        <div className="dparc-graphique">
+          <Chart options={graphique.options} series={graphique.series} type="bar" height={320} />
+        </div>
+      </div>
+
+      {/* Liste des PC du filtre choisi */}
+      <div className="dparc-section">
+        <div className="dparc-liste-entete">
+          <h4 className="dparc-section-titre">
+            {filtre.libelle} <span className="dparc-compte">({liste.length})</span>
+          </h4>
+        </div>
+        {liste.length === 0 ? (
+          <p className="dparc-muted">Aucun PC dans cette catégorie.</p>
+        ) : (
+          <div className="dparc-table-conteneur">
+            <table className="dparc-table">
+              <thead>
+                <tr>
+                  <th scope="col">N°</th>
+                  <th scope="col">Utilisateur</th>
+                  <th scope="col">Code PC</th>
+                  <th scope="col">Équipe</th>
+                  <th scope="col">Caractéristiques</th>
+                  <th scope="col">Pourquoi</th>
+                </tr>
+              </thead>
+              <tbody>
+                {liste.map(pc => {
+                  const p = PRIORITE_PAR_CLE[pc.priorite];
+                  return (
+                    <tr key={pc.id_materiels}>
+                      <td>{pc.id_n ?? '—'}</td>
+                      <td>{pc.id_n ? pc.utilisateur : 'En stock'}</td>
+                      <td className="dparc-table-code">{pc.code_pc || '—'}</td>
+                      <td>{pc.equipe || '—'}</td>
+                      <td className="dparc-table-carac">{pc.caracteristiques}</td>
+                      <td>
+                        <span className="dparc-pastille">
+                          <p.Icone style={{ color: p.couleur }} aria-hidden="true" /> {p.libelle}
+                        </span>
+                        {pc.raisons.length > 0 && <div className="dparc-raisons">{pc.raisons.join(' · ')}</div>}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export default DashboardParc;

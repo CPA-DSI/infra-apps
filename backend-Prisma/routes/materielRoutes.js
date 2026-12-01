@@ -6,6 +6,7 @@ import prisma from '../prismaClient.js';
 import { authenticateToken, ensureActiveUser, requireRole } from '../middleware/authMiddleware.js';
 import { UserRole } from '../constants/roles.js';
 import { sendError } from '../middleware/errorHandler.js';
+import { construireEtatParc } from '../services/etatParcService.js';
 
 const router = express.Router();
 
@@ -82,43 +83,19 @@ router.get('/stats-ecrans', async (req, res) => {
     }
 });
 
-// Route GET /api/materiels/capacite-ssd
-router.get('/capacite-ssd', async (req, res) => {
+// Route GET /api/materiels/etat-parc
+// État du parc : priorité de renouvellement de chaque PC, déduite de ses
+// caractéristiques (processeur, RAM, SSD). Postes réels uniquement : ni
+// supprimés, ni fiches « Sans poste » (est_vide).
+router.get('/etat-parc', async (req, res) => {
     try {
-        // La requête SQL brute pour les stats d'écrans/HDD
-        // Postes réels uniquement : ni supprimés, ni fiches « Sans poste » (est_vide).
-        const result = await prisma.$queryRaw`
-            SELECT
-                CASE
-                    WHEN caracteristiques ILIKE '%SSD%' AND REGEXP_REPLACE(caracteristiques, '^(.*?)(\\d+[GM]o\\s*SSD)(.*)$', '\\2') IS NOT NULL
-                         THEN REGEXP_REPLACE(caracteristiques, '^(.*?)(\\d+[GM]o\\s*SSD)(.*)$', '\\2')
-                    WHEN caracteristiques ILIKE '%HDD%'
-                         THEN 'HDD'
-                    ELSE 'Autre/Non Spécifié' 
-                END AS capacite_stockage,
-                COUNT(*) AS nombre_total
-            FROM
-                materiels
-            WHERE
-                date_suppression IS NULL
-                AND est_vide = false
-            GROUP BY
-                capacite_stockage
-            ORDER BY
-                nombre_total DESC;
-        `;
-
-        // --- CORRECTION BIGINT ---
-        // On mappe le résultat pour convertir explicitement 'nombre_total' en String
-        const serializedResult = result.map(item => ({
-            ...item,
-            // Convertit le BigInt en String pour une sérialisation JSON sécurisée
-            nombre_total: item.nombre_total.toString() 
-        }));
-
-        res.json(serializedResult);
+        const postes = await prisma.materiels.findMany({
+            where: { date_suppression: null, est_vide: false },
+            select: { id_materiels: true, id_n: true, utilisateur: true, code_pc: true, equipe: true, caracteristiques: true },
+        });
+        res.json(construireEtatParc(postes));
     } catch (error) {
-        sendError(res, error, 'GET /api/materiels/capacite-ssd', 'Erreur serveur lors de la récupération des capacités SSD/HDD');
+        sendError(res, error, 'GET /api/materiels/etat-parc', "Erreur serveur lors du calcul de l'état du parc.");
     }
 });
 
