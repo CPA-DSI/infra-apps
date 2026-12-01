@@ -8,6 +8,7 @@ import { UserRole } from '../constants/roles.js';
 import { sendError } from '../middleware/errorHandler.js';
 import { construireEtatParc } from '../services/etatParcService.js';
 import { construireDisques } from '../services/disquesService.js';
+import { construireEtatPhysique } from '../services/etatPhysiqueService.js';
 
 const router = express.Router();
 
@@ -106,6 +107,28 @@ router.get('/etat-parc', async (req, res) => {
         res.json({ ...construireEtatParc(retenus), equipes });
     } catch (error) {
         sendError(res, error, 'GET /api/materiels/etat-parc', "Erreur serveur lors du calcul de l'état du parc.");
+    }
+});
+
+// Route GET /api/materiels/etat-physique[?equipe=...]
+// État physique des PC (etat_pc), croisé avec l'équipe, l'âge (date_pc) et la
+// batterie. Mêmes postes et même filtre par équipe que /etat-parc.
+router.get('/etat-physique', async (req, res) => {
+    try {
+        const postes = await prisma.materiels.findMany({
+            where: { date_suppression: null, est_vide: false },
+            select: {
+                id_materiels: true, id_n: true, utilisateur: true, code_pc: true, equipe: true,
+                etat_pc: true, etat_batterie: true, date_pc: true,
+            },
+        });
+        const equipes = [...new Set(postes.map(p => p.equipe).filter(Boolean))]
+            .sort((a, b) => a.localeCompare(b, 'fr'));
+        const equipe = typeof req.query.equipe === 'string' ? req.query.equipe : '';
+        const retenus = equipe ? postes.filter(p => p.equipe === equipe) : postes;
+        res.json({ ...construireEtatPhysique(retenus), equipes });
+    } catch (error) {
+        sendError(res, error, 'GET /api/materiels/etat-physique', "Erreur serveur lors du calcul de l'état physique des PC.");
     }
 });
 

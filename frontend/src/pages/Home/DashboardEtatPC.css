@@ -1,0 +1,229 @@
+/* ============================================
+   DashboardEtatPC — état physique des PC.
+   Mise en page de base reprise de DashboardParc.css (classes dparc-*) ;
+   ici seulement ce qui est propre à cette carte.
+   ============================================ */
+
+.detat-titre-icone {
+  background: linear-gradient(135deg, #dc3c3d 0%, #f18a59 100%);
+}
+
+.detat-barre {
+  height: 18px;
+}
+
+/* Indice de santé : jauge + texte */
+.detat-indice {
+  grid-template-columns: auto 1fr;
+  grid-template-areas: none;
+  gap: 12px;
+}
+
+.detat-jauge {
+  width: 60px;
+  height: 60px;
+}
+
+.detat-jauge text {
+  fill: var(--dash-text);
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.detat-indice-texte {
+  display: grid;
+  gap: 2px;
+}
+
+.detat-indice-texte .dparc-indicateur-libelle,
+.detat-indice-texte .dparc-indicateur-part {
+  grid-area: auto;
+}
+
+/* Deux sections côte à côte : équipes × état, état selon l'âge */
+.detat-deux {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 0 18px;
+}
+
+/* --- Tableau équipes × état --- */
+.detat-matrice-conteneur {
+  max-height: 360px;
+  overflow: auto;
+}
+
+.detat-matrice {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 3px;
+  font-size: 0.8125rem;
+}
+
+.detat-matrice thead th {
+  position: sticky;
+  top: 0;
+  padding: 4px;
+  background: var(--dash-surface);
+  color: var(--dash-text-sub);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.detat-matrice thead th:first-child,
+.detat-matrice tbody th {
+  text-align: left;
+}
+
+.detat-matrice tbody th {
+  padding: 4px 8px 4px 0;
+  color: var(--dash-text);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.detat-matrice td {
+  padding: 0;
+}
+
+.detat-case {
+  width: 100%;
+  min-width: 38px;
+  padding: 7px 4px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--dash-text);
+  font: inherit;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.detat-case:disabled {
+  color: var(--dash-text-sub);
+  font-weight: 400;
+  cursor: default;
+}
+
+.detat-case:not(:disabled):hover {
+  border-color: rgba(148, 163, 184, 0.5);
+}
+
+.detat-case.is-actif {
+  border-color: var(--dparc-actif);
+  box-shadow: inset 0 0 0 1px var(--dparc-actif);
+}
+
+.detat-case:focus-visible,
+.detat-age:focus-visible {
+  outline: 2px solid var(--dparc-actif);
+  outline-offset: 2px;
+}
+
+.detat-indice-equipe {
+  padding: 0 4px;
+  font-weight: 800;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- État selon l'âge --- */
+.detat-ages {
+  display: grid;
+  gap: 6px;
+}
+
+.detat-age {
+  display: grid;
+  grid-template-columns: 8.5em minmax(0, 1fr) 2.5em;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md, 8px);
+  background: transparent;
+  color: var(--dash-text);
+  font: inherit;
+  font-size: 0.8125rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.detat-age:not(:disabled):hover {
+  border-color: var(--dparc-border);
+}
+
+.detat-age:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.detat-age.is-actif {
+  border-color: var(--dparc-actif);
+  background: rgba(99, 102, 241, 0.14);
+}
+
+.detat-age-piste {
+  display: block;
+}
+
+.detat-age-barre {
+  display: flex;
+  gap: 2px;
+  height: 20px;
+  min-width: 4px;
+  overflow: hidden;
+  border-radius: 4px;
+}
+
+.detat-age-barre > span {
+  min-width: 3px;
+}
+
+.detat-age-total {
+  color: var(--dash-text-sub);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.detat-constat {
+  margin: 12px 0 0;
+  padding: 8px 12px;
+  border-left: 3px solid #dc3c3d;
+  border-radius: 0 6px 6px 0;
+  background: rgba(220, 60, 61, 0.1);
+  color: var(--dash-text);
+  font-size: 0.8125rem;
+}
+
+/* --- Liste --- */
+.detat-batterie-alerte {
+  color: #f18a59;
+  font-weight: 600;
+}
+
+.detat-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--dash-text);
+}
+
+.detat-action svg {
+  flex-shrink: 0;
+  color: var(--dash-text-sub);
+}
+
+@media (max-width: 1000px) {
+  .detat-deux {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 768px) {
+  .detat-age {
+    grid-template-columns: 7em minmax(0, 1fr) 2em;
+  }
+}

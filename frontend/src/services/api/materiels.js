@@ -81,6 +81,16 @@ export const fetchEtatParc = async (equipe = '') => {
   }
 };
 
+// État physique des PC (etat_pc, âge, batterie) ; '' = tout le parc.
+export const fetchEtatPhysique = async (equipe = '') => {
+  try {
+    const response = await apiClient.get('/materiels/etat-physique', { params: equipe ? { equipe } : {} });
+    return response.data;
+  } catch (error) {
+    throw new Error(getErrorMessage(error));
+  }
+};
+
 export const fetchAllMateriels = async () => {
   try {
     const response = await apiClient.get('/materiels_all');
