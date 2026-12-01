@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
-import { prisma, resetDatabase, createUser } from './helpers/db.js';
+import { prisma, resetDatabase, createUser, createMateriel } from './helpers/db.js';
 import { as } from './helpers/http.js';
 import { describeRowError } from '../middleware/errorHandler.js';
 
@@ -88,5 +88,93 @@ describe('Erreurs hors try : réponse propre au lieu d\'un arrêt du serveur', (
 
         expect(res.status).toBe(400);
         expect(res.body.error).toBe('Le nom du produit est requis pour le type ENTREE.');
+    });
+});
+
+describe('Saisies invalides : 400 au lieu de 500', () => {
+    let admin;
+    beforeEach(async () => {
+        admin = await createUser({ idN: 1, role: 'IT_ADMIN', email: 'admin@test.local' });
+    });
+
+    it('GET /api/mouvements/stats/:year refuse une année invalide et accepte une année valide', async () => {
+        for (const annee of ['abc', '20x6', '1500', '99999']) {
+            const res = await as(admin).get(`/api/mouvements/stats/${annee}`);
+            expect(res.status, annee).toBe(400);
+            expect(res.body.error).toBe('Année invalide.');
+        }
+        const ok = await as(admin).get('/api/mouvements/stats/2026');
+        expect(ok.status).toBe(200);
+        expect(ok.body).toHaveLength(12);
+    });
+
+    it('les routes /api/marques/:id_marque refusent un identifiant non numérique', async () => {
+        const reponses = await Promise.all([
+            as(admin).get('/api/marques/abc'),
+            as(admin).put('/api/marques/abc').send({ nom_marque: 'X' }),
+            as(admin).delete('/api/marques/abc'),
+            as(admin).delete('/api/marques/1/replace/abc'),
+            as(admin).put('/api/marques/update-materiels/abc').send({}),
+        ]);
+        for (const res of reponses) {
+            expect(res.status).toBe(400);
+            expect(res.body.error).toBe('Identifiant invalide.');
+        }
+    });
+
+    it('POST /api/materiels_all refuse une date ou un identifiant invalide, sans détail technique', async () => {
+        const base = { utilisateur: 'U', equipe: 'E', caracteristiques: 'PC' };
+
+        const date = await as(admin).post('/api/materiels_all').send({ ...base, date_pc: 'pas-une-date' });
+        expect(date.status).toBe(400);
+        expect(date.body.error).toBe('Date invalide (date_pc).');
+
+        const id = await as(admin).post('/api/materiels_all').send({ ...base, id_marque: 'abc' });
+        expect(id.status).toBe(400);
+        expect(id.body.error).toBe('Identifiant invalide (id_marque).');
+
+        // Date valide ou vide : toujours accepté
+        const ok = await as(admin).post('/api/materiels_all').send({ ...base, date_pc: '2026-03-15', date_ecran: '' });
+        expect(ok.status).toBe(201);
+    });
+
+    it("une erreur inattendue à la création d'un matériel ne renvoie ni message Prisma ni chemin serveur", async () => {
+        const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            // salle est limitée à 200 caractères : erreur base non prévue par la route
+            const res = await as(admin).post('/api/materiels_all')
+                .send({ utilisateur: 'U', equipe: 'E', caracteristiques: 'PC', salle: 'x'.repeat(201) });
+
+            expect(res.status).toBe(500);
+            expect(res.body.error).toBe("Erreur interne lors de l'affectation.");
+        } finally {
+            consoleSpy.mockRestore();
+        }
+    });
+
+    it('PUT /api/materiels_all/:id refuse une date invalide', async () => {
+        const materiel = await createMateriel({ idN: null });
+
+        const res = await as(admin).put(`/api/materiels_all/${materiel.id_materiels}`).send({ date_ecran: '32/13/2026' });
+        expect(res.status).toBe(400);
+        expect(res.body.error).toBe('Date invalide (date_ecran).');
+
+        const ok = await as(admin).put(`/api/materiels_all/${materiel.id_materiels}`).send({ date_pc: '2026-03-15' });
+        expect(ok.status).toBe(200);
+    });
+
+    it('POST /api/mouvements/import refuse un fichier au mauvais format (400)', async () => {
+        const res = await as(admin).post('/api/mouvements/import').attach('file', Buffer.from('a;b'), 'notes.txt');
+
+        expect(res.status).toBe(400);
+        expect(res.body.error).toBe('Format de fichier non supporté. Utilisez .xlsx, .xls ou .csv');
+    });
+
+    it('POST /api/mouvements/import refuse un fichier de plus de 5 Mo (400)', async () => {
+        const res = await as(admin).post('/api/mouvements/import')
+            .attach('file', Buffer.alloc(5 * 1024 * 1024 + 1), 'gros.xlsx');
+
+        expect(res.status).toBe(400);
+        expect(res.body.error).toBe('Fichier trop volumineux (maximum 5 Mo).');
     });
 });

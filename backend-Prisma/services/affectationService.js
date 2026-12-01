@@ -729,6 +729,7 @@ export const repondreErreurAffectation = (res, error) => {
     if (error instanceof AffectationError) {
         return res.status(error.status).json({ error: error.message, ...(error.details || {}) });
     }
+    // Détail technique (message Prisma, chemins du serveur) dans les logs uniquement
     console.error('Erreur affectation:', error);
-    return res.status(500).json({ error: `Erreur interne lors de l'affectation : ${error.message}` });
+    return res.status(500).json({ error: "Erreur interne lors de l'affectation." });
 };

@@ -39,10 +39,30 @@ const upload = multer({
         if (validExtensions.includes(`.${ext}`)) {
             cb(null, true);
         } else {
-            cb(new Error('Format de fichier non supporté. Utilisez .xlsx, .xls ou .csv'));
+            const error = new Error('Format de fichier non supporté. Utilisez .xlsx, .xls ou .csv');
+            error.isUploadValidation = true;
+            cb(error);
         }
     }
 });
+
+// Réception du fichier d'import : un refus (format, taille) donne une 400
+// lisible au lieu de remonter comme erreur interne (500).
+const recevoirFichierImport = (req, res, next) => {
+    upload.single('file')(req, res, (err) => {
+        if (!err) return next();
+        if (err instanceof multer.MulterError) {
+            const message = err.code === 'LIMIT_FILE_SIZE'
+                ? 'Fichier trop volumineux (maximum 5 Mo).'
+                : `Envoi du fichier refusé : ${err.message}`;
+            return res.status(400).json({ error: message });
+        }
+        if (err.isUploadValidation) {
+            return res.status(400).json({ error: err.message });
+        }
+        return next(err);
+    });
+};
 
 // ====================================================
 // ROUTE D'IMPORTATION DES MOUVEMENTS
@@ -50,7 +70,7 @@ const upload = multer({
 // routes/mouvementsRoute.js - Ajoutez cette route d'import
 
 // Route d'importation avec meilleure gestion des erreurs
-router.post('/import', requirePermission(PERMISSIONS.STOCKS_WRITE), importLimiter, upload.single('file'), async (req, res) => {
+router.post('/import', requirePermission(PERMISSIONS.STOCKS_WRITE), importLimiter, recevoirFichierImport, async (req, res) => {
     try {
         if (!req.file) {
             return res.status(400).json({
@@ -119,7 +139,10 @@ router.get('/', requirePermission(PERMISSIONS.STOCKS_READ), async (req, res) => 
 // ----------------------------------------------------
 router.get('/stats/:year', requirePermission(PERMISSIONS.STOCKS_READ), async (req, res) => {
   const { year } = req.params;
-  const targetYear = parseInt(year);
+  const targetYear = /^\d{4}$/.test(year) ? Number(year) : NaN;
+  if (!(targetYear >= 1900 && targetYear <= 2100)) {
+    return res.status(400).json({ error: 'Année invalide.' });
+  }
 
   try {
     const mouvements = await prisma.Mouvement.findMany({

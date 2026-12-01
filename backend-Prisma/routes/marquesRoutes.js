@@ -3,6 +3,7 @@
 import express from 'express';
 import { authenticateToken, ensureActiveUser, requirePermission } from '../middleware/authMiddleware.js';
 import { PERMISSIONS } from '../constants/roles.js';
+import { validateIdParam } from '../middleware/validateIdParam.js';
 import {
   getMarques,
   getMarquesSelect,
@@ -19,6 +20,10 @@ import {
 } from '../controllers/marquesController.js';
 
 const router = express.Router();
+
+// Identifiants non numériques refusés en 400 (sinon parseInt -> NaN -> erreur Prisma -> 500)
+router.param('id_marque', validateIdParam);
+router.param('default_marque_id', validateIdParam);
 
 router.use(authenticateToken, ensureActiveUser);
 

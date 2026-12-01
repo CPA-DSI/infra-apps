@@ -23,6 +23,18 @@ import { sendError } from '../middleware/errorHandler.js';
 
 
 const router = express.Router();
+
+// Champs date d'une fiche matériel : chaîne vide / null => null ; une valeur
+// non reconnue est signalée (400) au lieu d'aboutir à une erreur Prisma (500).
+const CHAMPS_DATE = ['date_pc', 'date_ecran', 'date_modification'];
+const lireDate = (value) => {
+    if (!value) return null;
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? undefined : date;
+};
+const champsDateInvalides = (rawData) =>
+    CHAMPS_DATE.filter((champ) => rawData[champ] !== undefined && lireDate(rawData[champ]) === undefined);
+const erreurDatesInvalides = (champs) => ({ error: `Date invalide (${champs.join(', ')}).` });
 router.param('id', validateIdParam);
 
 router.use(authenticateToken, ensureActiveUser);
@@ -207,6 +219,18 @@ router.post('/', requirePermission(PERMISSIONS.MATERIELS_WRITE), asyncHandler(as
         ...rawData 
     } = req.body;
 
+    const datesInvalides = champsDateInvalides(rawData);
+    if (datesInvalides.length) {
+        return res.status(400).json(erreurDatesInvalides(datesInvalides));
+    }
+    const idsInvalides = ['id_n', 'id_marque', 'id_local'].filter((champ) => {
+        const value = rawData[champ];
+        return value !== undefined && value !== null && value !== '' && !/^\d+$/.test(String(value).trim());
+    });
+    if (idsInvalides.length) {
+        return res.status(400).json({ error: `Identifiant invalide (${idsInvalides.join(', ')}).` });
+    }
+
     // 1. Nettoyage et formatage des données (identique à l'update)
     const dataToCreate = {};
     const fields = [
@@ -221,8 +245,8 @@ router.post('/', requirePermission(PERMISSIONS.MATERIELS_WRITE), asyncHandler(as
             let value = rawData[field];
             if (['id_n', 'id_marque', 'id_local'].includes(field)) {
                 dataToCreate[field] = (value !== null && value !== "") ? parseInt(value, 10) : null;
-            } else if (['date_pc', 'date_ecran', 'date_modification'].includes(field)) {
-                dataToCreate[field] = value ? new Date(value) : null;
+            } else if (CHAMPS_DATE.includes(field)) {
+                dataToCreate[field] = lireDate(value);
             } else if (['hdmi', 'clavier', 'lan', 'usb'].includes(field)) {
                 dataToCreate[field] = value === true || value === 'true';
             } else {
@@ -420,6 +444,11 @@ router.put('/:id', requirePermission(PERMISSIONS.MATERIELS_WRITE), asyncHandler(
         });
     }
 
+    const datesInvalides = champsDateInvalides(rawData);
+    if (datesInvalides.length) {
+        return res.status(400).json(erreurDatesInvalides(datesInvalides));
+    }
+
     // Liste blanche des champs modifiables. id_n (bénéficiaire), utilisateur,
     // est_actif, est_vide et les champs écran ne sont pas modifiables ici :
     // ils passent par POST /:id/affecter, PATCH /:id/statut et
@@ -440,8 +469,8 @@ router.put('/:id', requirePermission(PERMISSIONS.MATERIELS_WRITE), asyncHandler(
             if (['id_n', 'id_marque', 'id_local'].includes(field)) {
                 const parsed = (value !== null && value !== "") ? parseInt(value, 10) : null;
                 dataToUpdate[field] = isNaN(parsed) ? null : parsed;
-            } else if (['date_pc', 'date_ecran', 'date_modification'].includes(field)) {
-                dataToUpdate[field] = value ? new Date(value) : null;
+            } else if (CHAMPS_DATE.includes(field)) {
+                dataToUpdate[field] = lireDate(value);
             } else if (['hdmi', 'clavier', 'lan', 'usb'].includes(field)) {
                 dataToUpdate[field] = value === true || value === 'true';
             } else {
