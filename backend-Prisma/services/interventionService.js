@@ -143,7 +143,11 @@ export const fermerTicketDepuisIntervention = async (tx, { idTicket, solution, d
         throw new InterventionError('Ce ticket est déjà clôturé.', 409);
     }
     await tx.ticketFermeture.create({
-        data: { ticketId: idTicket, solution, dateFermeture: date, dureeResolution: dureeMinutes, fermePar },
+        data: {
+            ticketId: idTicket, solution, dateFermeture: date, dureeResolution: dureeMinutes, fermePar,
+            // Conservé si l'utilisateur est supprimé un jour
+            nomFermePar: await nomTechnicien(tx, fermePar),
+        },
     });
     await tx.ticket.update({ where: { idTicket }, data: { statut: 'RESOLU' } });
     await tx.historiqueCommentaire.create({

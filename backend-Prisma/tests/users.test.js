@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterAll } from 'vitest';
-import { prisma, resetDatabase, createUser } from './helpers/db.js';
+import { prisma, resetDatabase, createUser, createMateriel, createTicket } from './helpers/db.js';
 import { as } from './helpers/http.js';
 
 beforeEach(async () => {
@@ -70,5 +70,42 @@ describe('PUT /api/users/:id : synchronisation des e-mails', () => {
 
         expect(res.status).toBe(200);
         expect(await emailsOf(user.id_user)).toEqual(['alice.bis@test.local', 'alice.new@test.local']);
+    });
+});
+
+describe('DELETE /api/users/:id : fiches de fermeture conservées', () => {
+    it("la fermeture d'un ticket enregistre le nom de qui l'a fermé", async () => {
+        const tech = await createUser({ idN: 2, role: 'IT_ADMIN', email: 'tech@test.local', withMateriel: true });
+        const poste = await createMateriel();
+        const ticket = await createTicket({ materielId: poste.id_materiels });
+
+        const res = await as(tech).put(`/api/tickets/${ticket.idTicket}/close`).send({ solution: 'Câble changé' });
+
+        expect(res.status).toBe(200);
+        expect(res.body.fermeture).toMatchObject({ fermePar: 2, nomFermePar: '2 - Utilisateur 2' });
+    });
+
+    it("supprimer l'utilisateur qui a fermé un ticket garde la fiche, sa solution et son nom", async () => {
+        const admin = await createUser({ idN: 1, role: 'IT_ADMIN', email: 'admin@test.local' });
+        const tech = await createUser({ idN: 2, role: 'IT_ADMIN', email: 'tech@test.local', withMateriel: true });
+        const poste = await createMateriel();
+        const ticket = await createTicket({ materielId: poste.id_materiels });
+        expect((await as(tech).put(`/api/tickets/${ticket.idTicket}/close`).send({ solution: 'Câble changé', dureeResolution: 30 })).status).toBe(200);
+        // Un utilisateur qui a encore un PC ne peut pas être supprimé : on libère d'abord son poste
+        await prisma.materiels.update({ where: { id_materiels: tech.materiel.id_materiels }, data: { id_n: null } });
+
+        const res = await as(admin).delete(`/api/users/${tech.id_user}`);
+
+        expect(res.status).toBe(200);
+        expect(await prisma.users.findUnique({ where: { id_user: tech.id_user } })).toBeNull();
+        const fiche = await prisma.ticketFermeture.findUnique({ where: { ticketId: ticket.idTicket } });
+        expect(fiche).toMatchObject({
+            solution: 'Câble changé',
+            dureeResolution: 30,
+            fermePar: null,
+            nomFermePar: '2 - Utilisateur 2',
+        });
+        const enBase = await prisma.ticket.findUnique({ where: { idTicket: ticket.idTicket } });
+        expect(enBase.statut).toBe('RESOLU');
     });
 });

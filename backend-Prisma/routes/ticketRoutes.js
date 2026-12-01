@@ -7,7 +7,7 @@ import { PERMISSIONS } from '../constants/roles.js';
 import { validateIdParam } from '../middleware/validateIdParam.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { formatTicket } from '../services/ticketService.js';
-import { creerInterventionDepuisFermeture, STATUTS_FERMES } from '../services/interventionService.js';
+import { creerInterventionDepuisFermeture, nomTechnicien, STATUTS_FERMES } from '../services/interventionService.js';
 
 const router = express.Router();
 router.param('id', validateIdParam);
@@ -223,6 +223,8 @@ router.put('/:id/close', requirePermission(PERMISSIONS.TICKETS_CLOSE), asyncHand
           motif: motif ? motif.trim() : null,
           dureeResolution: Number.isNaN(dureeMinutes) ? null : dureeMinutes,
           fermePar: user.id_n,
+          // Conservé si l'utilisateur est supprimé un jour
+          nomFermePar: await nomTechnicien(tx, user.id_n),
         }
       });
 

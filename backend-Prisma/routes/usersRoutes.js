@@ -580,9 +580,9 @@ router.delete('/:id', authenticateToken, ensureActiveUser, requirePermission(PER
                 data: { idAssigne: null }
             });
 
-            await tx.ticketFermeture.deleteMany({
-                where: { fermePar: user.id_n }
-            });
+            // Les fiches de fermeture qu'il a signées sont conservées (solution des
+            // tickets résolus) : ferme_par passe à NULL par la clé étrangère
+            // (ON DELETE SET NULL), son nom reste dans nom_ferme_par.
 
             await tx.historiqueCommentaire.deleteMany({
                 where: { idAuteur: user.id_n }

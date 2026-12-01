@@ -232,12 +232,15 @@ model TicketFermeture {
   ticketId        Int      @unique @map("ticket_id")
   solution        String
   dateFermeture   DateTime @default(now()) @map("date_fermeture") @db.Timestamp(6)
-  fermePar        Int      @map("ferme_par")
+  // Matricule de qui a fermé le ticket : remis à null si l'utilisateur est
+  // supprimé (la fiche et sa solution sont conservées), le nom reste dans nomFermePar.
+  fermePar        Int?     @map("ferme_par")
+  nomFermePar     String?  @map("nom_ferme_par") @db.VarChar(255)
   motif           String?  @db.VarChar(255)
   dureeResolution Int?     @map("duree_resolution")
   createdAt       DateTime @default(now()) @map("created_at") @db.Timestamp(6)
   updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamp(6)
-  fermeur         Users    @relation(fields: [fermePar], references: [id_n])
+  fermeur         Users?   @relation(fields: [fermePar], references: [id_n], onDelete: SetNull, onUpdate: Cascade)
   ticket          Ticket   @relation(fields: [ticketId], references: [idTicket], onDelete: Cascade)
 
   @@map("tickets_fermeture")
