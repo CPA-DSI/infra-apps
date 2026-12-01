@@ -28,16 +28,18 @@ export const RoleBadge = ({ role, showIcon = true, showTooltip = true, size = 'n
     );
 };
 
-// NOUVEAU COMPOSANT POUR L'ÉDITION DIRECTE DU RÔLE
+// ÉDITION DIRECTE DU RÔLE
+// Le rôle affiché vient toujours de `row.role` (donnée serveur) : pas de copie
+// en état local, qui restait figée quand la ligne changeait d'utilisateur
+// (filtre, tri) et affichait le rôle d'un autre.
 export const EditableRoleBadge = ({ row, onRoleChange }) => {
     const [isEditing, setIsEditing] = useState(false);
-    const [selectedRole, setSelectedRole] = useState(row.role || 'USER');
+    const currentRole = row.role || 'USER';
 
-    const handleRoleChange = async (newRole) => {
-        setSelectedRole(newRole);
+    const handleRoleChange = (newRole) => {
         setIsEditing(false);
-        if (onRoleChange) {
-            await onRoleChange(row, newRole);
+        if (newRole !== currentRole && onRoleChange) {
+            onRoleChange(row, newRole);
         }
     };
 
@@ -50,7 +52,7 @@ export const EditableRoleBadge = ({ row, onRoleChange }) => {
     if (isEditing) {
         return (
             <select
-                value={selectedRole}
+                value={currentRole}
                 onChange={(e) => handleRoleChange(e.target.value)}
                 className="form-select form-select-sm mail-role-select"
                 aria-label="Rôle"
@@ -72,7 +74,7 @@ export const EditableRoleBadge = ({ row, onRoleChange }) => {
             onClick={() => setIsEditing(true)}
             title="Cliquez pour modifier le rôle"
         >
-            <RoleBadge role={selectedRole} size="normal" />
+            <RoleBadge role={row.role} size="normal" />
             <FaEdit className="mail-role-edit-icon" aria-hidden="true" />
         </div>
     );

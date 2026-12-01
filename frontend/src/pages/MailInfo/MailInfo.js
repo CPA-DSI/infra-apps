@@ -416,6 +416,30 @@ const UsersManager = () => {
         }
     }, [loadData]);
 
+    // Confirmation avant tout changement de rôle depuis le tableau : un simple
+    // choix dans la liste ne doit pas suffire à donner (ou retirer) des droits.
+    const handleRoleChangeRequest = useCallback((user, newRole) => {
+        const fromLabel = formatUserRole(user.role).label;
+        const toLabel = formatUserRole(newRole).label;
+        const grantsPrivileges = newRole !== 'USER';
+
+        Swal.fire({
+            title: 'Changer le rôle ?',
+            html: `Le rôle de <strong>${escapeHtml(user.materiel?.utilisateur || 'cet utilisateur')}</strong> va passer de <strong>${escapeHtml(fromLabel)}</strong> à <strong>${escapeHtml(toLabel)}</strong>.`
+                + (grantsPrivileges ? '<br><br>Ce rôle donne des droits d\'administration étendus.' : ''),
+            icon: 'warning',
+            showCancelButton: true,
+            ...swalButtons(grantsPrivileges ? 'danger' : 'primary'),
+            confirmButtonText: 'Oui, changer',
+            cancelButtonText: 'Annuler',
+            reverseButtons: true
+        }).then((result) => {
+            if (result.isConfirmed) {
+                handleRoleUpdate(user, newRole);
+            }
+        });
+    }, [handleRoleUpdate]);
+
     const columns = useMemo(() => [
         { 
             name: 'N°', 
@@ -485,7 +509,7 @@ const UsersManager = () => {
             cell: row => (
                 <EditableRoleBadge 
                     row={row} 
-                    onRoleChange={handleRoleUpdate}
+                    onRoleChange={handleRoleChangeRequest}
                 />
             )
         },
@@ -593,7 +617,7 @@ const UsersManager = () => {
             width: '120px', 
             center: true
         }
-    ], [columnWidths, handleRoleUpdate, handleToggleStatus]);
+    ], [columnWidths, handleRoleChangeRequest, handleToggleStatus]);
 
     return (
         <div className="container-fluid py-2 px-2 page-mail">
@@ -738,6 +762,7 @@ const UsersManager = () => {
 
                     <div className="table-responsive">
                         <DataTable
+                            keyField="id_user"
                             columns={columns}
                             data={filteredUsers}
                             pagination
