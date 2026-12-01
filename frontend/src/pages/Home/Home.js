@@ -33,14 +33,7 @@ const Home = () => {
         </div>
       </div>
 
-      <div className="home-grid">
-        <div className="home-card">
-          <div className="home-card-content">
-            <DashboardInterventions />
-          </div>
-        </div>
-      </div>
-
+      {/* 1. Support : demandes à traiter, puis travail réalisé */}
       <div className="home-grid">
         <div className="home-card">
           <div className="home-card-content">
@@ -52,44 +45,12 @@ const Home = () => {
       <div className="home-grid">
         <div className="home-card">
           <div className="home-card-content">
-            <DashboardHistoriqueChart />
-          </div>
-        </div>
-      </div>
-      
-      <div className="home-grid">
-        <div className="home-card">
-          <div className="home-card-content">
-            <HistoriqueArriveesChart compact />
+            <DashboardInterventions />
           </div>
         </div>
       </div>
 
-      <div className="home-grid">
-        <div className="home-card home-card--bare">
-          <div className="home-card-content">
-            <DashboardMarque />
-          </div>
-        </div>
-      </div>
-      
-      
-      <div className="home-grid">
-        <div className="home-card">
-          <div className="home-card-content">
-            <MailChartFromAPI />
-          </div>
-        </div>
-      </div>
-
-      <div className="home-grid">
-        <div className="home-card home-card--bare">
-          <div className="home-card-content">
-            <DashboardEcran />
-          </div>
-        </div>
-      </div>
-      
+      {/* 2. Santé du parc : renouvellement et disques */}
       <div className="home-grid">
         <div className="home-card home-card--bare">
           <div className="home-card-content">
@@ -106,10 +67,19 @@ const Home = () => {
         </div>
       </div>
 
+      {/* 3. Composition du parc */}
       <div className="home-grid">
         <div className="home-card home-card--bare">
           <div className="home-card-content">
-            <DashboardDocuments />
+            <DashboardMarque />
+          </div>
+        </div>
+      </div>
+
+      <div className="home-grid">
+        <div className="home-card home-card--bare">
+          <div className="home-card-content">
+            <DashboardEcran />
           </div>
         </div>
       </div>
@@ -121,7 +91,40 @@ const Home = () => {
           </div>
         </div>
       </div>
-      
+
+      {/* 4. Stock : bilan des arrivées et sorties, puis détail des mouvements */}
+      <div className="home-grid">
+        <div className="home-card">
+          <div className="home-card-content">
+            <DashboardHistoriqueChart />
+          </div>
+        </div>
+      </div>
+
+      <div className="home-grid">
+        <div className="home-card">
+          <div className="home-card-content">
+            <HistoriqueArriveesChart compact />
+          </div>
+        </div>
+      </div>
+
+      {/* 5. Administration : emails et documents */}
+      <div className="home-grid">
+        <div className="home-card">
+          <div className="home-card-content">
+            <MailChartFromAPI />
+          </div>
+        </div>
+      </div>
+
+      <div className="home-grid">
+        <div className="home-card home-card--bare">
+          <div className="home-card-content">
+            <DashboardDocuments />
+          </div>
+        </div>
+      </div>
     </div>
 
   );
