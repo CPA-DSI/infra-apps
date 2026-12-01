@@ -365,7 +365,10 @@ const renderActions = useCallback((row) => (
 
 // --- Colonnes du tableau ---
 const columns = useMemo(() => [
-    { name: 'N°', selector: row => row.id_n, sortable: true, width: '75px', grow: 1, cell: row => (
+    // Largeurs : colonnes courtes fixes (grow 0), assez larges pour une date
+    // complète et un badge sur une ligne ; l'espace restant va surtout aux
+    // Caractéristiques, puis à l'Utilisateur et à l'Équipe.
+    { name: 'N°', selector: row => row.id_n, sortable: true, width: '70px', grow: 0, cell: row => (
         row.id_n == null
             ? <span className="badge bg-secondary" title="Poste en stock">Stock</span>
             : row.id_n
@@ -380,17 +383,16 @@ const columns = useMemo(() => [
             )}
         </div>
     ) },
-    { name: 'Équipe', selector: row => row.equipe, sortable: true, minWidth: '120px', grow: 1 },
-    { name: 'Date PC', selector: row => row.date_pc, sortable: true, width: '110px', grow: 0, cell: row => formatDate(row.date_pc) },
-    { name: 'Date Écran', selector: row => row.date_ecran, sortable: true, width: '110px', grow: 0, cell: row => formatDate(row.date_ecran) },
-    { name: 'Marque', cell: renderMarque, ignoreRowClick: true, allowOverflow: true, button: true, sortable: true, width: '100px', grow: 0 },
-    { name: 'Caractéristiques', selector: row => row.caracteristiques, minWidth: '300px', grow: 3 },
-    { name: 'État', selector: row => row.etat_pc, sortable: true, grow: 1, center: true, cell: renderStatus },
+    { name: 'Équipe', selector: row => row.equipe, sortable: true, minWidth: '150px', grow: 1, wrap: true },
+    { name: 'Date PC', selector: row => row.date_pc, sortable: true, width: '120px', grow: 0, cell: row => formatDate(row.date_pc) },
+    { name: 'Date Écran', selector: row => row.date_ecran, sortable: true, width: '130px', grow: 0, cell: row => formatDate(row.date_ecran) },
+    { name: 'Marque', cell: renderMarque, ignoreRowClick: true, allowOverflow: true, button: true, sortable: true, width: '90px', grow: 0 },
+    { name: 'Caractéristiques', selector: row => row.caracteristiques, minWidth: '260px', grow: 4, wrap: true },
+    { name: 'État', selector: row => row.etat_pc, sortable: true, width: '135px', grow: 0, center: true, cell: renderStatus },
     { name: 'Système', selector: row => row.systeme || '', sortable: true, width: '130px', grow: 0, center: true, cell: renderSysteme },
-    { name: 'Local(s)', selector: row => row.nom_local || 'Non attribué', sortable: true, minWidth: '90px', grow: 1 },
-    { name: 'Nb Doc.', selector: row => row.documents_count, sortable: true, minWidth: '80px', grow: 1, center: true, cell: renderDocumentsCount, ignoreRowClick: true, allowOverflow: true, button: true },
-    { name: 'Actions', cell: renderActions, ignoreRowClick: true, allowOverflow: true, button: true, width: '130px', grow: 0, center: true },
-], [formatDate, renderMarque, renderStatus, renderSysteme, renderDocumentsCount, renderActions]);
+    { name: 'Local(s)', selector: row => row.nom_local || 'Non attribué', sortable: true, minWidth: '90px', grow: 0, wrap: true },
+    { name: 'Actions', cell: renderActions, ignoreRowClick: true, allowOverflow: true, button: true, width: '150px', grow: 0, center: true },
+], [formatDate, renderMarque, renderStatus, renderSysteme, renderActions]);
 
 // --- Carte matériel (vue en cartes, rôle USER) ---
 const renderMaterielCard = useCallback((row) => (

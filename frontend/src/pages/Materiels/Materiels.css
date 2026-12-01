@@ -79,14 +79,14 @@
     background-color: var(--tone-bg);
     border-color: var(--tone-border);
     text-transform: capitalize;
+    white-space: nowrap;
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
     transition: var(--transition-base);
 }
 
-/* Badge du système (Windows 10 / 11, Autre) : nom affiché tel quel, sur une ligne. */
+/* Badge du système (Windows 10 / 11, Autre) : nom affiché tel quel. */
 .page-materiels .mat-systeme-badge {
     text-transform: none;
-    white-space: nowrap;
 }
 
 .page-materiels .mat-status-emoji {
