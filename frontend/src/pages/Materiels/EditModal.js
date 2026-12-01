@@ -89,6 +89,9 @@ const EditModal = ({ isOpen, onClose, data, onUpdateSuccess }) => {
     // La mise en stock (statut) est distincte de l'état physique : bouton dédié
     // pour un PC affecté, qui ouvre la réaffectation.
     const peutMettreEnStock = Boolean(data?.id_n) && !data?.est_vide;
+    // Le nom de la personne affectée se corrige ici (même matricule) ; un PC
+    // en stock n'a pas d'utilisateur, il passe par « Réaffecter le PC ».
+    const peutCorrigerNom = Boolean(data?.id_n);
     // Une ancienne valeur libre (import) reste affichée pour ne pas être perdue.
     const etatOptions = data?.etat_pc && !ETATS_PHYSIQUES.includes(data.etat_pc)
         ? [...etatPhysiqueOptions, { value: data.etat_pc, label: data.etat_pc }]
@@ -194,10 +197,19 @@ const EditModal = ({ isOpen, onClose, data, onUpdateSuccess }) => {
             if (!choix.isConfirmed) return;
         }
 
+        if (peutCorrigerNom && !formData.utilisateur?.trim()) {
+            showNotification("Le nom de l'utilisateur ne peut pas être vide.", 'error');
+            return;
+        }
+
         try {
-            // Seuls les champs modifiables sont envoyés : matricule, utilisateur,
-            // statut Actif et écran passent par l'affectation (historisée).
+            // Seuls les champs modifiables sont envoyés : matricule, statut Actif
+            // et écran passent par l'affectation (historisée). L'utilisateur
+            // n'est envoyé qu'en correction de nom (tracée par le serveur).
             const apiPayload = {
+                ...(peutCorrigerNom && formData.utilisateur?.trim() !== data.utilisateur
+                    ? { utilisateur: formData.utilisateur.trim() }
+                    : {}),
                 equipe: formData.equipe,
                 caracteristiques: formData.caracteristiques,
                 code_pc: formData.code_pc,
@@ -332,8 +344,9 @@ const EditModal = ({ isOpen, onClose, data, onUpdateSuccess }) => {
             <div className="mat-info-band">
                 <FaInfoCircle aria-hidden="true" />
                 <span>
-                    Modifiez les champs souhaités et cliquez sur Sauvegarder. Le matricule, l'utilisateur, le statut Actif
-                    et l'écran se changent depuis le détail du matériel (« Réaffecter le PC » / « Réaffecter l'écran »)
+                    Modifiez les champs souhaités et cliquez sur Sauvegarder. Le champ Utilisateur sert à corriger le nom
+                    de la personne (il sera aussi corrigé dans Utilisateurs). Pour donner le PC à quelqu'un d'autre, changer
+                    l'écran ou le statut Actif, passez par le détail du matériel (« Réaffecter le PC » / « Réaffecter l'écran »)
                     ou le bouton Status de la liste, pour garder l'historique.
                 </span>
             </div>
@@ -346,7 +359,11 @@ const EditModal = ({ isOpen, onClose, data, onUpdateSuccess }) => {
                     <FormItem label="N° Matricule" name="id_n" formData={formData} handleChange={handleChange} disabled icon={getMaterielFieldIcon("id_n")} />
                 </div>
                 <div>
-                    <FormItem label="Utilisateur (via « Réaffecter le PC »)" name="utilisateur" formData={formData} handleChange={handleChange} disabled icon={getMaterielFieldIcon("utilisateur")} />
+                    <FormItem
+                        label={peutCorrigerNom ? "Utilisateur (correction du nom)" : "Utilisateur (via « Réaffecter le PC »)"}
+                        name="utilisateur" formData={formData} handleChange={handleChange}
+                        disabled={!peutCorrigerNom} required={peutCorrigerNom}
+                        icon={getMaterielFieldIcon("utilisateur")} />
                 </div>
 
                 <div>

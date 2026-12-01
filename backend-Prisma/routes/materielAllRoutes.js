@@ -16,6 +16,7 @@ import {
     restaurerPC,
     retirerPoste,
     repondreErreurAffectation,
+    tracerCorrectionNom,
 } from '../services/affectationService.js';
 import { validateIdParam } from '../middleware/validateIdParam.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -427,7 +428,7 @@ router.put('/:id', requirePermission(PERMISSIONS.MATERIELS_WRITE), asyncHandler(
     // Un poste supprimé (suppression logique) n'est plus modifiable.
     const actuel = await prisma.materiels.findUnique({
         where: { id_materiels: materielId },
-        select: { est_vide: true, date_suppression: true, etat_pc: true },
+        select: { est_vide: true, date_suppression: true, etat_pc: true, id_n: true, utilisateur: true },
     });
     if (!actuel || actuel.date_suppression) {
         return res.status(404).json({ error: `Matériel avec l'ID ${materielId} non trouvé.` });
@@ -449,11 +450,33 @@ router.put('/:id', requirePermission(PERMISSIONS.MATERIELS_WRITE), asyncHandler(
         return res.status(400).json(erreurDatesInvalides(datesInvalides));
     }
 
-    // Liste blanche des champs modifiables. id_n (bénéficiaire), utilisateur,
-    // est_actif, est_vide et les champs écran ne sont pas modifiables ici :
+    // Correction du nom de la personne affectée (même matricule) : le nom n'est
+    // stocké que sur la fiche matériel, la page Utilisateurs le lit ici.
+    // Changer de personne passe par « Réaffecter le PC ».
+    let correctionNom = null;
+    if (rawData.utilisateur !== undefined) {
+        const nouveauNom = typeof rawData.utilisateur === 'string' ? rawData.utilisateur.trim() : '';
+        if (nouveauNom !== actuel.utilisateur) {
+            if (!actuel.id_n) {
+                return res.status(400).json({
+                    error: "Un PC en stock n'a pas d'utilisateur : pour le donner à quelqu'un, utilisez « Réaffecter le PC ».",
+                });
+            }
+            if (!nouveauNom) {
+                return res.status(400).json({ error: "Le nom de l'utilisateur ne peut pas être vide." });
+            }
+            if (nouveauNom.length > 255) {
+                return res.status(400).json({ error: "Le nom de l'utilisateur ne doit pas dépasser 255 caractères." });
+            }
+            correctionNom = nouveauNom;
+        }
+    }
+
+    // Liste blanche des champs modifiables. id_n (bénéficiaire), est_actif,
+    // est_vide et les champs écran ne sont pas modifiables ici :
     // ils passent par POST /:id/affecter, PATCH /:id/statut et
-    // POST /api/ecrans/:id/affecter, qui tracent l'affectation. Les modifier
-    // directement renommait l'utilisateur et ne laissait aucun historique.
+    // POST /api/ecrans/:id/affecter, qui tracent l'affectation. Le nom
+    // (utilisateur) n'est accepté qu'en correction, tracée ci-dessus.
     const dataToUpdate = {};
     const fields = [
         'equipe', 'date_pc', 'caracteristiques',
@@ -503,9 +526,15 @@ router.put('/:id', requirePermission(PERMISSIONS.MATERIELS_WRITE), asyncHandler(
     try {
         // date_suppression: null dans le where : un poste supprimé entre-temps
         // n'est pas modifié (P2025 -> 404).
-        const materiel = await prisma.materiels.update({
-            where: { id_materiels: materielId, date_suppression: null },
-            data: dataToUpdate,
+        const materiel = await prisma.$transaction(async (tx) => {
+            const maj = await tx.materiels.update({
+                where: { id_materiels: materielId, date_suppression: null },
+                data: correctionNom ? { ...dataToUpdate, utilisateur: correctionNom } : dataToUpdate,
+            });
+            if (correctionNom) {
+                await tracerCorrectionNom(tx, materielId, actuel.utilisateur, correctionNom, req.user?.id_n);
+            }
+            return maj;
         });
 
         res.json({ message: 'Matériel mis à jour', materiel });

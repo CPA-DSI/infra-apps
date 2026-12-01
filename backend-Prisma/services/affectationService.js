@@ -62,6 +62,11 @@ const tracer = (tx, id_materiels, ancienne_valeur, nouvelle_valeur, auteur) =>
         data: { id_materiels, ancienne_valeur, nouvelle_valeur, nom_utilisateur: auteur.nom_affecte_par },
     });
 
+// Correction du nom (faute de frappe, nom complet) de la personne déjà
+// affectée : ce n'est pas une réaffectation, le matricule ne change pas.
+export const tracerCorrectionNom = async (tx, id_materiels, ancienNom, nouveauNom, auteurIdN) =>
+    tracer(tx, id_materiels, `Nom : ${ancienNom}`, `Nom corrigé : ${nouveauNom}`, await resoudreAuteur(tx, auteurIdN));
+
 const avecMotif = (texte, motif) => (motif ? `${texte} — Motif : ${motif}` : texte);
 
 const syncColonnesEcran = async (tx, id_materiels) => {

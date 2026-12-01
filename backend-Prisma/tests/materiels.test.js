@@ -54,6 +54,53 @@ describe('PUT /api/materiels_all/:id — etat_pc ne porte que l\'état physique'
     });
 });
 
+describe('PUT /api/materiels_all/:id — correction du nom de l\'utilisateur', () => {
+    it('corrige le nom (même matricule), le trace et la page Utilisateurs le voit', async () => {
+        const res = await as(admin).put(`/api/materiels_all/${alice.materiel.id_materiels}`)
+            .send({ utilisateur: '  Alice Rakoto  ' });
+
+        expect(res.status).toBe(200);
+        const pc = await prisma.materiels.findUnique({ where: { id_materiels: alice.materiel.id_materiels } });
+        expect(pc).toMatchObject({ id_n: 10, utilisateur: 'Alice Rakoto' });
+        const historique = await prisma.historiqueMateriel.findMany({ where: { id_materiels: pc.id_materiels } });
+        expect(historique).toEqual([expect.objectContaining({
+            ancienne_valeur: 'Nom : Utilisateur 10',
+            nouvelle_valeur: 'Nom corrigé : Alice Rakoto',
+            nom_utilisateur: '1 - Utilisateur 1',
+        })]);
+
+        const users = await as(admin).get('/api/users');
+        expect(users.body.find(u => u.id_n === 10).materiel.utilisateur).toBe('Alice Rakoto');
+    });
+
+    it('un nom inchangé ne crée pas d\'historique', async () => {
+        const res = await as(admin).put(`/api/materiels_all/${alice.materiel.id_materiels}`)
+            .send({ utilisateur: 'Utilisateur 10', salle: 'B12' });
+
+        expect(res.status).toBe(200);
+        expect(await prisma.historiqueMateriel.count()).toBe(0);
+    });
+
+    it('refuse un nom vide', async () => {
+        const res = await as(admin).put(`/api/materiels_all/${alice.materiel.id_materiels}`).send({ utilisateur: '   ' });
+
+        expect(res.status).toBe(400);
+        const pc = await prisma.materiels.findUnique({ where: { id_materiels: alice.materiel.id_materiels } });
+        expect(pc.utilisateur).toBe('Utilisateur 10');
+    });
+
+    it('refuse de nommer un PC en stock', async () => {
+        await as(admin).post(`/api/materiels_all/${alice.materiel.id_materiels}/affecter`).send({ id_n: null });
+
+        const res = await as(admin).put(`/api/materiels_all/${alice.materiel.id_materiels}`).send({ utilisateur: 'Bob' });
+
+        expect(res.status).toBe(400);
+        expect(res.body.error).toMatch(/Réaffecter le PC/);
+        const pc = await prisma.materiels.findUnique({ where: { id_materiels: alice.materiel.id_materiels } });
+        expect(pc).toMatchObject({ id_n: null, utilisateur: 'Stock' });
+    });
+});
+
 describe('État « Disponible » retiré', () => {
     it('refuse « Disponible » en création', async () => {
         const post = await as(admin).post('/api/materiels_all/')
