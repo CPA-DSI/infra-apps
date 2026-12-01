@@ -71,9 +71,10 @@ export const fetchDisques = async () => {
   }
 };
 
-export const fetchEtatParc = async () => {
+// equipe : limite l'état du parc à une équipe (vide = tout le parc).
+export const fetchEtatParc = async (equipe = '') => {
   try {
-    const response = await apiClient.get('/materiels/etat-parc');
+    const response = await apiClient.get('/materiels/etat-parc', { params: equipe ? { equipe } : {} });
     return response.data;
   } catch (error) {
     throw new Error(getErrorMessage(error));

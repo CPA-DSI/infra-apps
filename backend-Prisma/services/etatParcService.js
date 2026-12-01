@@ -1,13 +1,16 @@
 // État du parc : lit le texte libre « caracteristiques » d'un PC
 // (ex. « DELL Latitude 5500 / i5-8365U (8e gén) / 8Go RAM / 250Go SSD + 1To HDD »)
-// et en déduit une priorité de renouvellement.
+// et en déduit une priorité de renouvellement, avec le système installé,
+// l'état physique (etat_pc) et l'autonomie de la batterie (etat_batterie).
 //
 // Règles (Windows 11 exige un Intel de 8e génération ou plus, un AMD Ryzen 2000 ou plus) :
-//   remplacer          : Intel 5e génération ou plus ancien, ou 4 Go de RAM ou moins
-//   remplacer_ensuite  : Intel 6e ou 7e génération
+//   remplacer          : Intel 5e génération ou plus ancien, 4 Go de RAM ou moins,
+//                        ou PC hors service (état « HS »)
+//   remplacer_ensuite  : Intel 6e ou 7e génération, ou PC en « Mauvais » état
 //   migrer_win11       : processeur compatible, mais encore sous Windows 10
 //                        (plus de mises à jour de sécurité depuis octobre 2025)
-//   mettre_a_niveau    : processeur compatible, mais SSD <= 128 Go ou RAM < 8 Go
+//   mettre_a_niveau    : processeur compatible, mais SSD <= 128 Go, RAM < 8 Go
+//                        ou batterie à remplacer (0H)
 //   a_completer        : processeur non identifié dans la fiche
 //   ok                 : le reste
 
@@ -33,6 +36,25 @@ export const normaliserSysteme = (valeur) => {
 
 // Intel de 12e génération ou plus : vendu avec Windows 11 (fin 2021 et après).
 export const GENERATION_LIVREE_WIN11 = 12;
+
+// États physiques (etat_pc) qui pèsent sur le renouvellement.
+export const ETAT_HS = 'HS';
+export const ETAT_MAUVAIS = 'Mauvais';
+
+// Autonomie de la batterie (texte libre : « 0H », « Plus de 1H », « Plus de 3H »...).
+// 'hs' : à remplacer (0 heure, « HS », « morte ») ; 'faible' : moins de 3 heures ;
+// null : correcte ou non renseignée.
+export const SEUIL_BATTERIE_H = 3;
+export const lireBatterie = (etatBatterie) => {
+    const texte = typeof etatBatterie === 'string' ? etatBatterie.trim() : '';
+    if (!texte) return null;
+    if (/\b(?:hs|morte|hors service)\b/i.test(texte)) return 'hs';
+    const heures = texte.match(/(\d+(?:[.,]\d+)?)\s*h/i);
+    if (!heures) return null;
+    const n = parseFloat(heures[1].replace(',', '.'));
+    if (n === 0) return 'hs';
+    return n < SEUIL_BATTERIE_H ? 'faible' : null;
+};
 
 export const SEUIL_SSD_GO = 128;
 export const SEUIL_RAM_GO = 8;
@@ -118,14 +140,18 @@ const compatibleWindows11 = ({ marque, generation, serie_amd }) => {
 export const deduireSysteme = (analyse) =>
     (analyse.marque === 'Intel' && analyse.generation >= GENERATION_LIVREE_WIN11 ? WINDOWS_11 : WINDOWS_10);
 
-// systeme : valeur du champ de la fiche (null = non renseigné, déduit du processeur).
-export const evaluerPC = (analyse, systeme = null) => {
+// Champs de la fiche : systeme (null = non renseigné, déduit du processeur),
+// etat_pc (état physique) et etat_batterie (autonomie).
+export const evaluerPC = (analyse, { systeme = null, etat_pc = null, etat_batterie = null } = {}) => {
     const raisons = [];
     const win11 = compatibleWindows11(analyse);
     const { marque, generation, ram_go, ssd_go } = analyse;
     const systemeEffectif = systeme ?? deduireSysteme(analyse);
     const sousWindows10 = systemeEffectif === WINDOWS_10;
+    const batterie = lireBatterie(etat_batterie);
 
+    if (etat_pc === ETAT_HS) raisons.push('PC hors service (état HS)');
+    if (etat_pc === ETAT_MAUVAIS) raisons.push('PC en mauvais état');
     if (win11 === false) {
         raisons.push(marque === 'Intel'
             ? `Processeur Intel ${ordinal(generation)} génération, non pris en charge par Windows 11`
@@ -138,18 +164,24 @@ export const evaluerPC = (analyse, systeme = null) => {
     }
     if (ram_go !== null && ram_go < SEUIL_RAM_GO) raisons.push(`${ram_go} Go de RAM`);
     if (ssd_go !== null && ssd_go <= SEUIL_SSD_GO) raisons.push(`SSD de ${ssd_go} Go`);
+    if (batterie === 'hs') raisons.push(`Batterie à remplacer (${etat_batterie.trim()})`);
+    if (batterie === 'faible') raisons.push(`Batterie faible (${etat_batterie.trim()})`);
     if (win11 === null) raisons.push('Processeur non identifié dans les caractéristiques');
 
     let priorite;
-    if ((marque === 'Intel' && generation && generation <= 5) || (ram_go !== null && ram_go <= RAM_CRITIQUE_GO)) {
+    if (etat_pc === ETAT_HS
+        || (marque === 'Intel' && generation && generation <= 5)
+        || (ram_go !== null && ram_go <= RAM_CRITIQUE_GO)) {
         priorite = 'remplacer';
-    } else if (win11 === false) {
+    } else if (win11 === false || etat_pc === ETAT_MAUVAIS) {
         priorite = 'remplacer_ensuite';
     } else if (win11 === null) {
         priorite = 'a_completer';
     } else if (sousWindows10) {
         priorite = 'migrer_win11';
-    } else if ((ssd_go !== null && ssd_go <= SEUIL_SSD_GO) || (ram_go !== null && ram_go < SEUIL_RAM_GO)) {
+    } else if ((ssd_go !== null && ssd_go <= SEUIL_SSD_GO)
+        || (ram_go !== null && ram_go < SEUIL_RAM_GO)
+        || batterie === 'hs') {
         priorite = 'mettre_a_niveau';
     } else {
         priorite = 'ok';
@@ -161,6 +193,7 @@ export const evaluerPC = (analyse, systeme = null) => {
         compatible_win11: win11,
         systeme: systemeEffectif,
         systeme_deduit: systeme === null,
+        batterie,
     };
 };
 
@@ -178,14 +211,17 @@ const ordreGroupe = (groupe) => {
 };
 
 /**
- * postes : [{ id_materiels, id_n, utilisateur, code_pc, equipe, caracteristiques, systeme }]
+ * postes : [{ id_materiels, id_n, utilisateur, code_pc, equipe, caracteristiques,
+ *            systeme, etat_pc, etat_batterie }]
  * Retourne les postes évalués, le résumé et la répartition par processeur.
- * Chaque poste porte le système retenu (saisi, sinon déduit : systeme_deduit).
+ * Chaque poste porte le système retenu (saisi, sinon déduit : systeme_deduit)
+ * et l'état de sa batterie (batterie : 'hs', 'faible' ou null).
  */
 export const construireEtatParc = (postes) => {
     const evalues = postes.map((p) => {
         const analyse = analyserCaracteristiques(p.caracteristiques);
-        return { ...p, ...analyse, ...evaluerPC(analyse, p.systeme ?? null), groupe: groupeProcesseur(analyse) };
+        const fiche = { systeme: p.systeme ?? null, etat_pc: p.etat_pc ?? null, etat_batterie: p.etat_batterie ?? null };
+        return { ...p, ...analyse, ...evaluerPC(analyse, fiche), groupe: groupeProcesseur(analyse) };
     });
 
     const parPriorite = Object.fromEntries(PRIORITES.map(p => [p, 0]));
@@ -207,6 +243,7 @@ export const construireEtatParc = (postes) => {
             sous_windows10: evalues.filter(pc => pc.systeme === WINDOWS_10).length,
             ssd_petit: evalues.filter(pc => pc.ssd_go !== null && pc.ssd_go <= SEUIL_SSD_GO).length,
             ram_faible: evalues.filter(pc => pc.ram_go !== null && pc.ram_go <= RAM_CRITIQUE_GO).length,
+            batterie_faible: evalues.filter(pc => pc.batterie !== null).length,
             a_completer: parPriorite.a_completer,
         },
         par_priorite: parPriorite,

@@ -2,11 +2,15 @@ import { describe, it, expect, beforeEach, afterAll } from 'vitest';
 import { prisma, resetDatabase, createUser } from './helpers/db.js';
 import { as } from './helpers/http.js';
 import {
-    analyserCaracteristiques, evaluerPC, construireEtatParc, deduireSysteme, normaliserSysteme,
+    analyserCaracteristiques, evaluerPC, construireEtatParc, deduireSysteme, normaliserSysteme, lireBatterie,
 } from '../services/etatParcService.js';
 import { remplirSystemes, AUTEUR_REMPLISSAGE } from '../services/systemeService.js';
 
-const evaluer = (texte, systeme = null) => evaluerPC(analyserCaracteristiques(texte), systeme);
+const evaluer = (texte, systeme = null, fiche = {}) =>
+    evaluerPC(analyserCaracteristiques(texte), { systeme, ...fiche });
+
+// PC récent bien équipé, sous Windows 11 : OK sans autre critère.
+const PC_OK = 'HP / i5 13em Gen / 8Go RAM / 500Go SSD';
 
 describe('analyserCaracteristiques', () => {
     it.each([
@@ -111,6 +115,58 @@ describe('evaluerPC', () => {
     });
 });
 
+describe('état physique et batterie', () => {
+    it.each([
+        ['0H', 'hs'],
+        ['0 h', 'hs'],
+        ['HS', 'hs'],
+        ['Batterie morte', 'hs'],
+        ['Plus de 1H', 'faible'],
+        ['2h30', 'faible'],
+        ['1,5 H', 'faible'],
+        ['Plus de 3H', null],
+        ['5H', null],
+        ['Bon', null],
+        ['', null],
+        [null, null],
+    ])('lireBatterie(« %s ») -> %s', (valeur, batterie) => {
+        expect(lireBatterie(valeur)).toBe(batterie);
+    });
+
+    it('PC HS : à remplacer en priorité, même récent', () => {
+        expect(evaluer(PC_OK, 'Windows 11', { etat_pc: 'HS' }))
+            .toMatchObject({ priorite: 'remplacer', raisons: ['PC hors service (état HS)'] });
+    });
+
+    it('PC en mauvais état : à remplacer ensuite, même récent', () => {
+        expect(evaluer(PC_OK, 'Windows 11', { etat_pc: 'Mauvais' }))
+            .toMatchObject({ priorite: 'remplacer_ensuite', raisons: ['PC en mauvais état'] });
+    });
+
+    it('états Très Bon, Bon, Moyen : sans effet', () => {
+        for (const etat_pc of ['Très Bon', 'Bon', 'Moyen']) {
+            expect(evaluer(PC_OK, 'Windows 11', { etat_pc })).toMatchObject({ priorite: 'ok', raisons: [] });
+        }
+    });
+
+    it('batterie à 0H : à mettre à niveau (remplacer la batterie)', () => {
+        expect(evaluer(PC_OK, 'Windows 11', { etat_batterie: '0H' })).toMatchObject({
+            priorite: 'mettre_a_niveau', batterie: 'hs', raisons: ['Batterie à remplacer (0H)'],
+        });
+    });
+
+    it('batterie faible : signalée sans changer la priorité', () => {
+        expect(evaluer(PC_OK, 'Windows 11', { etat_batterie: 'Plus de 1H' })).toMatchObject({
+            priorite: 'ok', batterie: 'faible', raisons: ['Batterie faible (Plus de 1H)'],
+        });
+    });
+
+    it('une priorité plus urgente reste prioritaire sur la batterie', () => {
+        expect(evaluer('DELL / i5 7em Gen / 8Go RAM / 250Go SSD', null, { etat_batterie: '0H' }))
+            .toMatchObject({ priorite: 'remplacer_ensuite', batterie: 'hs' });
+    });
+});
+
 describe('normaliserSysteme', () => {
     it.each([
         ['Windows 10', 'Windows 10'],
@@ -160,7 +216,7 @@ describe('construireEtatParc', () => {
 
         expect(r.total).toBe(4);
         expect(r.indicateurs).toEqual({
-            non_compatibles_win11: 3, sous_windows10: 3, ssd_petit: 2, ram_faible: 1, a_completer: 0,
+            non_compatibles_win11: 3, sous_windows10: 3, ssd_petit: 2, ram_faible: 1, batterie_faible: 0, a_completer: 0,
         });
         expect(r.par_priorite).toEqual({
             remplacer: 2, remplacer_ensuite: 1, migrer_win11: 0, mettre_a_niveau: 0, a_completer: 0, ok: 1,
@@ -177,6 +233,16 @@ describe('construireEtatParc', () => {
         expect(r.par_priorite).toMatchObject({ migrer_win11: 1, ok: 1 });
         expect(r.indicateurs).toMatchObject({ sous_windows10: 1 });
         expect(r.postes[0]).toMatchObject({ id_materiels: 1, systeme: 'Windows 10', priorite: 'migrer_win11' });
+    });
+
+    it('tient compte de l\'état physique et de la batterie', () => {
+        const r = construireEtatParc([
+            { id_materiels: 1, caracteristiques: PC_OK, systeme: 'Windows 11', etat_pc: 'HS' },
+            { id_materiels: 2, caracteristiques: PC_OK, systeme: 'Windows 11', etat_batterie: '0H' },
+            { id_materiels: 3, caracteristiques: PC_OK, systeme: 'Windows 11', etat_batterie: 'Plus de 1H' },
+        ]);
+        expect(r.par_priorite).toMatchObject({ remplacer: 1, mettre_a_niveau: 1, ok: 1 });
+        expect(r.indicateurs.batterie_faible).toBe(2);
     });
 });
 
@@ -217,6 +283,33 @@ describe('GET /api/materiels/etat-parc', () => {
         });
         const res = await as(admin).get('/api/materiels/etat-parc');
         expect(res.body.postes[0]).toMatchObject({ priorite: 'migrer_win11', systeme: 'Windows 10', systeme_deduit: false });
+    });
+
+    it('lit l\'état physique et la batterie de la fiche', async () => {
+        await prisma.materiels.update({
+            where: { id_materiels: admin.materiel.id_materiels },
+            data: { caracteristiques: PC_OK, systeme: 'Windows 11', etat_pc: 'Bon', etat_batterie: '0H' },
+        });
+        const res = await as(admin).get('/api/materiels/etat-parc');
+        expect(res.body.postes[0]).toMatchObject({ priorite: 'mettre_a_niveau', batterie: 'hs' });
+        expect(res.body.indicateurs.batterie_faible).toBe(1);
+    });
+
+    it('?equipe= limite le calcul à une équipe ; equipes liste tout le parc', async () => {
+        await prisma.materiels.update({
+            where: { id_materiels: admin.materiel.id_materiels },
+            data: { equipe: 'OPTIQUE', caracteristiques: 'ASUS / i5 4em Gen / 8Go RAM' },
+        });
+        await prisma.materiels.create({ data: { utilisateur: 'B', equipe: 'COMPTA', caracteristiques: PC_OK } });
+        await prisma.materiels.create({ data: { utilisateur: 'C', equipe: 'COMPTA', caracteristiques: PC_OK } });
+
+        const tout = await as(admin).get('/api/materiels/etat-parc');
+        expect(tout.body).toMatchObject({ total: 3, equipes: ['COMPTA', 'OPTIQUE'] });
+
+        const compta = await as(admin).get('/api/materiels/etat-parc').query({ equipe: 'COMPTA' });
+        expect(compta.body).toMatchObject({ total: 2, equipes: ['COMPTA', 'OPTIQUE'] });
+        expect(compta.body.par_priorite.remplacer).toBe(0);
+        expect(compta.body.postes.every(p => p.equipe === 'COMPTA')).toBe(true);
     });
 
     it('réservé à la DSI et à la direction', async () => {

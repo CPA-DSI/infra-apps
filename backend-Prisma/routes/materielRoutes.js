@@ -84,17 +84,26 @@ router.get('/stats-ecrans', async (req, res) => {
     }
 });
 
-// Route GET /api/materiels/etat-parc
+// Route GET /api/materiels/etat-parc[?equipe=...]
 // État du parc : priorité de renouvellement de chaque PC, déduite de ses
-// caractéristiques (processeur, RAM, SSD) et de son système. Postes réels uniquement : ni
-// supprimés, ni fiches « Sans poste » (est_vide).
+// caractéristiques (processeur, RAM, SSD), de son système, de son état
+// physique et de sa batterie. Postes réels uniquement : ni supprimés, ni
+// fiches « Sans poste » (est_vide). ?equipe= limite le calcul à une équipe ;
+// « equipes » liste toujours toutes les équipes du parc (choix du filtre).
 router.get('/etat-parc', async (req, res) => {
     try {
         const postes = await prisma.materiels.findMany({
             where: { date_suppression: null, est_vide: false },
-            select: { id_materiels: true, id_n: true, utilisateur: true, code_pc: true, equipe: true, caracteristiques: true, systeme: true },
+            select: {
+                id_materiels: true, id_n: true, utilisateur: true, code_pc: true, equipe: true,
+                caracteristiques: true, systeme: true, etat_pc: true, etat_batterie: true,
+            },
         });
-        res.json(construireEtatParc(postes));
+        const equipes = [...new Set(postes.map(p => p.equipe).filter(Boolean))]
+            .sort((a, b) => a.localeCompare(b, 'fr'));
+        const equipe = typeof req.query.equipe === 'string' ? req.query.equipe : '';
+        const retenus = equipe ? postes.filter(p => p.equipe === equipe) : postes;
+        res.json({ ...construireEtatParc(retenus), equipes });
     } catch (error) {
         sendError(res, error, 'GET /api/materiels/etat-parc', "Erreur serveur lors du calcul de l'état du parc.");
     }

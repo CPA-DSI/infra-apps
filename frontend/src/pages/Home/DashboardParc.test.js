@@ -10,14 +10,15 @@ const pc = (id, priorite, extra = {}) => ({
   id_materiels: id, id_n: id, utilisateur: `Utilisateur ${id}`, code_pc: `PC-${id}`, equipe: 'Compta',
   caracteristiques: `Caractéristiques ${id}`, priorite, raisons: [], compatible_win11: true,
   ram_go: 8, ssd_go: 250, hdd_go: null, generation: 8, groupe: 'Intel 8e',
-  systeme: 'Windows 11', systeme_deduit: false, ...extra,
+  systeme: 'Windows 11', systeme_deduit: false, batterie: null, ...extra,
 });
 
 const reponse = {
   total: 6,
   indicateurs: {
-    non_compatibles_win11: 2, sous_windows10: 3, ssd_petit: 1, ram_faible: 1, a_completer: 0,
+    non_compatibles_win11: 2, sous_windows10: 3, ssd_petit: 1, ram_faible: 1, batterie_faible: 1, a_completer: 0,
   },
+  equipes: ['Compta', 'RH'],
   par_priorite: { remplacer: 1, remplacer_ensuite: 1, migrer_win11: 1, mettre_a_niveau: 1, a_completer: 0, ok: 2 },
   par_processeur: [],
   postes: [
@@ -27,7 +28,7 @@ const reponse = {
     pc(2, 'remplacer_ensuite', { compatible_win11: false, generation: 7, groupe: 'Intel 7e',
       systeme: 'Windows 10', systeme_deduit: true }),
     pc(5, 'migrer_win11', { systeme: 'Windows 10' }),
-    pc(3, 'mettre_a_niveau', { ssd_go: 120, raisons: ['SSD de 120 Go'] }),
+    pc(3, 'mettre_a_niveau', { ssd_go: 120, batterie: 'hs', raisons: ['SSD de 120 Go', 'Batterie à remplacer (0H)'] }),
     pc(4, 'ok'),
     pc(6, 'ok', { systeme: 'Windows 11', systeme_deduit: true }),
   ],
@@ -47,6 +48,9 @@ describe('correspond', () => {
     expect(correspond({ type: 'win11' }, { compatible_win11: null })).toBe(false);
     expect(correspond({ type: 'win10' }, { systeme: 'Windows 10' })).toBe(true);
     expect(correspond({ type: 'win10' }, { systeme: 'Windows 11' })).toBe(false);
+    expect(correspond({ type: 'batterie' }, { batterie: 'hs' })).toBe(true);
+    expect(correspond({ type: 'batterie' }, { batterie: 'faible' })).toBe(true);
+    expect(correspond({ type: 'batterie' }, { batterie: null })).toBe(false);
     expect(correspond({ type: 'groupe', groupe: 'Intel 4e', valeur: 'remplacer' }, { groupe: 'Intel 4e', priorite: 'remplacer' })).toBe(true);
     expect(correspond({ type: 'groupe', groupe: 'Intel 4e', valeur: 'remplacer' }, { groupe: 'Intel 4e', priorite: 'ok' })).toBe(false);
   });
@@ -93,6 +97,32 @@ describe('DashboardParc', () => {
     expect(lignes()).toEqual(['1', '2', '5']);
     // Système non saisi : la colonne indique qu'il est déduit du processeur.
     expect(within(screen.getByRole('table')).getAllByText('(déduit)')).toHaveLength(2);
+  });
+
+  test('« Batteries faibles » liste les PC concernés avec la raison', async () => {
+    fetchEtatParc.mockResolvedValue(reponse);
+    render(<DashboardParc />);
+    await screen.findByText('Batteries faibles');
+
+    fireEvent.click(screen.getByText('Batteries faibles').closest('button'));
+    expect(lignes()).toEqual(['3']);
+    expect(screen.getByText(/Batterie à remplacer \(0H\)/)).toBeTruthy();
+  });
+
+  test('le choix d\'une équipe recharge l\'état du parc pour cette équipe', async () => {
+    fetchEtatParc.mockResolvedValue(reponse);
+    render(<DashboardParc />);
+    await screen.findByText('PC non compatibles Windows 11');
+    expect(fetchEtatParc).toHaveBeenLastCalledWith('');
+
+    const reponseCompta = { ...reponse, total: 2, postes: reponse.postes.slice(0, 2) };
+    fetchEtatParc.mockResolvedValue(reponseCompta);
+    fireEvent.change(screen.getByLabelText('Équipe'), { target: { value: 'Compta' } });
+
+    expect(fetchEtatParc).toHaveBeenLastCalledWith('Compta');
+    expect(await screen.findByText(/2 PC analysés/)).toBeTruthy();
+    expect(screen.getByText(/dans l'équipe Compta/)).toBeTruthy();
+    expect(screen.getByLabelText('Équipe').value).toBe('Compta');
   });
 
   test('catégorie vide : message à la place du tableau', async () => {

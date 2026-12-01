@@ -44,6 +44,50 @@
   cursor: pointer;
 }
 
+/* Changement d'équipe en cours : chiffres précédents atténués. */
+.dparc.is-chargement .dparc-indicateurs,
+.dparc.is-chargement .dparc-section {
+  opacity: 0.55;
+  transition: opacity 0.15s ease;
+}
+
+/* --- Filtre par équipe --- */
+.dparc-equipe {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+}
+
+.dparc-equipe-libelle {
+  color: var(--dash-text-sub);
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
+.dparc-equipe-select {
+  min-width: 200px;
+  max-width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--dparc-border);
+  border-radius: var(--radius-md, 8px);
+  background: var(--dparc-surface);
+  color: var(--dash-text);
+  font: inherit;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.dparc-equipe-select option {
+  color: #0f172a;
+  background: #fff;
+}
+
+.dparc-equipe-select:focus-visible {
+  outline: 2px solid var(--dparc-actif);
+  outline-offset: 2px;
+}
+
 /* --- En-tête --- */
 .dparc-titre {
   display: flex;

@@ -1,13 +1,14 @@
 // État du parc : priorité de renouvellement des PC, calculée par le serveur
-// à partir des caractéristiques (processeur, RAM, SSD) et du système installé.
-// Chaque chiffre est cliquable et filtre la liste des PC concernés.
+// à partir des caractéristiques (processeur, RAM, SSD), du système installé,
+// de l'état physique et de la batterie. Chaque chiffre est cliquable et filtre
+// la liste des PC concernés ; le choix d'une équipe limite tout le tableau.
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import Chart from 'react-apexcharts';
 import {
   FaLaptop, FaWindows, FaHdd, FaMemory, FaClipboardList,
   FaExclamationCircle, FaExclamationTriangle, FaTools, FaCheckCircle, FaQuestionCircle,
-  FaArrowCircleUp,
+  FaArrowCircleUp, FaBatteryQuarter,
 } from 'react-icons/fa';
 import { fetchEtatParc } from '../../services/api';
 import { getChartTheme, darkChartBase } from '../../styles/chartTheme';
@@ -18,15 +19,15 @@ import './DashboardParc.css';
 // Couleurs fixes : la couleur suit la priorité, jamais son rang dans la liste.
 export const PRIORITES = [
   { cle: 'remplacer', libelle: 'À remplacer en priorité', couleur: '#dc3c3d', Icone: FaExclamationCircle,
-    aide: 'Intel 5e génération ou plus ancien, ou 4 Go de RAM' },
+    aide: 'Intel 5e génération ou plus ancien, 4 Go de RAM, ou PC hors service (HS)' },
   { cle: 'remplacer_ensuite', libelle: 'À remplacer ensuite', couleur: '#f18a59', Icone: FaExclamationTriangle,
-    aide: 'Intel 6e ou 7e génération : non pris en charge par Windows 11, et Windows 10 n\'est plus mis à jour' },
+    aide: 'Intel 6e ou 7e génération (non pris en charge par Windows 11, et Windows 10 n\'est plus mis à jour), ou PC en mauvais état' },
   { cle: 'migrer_win11', libelle: 'À migrer vers Windows 11', couleur: '#2f7fd8', Icone: FaArrowCircleUp,
     aide: 'Processeur compatible, mais encore sous Windows 10 : mise à jour gratuite, sans racheter de PC' },
   { cle: 'mettre_a_niveau', libelle: 'À mettre à niveau', couleur: '#fbb315', Icone: FaTools,
-    aide: 'Processeur compatible, mais SSD de 128 Go ou moins, ou moins de 8 Go de RAM' },
+    aide: 'Processeur compatible, mais SSD de 128 Go ou moins, moins de 8 Go de RAM, ou batterie à remplacer (0H)' },
   { cle: 'ok', libelle: 'OK', couleur: '#0aac23', Icone: FaCheckCircle,
-    aide: 'Compatible Windows 11, pas sous Windows 10, SSD et RAM suffisants' },
+    aide: 'Compatible Windows 11, pas sous Windows 10, SSD, RAM et batterie suffisants' },
   { cle: 'a_completer', libelle: 'À compléter', couleur: '#94a3b8', Icone: FaQuestionCircle,
     aide: 'Processeur non identifié dans les caractéristiques' },
 ];
@@ -41,6 +42,8 @@ const INDICATEURS = [
     filtre: { type: 'ssd', libelle: 'PC avec un SSD de 128 Go ou moins' } },
   { cle: 'ram_faible', libelle: '4 Go de RAM ou moins', Icone: FaMemory,
     filtre: { type: 'ram', libelle: 'PC avec 4 Go de RAM ou moins' } },
+  { cle: 'batterie_faible', libelle: 'Batteries faibles', Icone: FaBatteryQuarter,
+    filtre: { type: 'batterie', libelle: 'PC avec une batterie à remplacer (0H) ou faible (moins de 3H)' } },
   { cle: 'a_completer', libelle: 'Fiches à compléter', Icone: FaClipboardList,
     filtre: { type: 'priorite', valeur: 'a_completer', libelle: 'Fiches à compléter' } },
 ];
@@ -55,6 +58,7 @@ export const correspond = (filtre, pc) => {
     case 'win10': return pc.systeme === 'Windows 10';
     case 'ssd': return pc.ssd_go !== null && pc.ssd_go <= 128;
     case 'ram': return pc.ram_go !== null && pc.ram_go <= 4;
+    case 'batterie': return pc.batterie != null;
     case 'groupe': return pc.groupe === filtre.groupe && (!filtre.valeur || pc.priorite === filtre.valeur);
     default: return true;
   }
@@ -68,18 +72,25 @@ const DashboardParc = () => {
   const [erreur, setErreur] = useState(null);
   const [chargement, setChargement] = useState(true);
   const [filtre, setFiltre] = useState(() => filtrePriorite('remplacer'));
+  // Équipe choisie ('' = tout le parc) ; le serveur recalcule tout pour elle.
+  const [equipe, setEquipe] = useState('');
+  // Numéro de la dernière demande : la réponse d'un ancien choix d'équipe,
+  // arrivée en retard, est ignorée.
+  const demande = useRef(0);
 
   const charger = useCallback(async () => {
+    const numero = ++demande.current;
     setChargement(true);
     setErreur(null);
     try {
-      setDonnees(await fetchEtatParc());
+      const resultat = await fetchEtatParc(equipe);
+      if (numero === demande.current) setDonnees(resultat);
     } catch (err) {
-      setErreur(err.message || 'Impossible de charger l\'état du parc.');
+      if (numero === demande.current) setErreur(err.message || 'Impossible de charger l\'état du parc.');
     } finally {
-      setChargement(false);
+      if (numero === demande.current) setChargement(false);
     }
-  }, []);
+  }, [equipe]);
 
   useEffect(() => { charger(); }, [charger]);
 
@@ -147,7 +158,9 @@ const DashboardParc = () => {
     [donnees, filtre],
   );
 
-  if (chargement) {
+  // Spinner au premier chargement seulement : au changement d'équipe, les
+  // chiffres précédents restent affichés (atténués) jusqu'à la réponse.
+  if (chargement && !donnees) {
     return (
       <div className="dash-card dash-card--state dparc">
         <div className="dparc-spinner" aria-hidden="true" />
@@ -166,7 +179,7 @@ const DashboardParc = () => {
   }
 
   const total = donnees?.total ?? 0;
-  if (total === 0) {
+  if (total === 0 && !equipe) {
     return (
       <div className="dash-card dash-card--state dparc">
         <FaLaptop className="dparc-vide-icone" aria-hidden="true" />
@@ -178,17 +191,29 @@ const DashboardParc = () => {
   const estActif = (f) => filtre.type === f.type && filtre.valeur === f.valeur && !filtre.groupe;
 
   return (
-    <div className="dash-card dparc">
+    <div className={`dash-card dparc${chargement ? ' is-chargement' : ''}`} aria-busy={chargement}>
       <div className="dash-header">
         <div className="dparc-titre">
           <div className="dparc-titre-icone" aria-hidden="true"><FaLaptop /></div>
           <div>
             <h3 className="dash-title">État du parc</h3>
             <p className="dash-subtitle">
-              Renouvellement et mises à niveau des PC — {total} PC analysés d'après leurs caractéristiques
+              Renouvellement et mises à niveau des PC — {total} PC analysés
+              {equipe ? ` dans l'équipe ${equipe}` : ' d\'après leurs caractéristiques'}
             </p>
           </div>
         </div>
+        <label className="dparc-equipe">
+          <span className="dparc-equipe-libelle">Équipe</span>
+          <select
+            className="dparc-equipe-select"
+            value={equipe}
+            onChange={(e) => setEquipe(e.target.value)}
+          >
+            <option value="">Tout le parc</option>
+            {(donnees?.equipes ?? []).map(nom => <option key={nom} value={nom}>{nom}</option>)}
+          </select>
+        </label>
       </div>
 
       {/* Chiffres clés */}
