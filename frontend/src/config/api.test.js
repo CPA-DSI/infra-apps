@@ -1,4 +1,14 @@
-import { hasPermission, validatePassword, PERMISSIONS } from './api';
+import { hasPermission, canViewAllMateriels, validatePassword, PERMISSIONS } from './api';
+
+describe('canViewAllMateriels (même règle que le backend)', () => {
+  test('IT_ADMIN et DIRECTION voient tout le parc, USER et un rôle inconnu non', () => {
+    expect(canViewAllMateriels('IT_ADMIN')).toBe(true);
+    expect(canViewAllMateriels('DIRECTION')).toBe(true);
+    expect(canViewAllMateriels('USER')).toBe(false);
+    expect(canViewAllMateriels('ROLE_FUTUR')).toBe(false);
+    expect(canViewAllMateriels(undefined)).toBe(false);
+  });
+});
 
 describe('hasPermission', () => {
   test('IT_ADMIN et DIRECTION ont exactement les mêmes permissions', () => {

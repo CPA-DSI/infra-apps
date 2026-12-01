@@ -4,6 +4,7 @@ import './ProduitLocaux.css';
 import DataTable from 'react-data-table-component';
 import { Button, Form, Badge } from 'react-bootstrap';
 import { MySwal, swalButtons } from '../../utils/swal';
+import { dateDuJour } from '../../utils/dateDuJour';
 import { FaEdit, FaSync, FaFileExcel, FaWarehouse, FaTrash, FaSearch, FaBox, FaMapMarkerAlt, FaPlus } from 'react-icons/fa';
 import { fetchProduits, fetchLocaux, addProduct, updateProduct, deleteProduct, addLocation, updateLocation, deleteLocation } from '../../services/api';
 import ProductModal from './ProductModal';
@@ -99,7 +100,7 @@ const ProduitLocaux = () => {
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
-    link.download = `produits_${new Date().toISOString().split('T')[0]}.csv`;
+    link.download = `produits_${dateDuJour()}.csv`;
     link.click();
   }, [filteredProducts]);
 
@@ -171,7 +172,7 @@ const ProduitLocaux = () => {
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
-    link.download = `locaux_${new Date().toISOString().split('T')[0]}.csv`;
+    link.download = `locaux_${dateDuJour()}.csv`;
     link.click();
   }, [filteredLocations]);
 

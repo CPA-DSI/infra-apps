@@ -4,6 +4,7 @@ import React, { useEffect, useState, useMemo, useCallback } from 'react';
 import DataTable from 'react-data-table-component';
 import { MySwal, swalButtons } from '../../utils/swal';
 import { useAuth } from '../../contexts/AuthContext';
+import { hasPermission, canViewAllMateriels, PERMISSIONS } from '../../config/api';
 import { apiClient } from '../../services/api';
 import { Button, Form, InputGroup, Spinner, Card, Alert, Tabs, Tab } from 'react-bootstrap';
 import { FaEye, FaEdit, FaTrash, FaFileExcel, FaSearch, FaSync, FaTimes, FaDesktop, FaFileImport, FaPlus, FaFileUpload, FaHistory, FaInbox, FaUsers, FaMapMarkerAlt, FaCalendarAlt, FaUserCircle, FaBatteryFull, FaTags, FaTrashRestore } from 'react-icons/fa';
@@ -55,6 +56,17 @@ function Materiels() {
 const { user } = useAuth();
 const userRole = user?.role || '';
 const userIdN = user?.id_n ? String(user.id_n) : '';
+// Droits de l'interface, alignés sur ceux que vérifie le backend (liste blanche :
+// un rôle inconnu n'a ni boutons d'écriture ni vue sur tout le parc).
+const voitToutLeParc = canViewAllMateriels(userRole);
+const peutModifier = hasPermission(userRole, PERMISSIONS.MATERIELS_WRITE);
+const peutSupprimer = hasPermission(userRole, PERMISSIONS.MATERIELS_DELETE);
+// L'import des matériels (POST /api/import) et la gestion des marques
+// (/api/marques) exigent stocks:write côté serveur
+const peutEcrireStocks = hasPermission(userRole, PERMISSIONS.STOCKS_WRITE);
+// Écrans et réaffectations : réservés à IT_ADMIN et DIRECTION côté serveur
+// (requireRole), soit les rôles qui ont materiels:write
+const peutAffecter = peutModifier;
 // --- États ---
 const [materiels, setMateriels] = useState([]);
 const [loading, setLoading] = useState(false);
@@ -213,11 +225,11 @@ const materielsHorsEtat = useMemo(() => {
 
         const periodeMatch = matchesDateRange(materiel.date_pc, filterPeriode);
 
-        const userMatch = userRole !== 'USER' || (id_n_string === userIdN);
+        const userMatch = voitToutLeParc || (id_n_string === userIdN);
 
         return searchMatch && equipeMatch && nomLocalMatch && marqueMatch && periodeMatch && userMatch;
     });
-}, [materiels, searchTerm, filterEquipe, filterNomLocal, filterMarque, filterPeriode, userRole, userIdN]);
+}, [materiels, searchTerm, filterEquipe, filterNomLocal, filterMarque, filterPeriode, voitToutLeParc, userIdN]);
 
 const filteredMateriels = useMemo(
     () => materielsHorsEtat.filter(m => matchesStatut(m, filterStatut) && matchesEtat(m, filterEtat)),
@@ -323,7 +335,7 @@ const renderActions = useCallback((row) => (
             <button type="button" className="btn-icon btn-icon--info" onClick={() => handleView(row)} title="Voir détails" aria-label="Voir détails">
                 <FaEye size={14} />
             </button>
-            {userRole !== 'USER' && !isSansPoste(row) && (
+            {peutModifier && !isSansPoste(row) && (
             <button type="button" className="btn-icon btn-icon--warning" onClick={() => handleEdit(row)} title="Modifier" aria-label="Modifier">
                 <FaEdit size={14} />
             </button>
@@ -331,13 +343,13 @@ const renderActions = useCallback((row) => (
             <button type="button" className="btn-icon btn-icon--primary" onClick={() => handleOpenHistoriqueModal(row)} title="Historique" aria-label="Historique">
                 <FaHistory size={14} />
             </button>
-            {userRole !== 'USER' && (isSansPoste(row) || row.id_n == null) && (
+            {peutSupprimer && (isSansPoste(row) || row.id_n == null) && (
             <button type="button" className="btn-icon btn-icon--danger" onClick={() => confirmDelete(row)} title="Supprimer" aria-label="Supprimer">
                 <FaTrash size={14} />
             </button>
             )}
         </div>
-), [userRole, handleView, handleEdit, handleOpenHistoriqueModal, confirmDelete]);
+), [peutModifier, peutSupprimer, handleView, handleEdit, handleOpenHistoriqueModal, confirmDelete]);
 
 // --- Colonnes du tableau ---
 const columns = useMemo(() => [
@@ -433,15 +445,15 @@ return (
     <div className="container-fluid py-2 px-2 page-materiels">
         <PageHeader
             icon={<FaDesktop />}
-            title={userRole === 'USER' ? 'Mon matériel' : 'Parc Informatique'}
-            subtitle={userRole === 'USER' ? 'Consultez votre équipement et son état' : 'Gérez et suivez vos matériels en temps réel'}
+            title={!voitToutLeParc ? 'Mon matériel' : 'Parc Informatique'}
+            subtitle={!voitToutLeParc ? 'Consultez votre équipement et son état' : 'Gérez et suivez vos matériels en temps réel'}
             actions={
                 <>
                     <Button className="btn-refresh" onClick={fetchMateriels} title="Rafraîchir les données" aria-label="Rafraîchir les données">
                         <FaSync />
                     </Button>
 
-                    {(userRole !== 'USER') && (
+                    {peutEcrireStocks && (
                     <Button
                         className={`btn-pill btn-pill-success ${showImportSection ? 'active' : ''}`}
                         onClick={toggleImportSection}
@@ -470,28 +482,28 @@ return (
                         </Button>
                     )}
 
-                    {(userRole !== 'USER') && (
+                    {peutModifier && (
                     <Button className="btn-pill btn-pill-primary" onClick={handleOpenAddModal} title="Ajouter un nouveau poste (PC, utilisateur, écran)">
                         <FaPlus size={14} />
                         <span className="ms-2">Nouveau poste</span>
                     </Button>
                     )}
 
-                    {(userRole !== 'USER') && (
+                    {peutEcrireStocks && (
                     <Button className="btn-pill btn-pill-secondary" onClick={handleOpenAddMarque} title="Gérer les marques de PC (ajout, modification, suppression)">
                         <FaTags size={14} />
                         <span className="ms-2">Marques PC</span>
                     </Button>
                     )}
 
-                    {(userRole !== 'USER') && (
+                    {peutAffecter && (
                     <Button className="btn-pill btn-pill-info" onClick={() => setIsEcransModalOpen(true)} title="Liste des écrans et ajout en stock">
                         <FaDesktop size={14} />
                         <span className="ms-2">Écrans</span>
                     </Button>
                     )}
 
-                    {(userRole !== 'USER') && (
+                    {peutSupprimer && (
                     <Button className="btn-pill btn-pill-danger" onClick={() => setIsCorbeilleOpen(true)} title="Fiches supprimées ; restauration des PC sortis de l'inventaire">
                         <FaTrashRestore size={14} />
                         <span className="ms-2">Corbeille</span>
@@ -521,7 +533,7 @@ return (
 
                 {/* Filtres */}
                 <div className="row mb-3 g-3">
-                    {userRole !== 'USER' && (
+                    {voitToutLeParc && (
                     <div className="col-12">
                         <Tabs
                             activeKey={filterStatut || 'all'}
@@ -581,7 +593,7 @@ return (
                         </InputGroup>
                     </div>
 
-                    {userRole !== 'USER' && (
+                    {voitToutLeParc && (
                     <>
                     <div className="col-6 col-md-4 col-lg">
                         <SearchableSelect
@@ -648,7 +660,7 @@ return (
 
                 {/* Tableau */}
                 {loading ? (
-                    userRole === 'USER' ? (
+                    !voitToutLeParc ? (
                         <div className="p-5 text-center">
                             <div className="d-flex flex-column align-items-center gap-3">
                                 <Spinner animation="grow" variant="primary" size="sm" />
@@ -678,7 +690,7 @@ return (
                         </div>
                     )
                 ) : filteredMateriels.length === 0 ? (
-                    userRole === 'USER' ? (
+                    !voitToutLeParc ? (
                         <div className="text-center py-5">
                             <div className="mat-empty-icon" aria-hidden="true">
                                 <FaInbox />
@@ -720,7 +732,7 @@ return (
                             </table>
                         </div>
                     )
-                ) : userRole === 'USER' ? (
+                ) : !voitToutLeParc ? (
                     <div className="materiel-card-grid">
                         {filteredMateriels.map(renderMaterielCard)}
                     </div>
@@ -743,7 +755,7 @@ return (
 
         {/* ✅ Modales - Utilisation de id_materiels pour l'historique */}
         {isAddModalOpen && <AddModal onClose={handleCloseAddModal} onMaterialAdded={handleMaterialAdded} />}
-        {modalType === 'details' && selectedMateriel && <DetailsModal isOpen={true} onClose={closeModal} data={selectedMateriel} canManage={userRole !== 'USER'} />}
+        {modalType === 'details' && selectedMateriel && <DetailsModal isOpen={true} onClose={closeModal} data={selectedMateriel} canManage={peutAffecter} />}
         {modalType === 'edit' && selectedMateriel && <EditModal isOpen={true} onClose={closeModal} data={selectedMateriel} />}
         
         {/* ✅ MODAL HISTORIQUE CORRIGÉ - Utilise id_materiels */}

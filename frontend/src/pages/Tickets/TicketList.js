@@ -12,6 +12,7 @@ import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import { MySwal, swalButtons } from '../../utils/swal';
 import { toneClass } from '../../utils/tones';
+import { dateDuJour } from '../../utils/dateDuJour';
 import { STATUS_CONFIG, PRIORITY_CONFIG, TICKET_STATUSES } from './ticketConfig';
 import TicketModal from './TicketModal';
 import TicketDetailsModal from './TicketDetailsModal';
@@ -333,8 +334,7 @@ const TicketList = () => {
     XLSX.utils.book_append_sheet(workbook, worksheet, 'Tickets');
     const buffer = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' });
     const blob = new Blob([buffer], { type: 'application/octet-stream' });
-    const date = new Date().toISOString().slice(0, 10);
-    saveAs(blob, `tickets_${date}.xlsx`);
+    saveAs(blob, `tickets_${dateDuJour()}.xlsx`);
   }, [filteredTickets]);
 
   // --- Colonnes ---

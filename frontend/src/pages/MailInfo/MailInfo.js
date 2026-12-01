@@ -28,6 +28,7 @@ import { STATS_CONFIG } from './mailInfoTableConfig';
 import { toneClass } from '../../utils/tones';
 import { useUserImportExport } from './useUserImportExport';
 import { escapeHtml } from '../../utils/escapeHtml';
+import { dateDuJour } from '../../utils/dateDuJour';
 
 import './Mail.css';
 import { swalButtons } from '../../utils/swal';
@@ -222,8 +223,7 @@ const UsersManager = () => {
         const excelBuffer = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' });
         const blob = new Blob([excelBuffer], { type: 'application/octet-stream' });
 
-        const now = new Date();
-        const filename = `export_utilisateurs_${now.toISOString().split('T')[0]}.xlsx`;
+        const filename = `export_utilisateurs_${dateDuJour()}.xlsx`;
         saveAs(blob, filename);
     };
 

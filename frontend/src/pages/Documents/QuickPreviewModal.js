@@ -140,29 +140,36 @@ const QuickPreviewModal = ({ show, onHide, files = [], selectedIndex: externalIn
   const [xlsxPage, setXlsxPage] = useState(0);
   const XLSX_PAGE_SIZE = 200;
 
+  // Les deux chargements ci-dessous sont annulés quand on change de fichier ou
+  // qu'on ferme l'aperçu : sinon la réponse lente d'un fichier précédent
+  // pouvait s'afficher sous le nom du fichier sélectionné.
   useEffect(() => {
-    if (show && isCsv && currentFile.url) {
-      setCsvContent('');
-      setCsvError(false);
-      setCsvHeaders([]);
-      setCsvRows([]);
-      setEditedRows([]);
-      setCsvPage(0);
-      setIsEditing(false);
-      // apiClient : cookie de session + en-têtes communs (route de téléchargement authentifiée)
-      apiClient.get(currentFile.url, { responseType: 'text' })
-        .then(res => {
-          const text = res.data;
-          setCsvContent(text);
-          const separator = detectSeparator(text);
-          setCsvSeparator(separator);
-          const parsed = parseCsvText(text, separator);
-          setCsvHeaders(parsed.headers);
-          setCsvRows(parsed.rows);
-          setEditedRows(parsed.rows);
-        })
-        .catch(() => setCsvError(true));
-    }
+    if (!(show && isCsv && currentFile.url)) return undefined;
+    const controller = new AbortController();
+    setCsvContent('');
+    setCsvError(false);
+    setCsvHeaders([]);
+    setCsvRows([]);
+    setEditedRows([]);
+    setCsvPage(0);
+    setIsEditing(false);
+    // apiClient : cookie de session + en-têtes communs (route de téléchargement authentifiée)
+    apiClient.get(currentFile.url, { responseType: 'text', signal: controller.signal })
+      .then(res => {
+        if (controller.signal.aborted) return;
+        const text = res.data;
+        setCsvContent(text);
+        const separator = detectSeparator(text);
+        setCsvSeparator(separator);
+        const parsed = parseCsvText(text, separator);
+        setCsvHeaders(parsed.headers);
+        setCsvRows(parsed.rows);
+        setEditedRows(parsed.rows);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setCsvError(true);
+      });
+    return () => controller.abort();
   }, [show, isCsv, currentFile.url]);
 
   useEffect(() => {
@@ -179,16 +186,21 @@ const QuickPreviewModal = ({ show, onHide, files = [], selectedIndex: externalIn
     setXlsxPage(0);
     setIsLoading(true);
 
-    apiClient.get(currentFile.url, { responseType: 'arraybuffer' })
+    const controller = new AbortController();
+    const annule = () => controller.signal.aborted;
+
+    apiClient.get(currentFile.url, { responseType: 'arraybuffer', signal: controller.signal })
       .then(res => {
+        if (annule()) return;
         const buffer = res.data;
         if (isWordFile) {
           // Le HTML produit depuis un fichier déposé par un utilisateur est assaini
-          // avant injection dans la page (dangerouslySetInnerHTML)
+          // avant injection dans la page (dangerouslySetInnerHTML).
+          // La conversion ne s'interrompt pas : son résultat est ignoré si le fichier a changé.
           mammoth.convertToHtml({ arrayBuffer: buffer })
-            .then(result => setDocxHtml(DOMPurify.sanitize(result.value)))
-            .catch(() => setDocxError(true))
-            .finally(() => setIsLoading(false));
+            .then(result => { if (!annule()) setDocxHtml(DOMPurify.sanitize(result.value)); })
+            .catch(() => { if (!annule()) setDocxError(true); })
+            .finally(() => { if (!annule()) setIsLoading(false); });
         }
         if (isExcelFile) {
           const workbook = XLSX.read(buffer, { type: 'array' });
@@ -204,10 +216,17 @@ const QuickPreviewModal = ({ show, onHide, files = [], selectedIndex: externalIn
         }
       })
       .catch(() => {
+        if (annule()) return;
         if (isWordFile) setDocxError(true);
         if (isExcelFile) setXlsxError(true);
         setIsLoading(false);
       });
+
+    return () => {
+      controller.abort();
+      // Le fichier suivant (PDF, image...) gère son propre indicateur de chargement
+      setIsLoading(false);
+    };
   }, [show, currentFile.url, mime, ext]);
 
   const handleCellChange = (rowIndex, colIndex, value) => {

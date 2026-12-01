@@ -1,0 +1,62 @@
+import React from 'react';
+import { render, screen, waitFor } from '@testing-library/react';
+import Materiels from './Materiels';
+import { useAuth } from '../../contexts/AuthContext';
+import { apiClient } from '../../services/api';
+
+vi.mock('../../contexts/AuthContext', () => ({ useAuth: vi.fn() }));
+// Toutes les fonctions du service API sont simulées (listes vides) ; seul
+// apiClient.get renvoie les postes de test.
+vi.mock('../../services/api', async (importOriginal) => {
+  const original = await importOriginal();
+  const simule = Object.fromEntries(
+    Object.entries(original)
+      .filter(([, valeur]) => typeof valeur === 'function')
+      .map(([nom]) => [nom, vi.fn().mockResolvedValue([])]),
+  );
+  return { ...simule, apiClient: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() } };
+});
+
+// Deux postes : celui de l'utilisateur connecté (matricule 10) et un autre
+const POSTES = [
+  { id_materiels: 1, id_n: 10, utilisateur: 'Alice', equipe: 'Compta', code_pc: 'PC-ALICE', caracteristiques: 'Config-Alice' },
+  { id_materiels: 2, id_n: 20, utilisateur: 'Bob', equipe: 'RH', code_pc: 'PC-BOB', caracteristiques: 'Config-Bob' },
+];
+
+const afficherAvecLeRole = async (role) => {
+  useAuth.mockReturnValue({ user: { role, id_n: 10 } });
+  apiClient.get.mockResolvedValue({ data: POSTES });
+  render(<Materiels />);
+  await waitFor(() => expect(screen.getAllByText(/Config-Alice/).length).toBeGreaterThan(0));
+};
+
+const BOUTONS_GESTION = [/Nouveau poste/, /Marques PC/, /Écrans/, /Corbeille/];
+
+describe('Materiels : droits de l\'interface', () => {
+  afterEach(() => vi.clearAllMocks());
+
+  test('IT_ADMIN voit tout le parc et les boutons de gestion', async () => {
+    await afficherAvecLeRole('IT_ADMIN');
+
+    expect(screen.getAllByText(/Config-Bob/).length).toBeGreaterThan(0);
+    BOUTONS_GESTION.forEach((nom) => expect(screen.getByRole('button', { name: nom })).toBeInTheDocument());
+    expect(screen.getAllByRole('button', { name: 'Modifier' }).length).toBeGreaterThan(0);
+  });
+
+  test('USER ne voit que son poste, sans bouton de gestion', async () => {
+    await afficherAvecLeRole('USER');
+
+    expect(screen.queryByText(/Config-Bob/)).not.toBeInTheDocument();
+    BOUTONS_GESTION.forEach((nom) => expect(screen.queryByRole('button', { name: nom })).not.toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: 'Modifier' })).not.toBeInTheDocument();
+  });
+
+  test('un rôle inconnu obtient la vue restreinte, sans bouton de gestion (liste blanche)', async () => {
+    await afficherAvecLeRole('ROLE_FUTUR');
+
+    expect(screen.queryByText(/Config-Bob/)).not.toBeInTheDocument();
+    expect(screen.getByText('Mon matériel')).toBeInTheDocument();
+    BOUTONS_GESTION.forEach((nom) => expect(screen.queryByRole('button', { name: nom })).not.toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: 'Modifier' })).not.toBeInTheDocument();
+  });
+});

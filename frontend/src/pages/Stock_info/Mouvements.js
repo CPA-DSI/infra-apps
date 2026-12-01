@@ -19,6 +19,7 @@ import './Mouvements.css';
 
 import { getMouvements, deleteMouvement, importMouvements } from '../../services/api';
 import { escapeHtml } from '../../utils/escapeHtml';
+import { dateDuJour } from '../../utils/dateDuJour';
 import PageHeader from '../../components/PageHeader/PageHeader';
 import { tableStyles, paginationOptions } from '../../styles/dataTableTheme';
 import { swalButtons } from '../../utils/swal';
@@ -360,7 +361,7 @@ const Mouvements = () => {
         const ws = XLSX.utils.aoa_to_sheet([...header, ...rows]);
         const wb = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(wb, ws, "MouvementsDeStock");
-        XLSX.writeFile(wb, `mouvements_de_stock_${new Date().toISOString().slice(0, 10)}.xlsx`);
+        XLSX.writeFile(wb, `mouvements_de_stock_${dateDuJour()}.xlsx`);
     };
 
     // ==========================================================

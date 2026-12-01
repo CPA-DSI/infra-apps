@@ -8,6 +8,7 @@ import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import { getHistoriqueMateriel, createHistoriqueMateriel } from '../../services/api';
 import { useAuth } from '../../contexts/AuthContext';
+import { hasPermission, canViewAllMateriels, PERMISSIONS } from '../../config/api';
 import PageHeader from '../../components/PageHeader/PageHeader';
 import AppModal from '../../components/AppModal/AppModal';
 import { tableStyles, paginationOptions } from '../../styles/dataTableTheme';
@@ -118,7 +119,7 @@ const HistoriqueMateriel = () => {
             const localMatch = !filterLocal ||
                 String(materiel.local?.nom_local || '') === filterLocal;
 
-            const userMatch = userRole !== 'USER' || (materiel.id_n === userIdN);
+            const userMatch = canViewAllMateriels(userRole) || (materiel.id_n === userIdN);
 
             let columnMatch = true;
             if (filterColumn && filterColumnValue) {
@@ -366,7 +367,8 @@ const HistoriqueMateriel = () => {
         },
     ], []);
 
-    const isUser = userRole === 'USER';
+    // Vue restreinte (« Mon historique ») : même règle que le filtre ci-dessus
+    const isUser = !canViewAllMateriels(userRole);
 
     return (
         <div className="container-fluid py-2 px-2 page-historique-materiel">
@@ -379,13 +381,13 @@ const HistoriqueMateriel = () => {
                         <button type="button" className="btn-refresh" onClick={fetchHistorique} title="Rafraîchir" aria-label="Rafraîchir">
                             <FaSync aria-hidden="true" />
                         </button>
-                        {!isUser && (
+                        {hasPermission(userRole, PERMISSIONS.MATERIELS_WRITE) && (
                             <button type="button" className="btn-pill btn-pill-primary" onClick={handleOpenAddModal} title="Ajouter un historique">
                                 <FaPlus size={15} aria-hidden="true" />
                                 Ajouter
                             </button>
                         )}
-                        {!isUser && (
+                        {canViewAllMateriels(userRole) && (
                             <button type="button" className="btn-pill btn-pill-warning" onClick={handleExportExcel} disabled={filteredHistorique.length === 0}>
                                 <FaFileExcel size={15} aria-hidden="true" />
                                 Exporter

@@ -91,6 +91,11 @@ export const hasPermission = (role, permission) => {
   return permissions.includes(permission);
 };
 
+// Vue sur l'ensemble du parc (et non sur les seuls matériels de l'utilisateur) :
+// même règle que canViewAllMateriels côté backend (constants/roles.js).
+// Liste blanche : un rôle inconnu n'obtient que la vue restreinte.
+export const canViewAllMateriels = (role) => hasPermission(role, PERMISSIONS.MATERIELS_WRITE);
+
 export const validatePassword = (password) => {
   if (!password) return null;
   if (password.length < 7) return 'Le mot de passe doit contenir au moins 7 caractères';
