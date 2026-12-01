@@ -10,6 +10,7 @@ import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import {
   FaTools, FaPlus, FaSync, FaFileExcel, FaFileImport, FaChevronLeft, FaChevronRight, FaEdit, FaTrash, FaSearch, FaTicketAlt, FaUserSlash, FaLock, FaTimes,
+  FaFileUpload, FaUpload, FaSpinner,
 } from 'react-icons/fa';
 import PageHeader from '../../components/PageHeader/PageHeader';
 import DateRangeFilter from '../../components/DateRangeFilter/DateRangeFilter';
@@ -84,6 +85,10 @@ const HistoriqueInterventions = () => {
   const [importEnCours, setImportEnCours] = useState(null);
   const [importing, setImporting] = useState(false);
   const fichierImportRef = useRef(null);
+  // Panneau d'import (glisser-déposer) : ouvert / fichier choisi / survol pendant un glisser
+  const [showImport, setShowImport] = useState(false);
+  const [fichierImport, setFichierImport] = useState(null);
+  const [isDragging, setIsDragging] = useState(false);
 
   const allerA = useCallback((r) => {
     setSearchParams({ debut: r.debut, fin: r.fin }, { replace: true });
@@ -162,10 +167,49 @@ const HistoriqueInterventions = () => {
     }
   }, [charger]);
 
+  const fermerPanneauImport = () => {
+    setShowImport(false);
+    setFichierImport(null);
+    setIsDragging(false);
+  };
+
+  const choisirFichier = (fichier) => {
+    if (!fichier) return;
+    if (!/\.(xlsx|xls|csv)$/i.test(fichier.name)) {
+      notify('Format non accepté : choisissez un fichier .xlsx ou .xls.', 'error');
+      return;
+    }
+    setFichierImport(fichier);
+  };
+
+  const handleFichierSelect = (e) => {
+    choisirFichier(e.target.files?.[0]);
+    e.target.value = ''; // permet de rechoisir le même fichier après correction
+  };
+
+  const handleDrop = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+    if (!importing) choisirFichier(e.dataTransfer.files?.[0]);
+  };
+
+  const handleDragOver = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!importing) setIsDragging(true);
+  };
+
+  const handleDragLeave = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    // Ignore la sortie vers un élément enfant de la zone
+    if (!e.currentTarget.contains(e.relatedTarget)) setIsDragging(false);
+  };
+
   // Import : lecture du fichier, aperçu serveur (rien n'est enregistré), puis fenêtre de confirmation
-  const handleFichierImport = async (e) => {
-    const fichier = e.target.files?.[0];
-    e.target.value = ''; // permet de réimporter le même fichier après correction
+  const analyserFichierImport = async () => {
+    const fichier = fichierImport;
     if (!fichier) return;
     setImporting(true);
     try {
@@ -191,6 +235,7 @@ const HistoriqueInterventions = () => {
     try {
       const { importees, doublons, erreurs } = await importInterventions(importEnCours.lignes, { confirmer: true });
       setImportEnCours(null);
+      fermerPanneauImport();
       const ignorees = doublons + erreurs;
       notify(`${importees} intervention${importees > 1 ? 's' : ''} importée${importees > 1 ? 's' : ''}${ignorees ? ` (${ignorees} ligne${ignorees > 1 ? 's' : ''} ignorée${ignorees > 1 ? 's' : ''})` : ''}.`);
       charger();
@@ -340,18 +385,73 @@ const HistoriqueInterventions = () => {
             <button type="button" className="btn-pill btn-pill-primary" onClick={() => setModal({ show: true, intervention: null, prefill: null })}>
               <FaPlus size={15} aria-hidden="true" /> Nouvelle intervention
             </button>
-            <button type="button" className="btn-pill btn-pill-success" onClick={() => fichierImportRef.current?.click()} disabled={importing}
-              title="Importer un fichier Excel au format de l'export">
-              <FaFileImport size={15} aria-hidden="true" /> {importing && !importEnCours ? 'Lecture...' : 'Importer'}
+            <button type="button" className="btn-pill btn-pill-success" disabled={importing}
+              onClick={() => (showImport ? fermerPanneauImport() : setShowImport(true))}
+              aria-expanded={showImport} title="Importer un fichier Excel au format de l'export">
+              <FaFileImport size={15} aria-hidden="true" /> Importer
             </button>
-            <input ref={fichierImportRef} type="file" accept=".xlsx,.xls,.csv" hidden onChange={handleFichierImport}
-              aria-label="Fichier d'interventions à importer" />
             <button type="button" className="btn-pill btn-pill-warning" onClick={handleExport} disabled={!lignes.length}>
               <FaFileExcel size={15} aria-hidden="true" /> Exporter
             </button>
           </>
         }
       />
+
+      {showImport && (
+        <section className="itv-import-section" aria-label="Importer des interventions">
+          <div className="itv-import-head">
+            <h2 className="itv-import-title">
+              <FaFileImport className="itv-import-accent" aria-hidden="true" />
+              Importer des interventions
+            </h2>
+            <button type="button" className="btn-icon" onClick={fermerPanneauImport} disabled={importing} aria-label="Fermer l'import">
+              <FaTimes aria-hidden="true" />
+            </button>
+          </div>
+
+          <div
+            className={`itv-import-drop-zone ${isDragging ? 'dragover' : ''} ${fichierImport ? 'has-file' : ''}`}
+            onDragEnter={handleDragOver} onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop}
+            onClick={() => { if (!fichierImport && !importing) fichierImportRef.current?.click(); }}
+            onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && !fichierImport && !importing) { e.preventDefault(); fichierImportRef.current?.click(); } }}
+            role={fichierImport ? undefined : 'button'} tabIndex={fichierImport ? undefined : 0}
+          >
+            <input ref={fichierImportRef} type="file" accept=".xlsx,.xls,.csv" hidden onChange={handleFichierSelect}
+              aria-label="Fichier d'interventions à importer" disabled={importing} />
+            {fichierImport ? (
+              <div className="itv-import-file">
+                <FaFileExcel className="itv-import-icon itv-import-icon--excel" aria-hidden="true" />
+                <div className="itv-import-file-info">
+                  <div className="itv-import-text">{fichierImport.name}</div>
+                  <div className="itv-import-filesize">{(fichierImport.size / 1024).toFixed(1)} Ko</div>
+                </div>
+                <button type="button" className="btn-icon btn-icon--danger" onClick={(e) => { e.stopPropagation(); setFichierImport(null); }}
+                  disabled={importing} aria-label="Retirer le fichier">
+                  <FaTimes aria-hidden="true" />
+                </button>
+              </div>
+            ) : (
+              <>
+                <FaFileUpload className="itv-import-icon" aria-hidden="true" />
+                <div className="itv-import-text">Glissez-déposez votre fichier Excel ici</div>
+                <div className="itv-import-subtext">ou cliquez pour parcourir</div>
+                <div className="itv-import-formats">Formats acceptés : .xlsx, .xls</div>
+              </>
+            )}
+          </div>
+
+          <div className="itv-import-actions">
+            <button type="button" className="btn btn-outline-secondary rounded-pill px-4" onClick={fermerPanneauImport} disabled={importing}>
+              Annuler
+            </button>
+            <button type="button" className="btn-pill btn-pill-success" onClick={analyserFichierImport} disabled={!fichierImport || importing}>
+              {importing && !importEnCours
+                ? <><FaSpinner className="itv-spin" aria-hidden="true" /> Lecture...</>
+                : <><FaUpload aria-hidden="true" /> Importer</>}
+            </button>
+          </div>
+        </section>
+      )}
 
       <div className="itv-toolbar">
         <div className="itv-nav">
