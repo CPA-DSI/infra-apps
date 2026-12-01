@@ -19,3 +19,15 @@ export const formatTicket = (ticket) => ({
     nomAssigneFormate: formatPersonne(ticket.assigneA, ticket.nomAssigne),
     equipeAssigne: ticket.assigneA?.materiel?.equipe ?? null,
 });
+
+/**
+ * Nom de l'auteur d'un commentaire, enregistré avec le commentaire pour rester
+ * affiché si l'utilisateur est supprimé : nom de sa fiche matériel, sinon « N°<matricule> ».
+ * @param {object} tx Client Prisma (ou transaction)
+ * @param {number|null|undefined} idN Matricule de l'auteur
+ */
+export const nomAuteurCommentaire = async (tx, idN) => {
+    if (!idN) return null;
+    const fiche = await tx.materiels.findUnique({ where: { id_n: idN }, select: { utilisateur: true } });
+    return fiche?.utilisateur || `N°${idN}`;
+};

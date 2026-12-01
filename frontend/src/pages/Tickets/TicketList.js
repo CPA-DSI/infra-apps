@@ -105,7 +105,8 @@ const ExpandableComments = ({ data }) => {
       ) : (
         <div className="tck-comment-list">
           {comments.map((c) => {
-            const auteurNom = c.auteur?.materiel?.utilisateur || c.auteur?.emails?.[0]?.email || 'Utilisateur';
+            // nomAuteur : nom enregistré avec le commentaire, seul disponible si l'auteur a été supprimé
+            const auteurNom = c.auteur?.materiel?.utilisateur || c.nomAuteur || c.auteur?.emails?.[0]?.email || 'Utilisateur';
             const auteurEquipe = c.auteur?.materiel?.equipe || '';
             return (
               <div key={c.idCommentaire} className="tck-comment-item">

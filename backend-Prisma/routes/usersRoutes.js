@@ -584,9 +584,8 @@ router.delete('/:id', authenticateToken, ensureActiveUser, requirePermission(PER
             // tickets résolus) : ferme_par passe à NULL par la clé étrangère
             // (ON DELETE SET NULL), son nom reste dans nom_ferme_par.
 
-            await tx.historiqueCommentaire.deleteMany({
-                where: { idAuteur: user.id_n }
-            });
+            // Ses commentaires sont conservés : id_n_auteur passe à NULL par la
+            // clé étrangère (ON DELETE SET NULL), son nom reste dans nom_auteur.
 
             await tx.userEmail.deleteMany({
                 where: { user_id: id_user }

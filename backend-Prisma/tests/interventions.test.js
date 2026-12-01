@@ -132,9 +132,11 @@ describe('Solution partagée entre ticket et intervention', () => {
 
         const t = await prisma.ticket.findUnique({ where: { idTicket: ticket.idTicket }, include: { fermeture: true, commentaires: true } });
         expect(t.statut).toBe('RESOLU');
-        expect(t.fermeture).toMatchObject({ solution: 'Pilote réinstallé', dureeResolution: 40, fermePar: 1 });
+        expect(t.fermeture).toMatchObject({ solution: 'Pilote réinstallé', dureeResolution: 40, fermePar: 1, nomFermePar: '1 - Utilisateur 1' });
         expect(t.fermeture.dateFermeture.getTime()).toBe(new Date('2026-11-26T09:30:00').getTime());
         expect(t.commentaires.map(c => c.contenu)).toEqual(['🔒 Ticket fermé\nSolution : Pilote réinstallé']);
+        // Noms enregistrés : conservés si l'utilisateur est supprimé un jour
+        expect(t.commentaires[0].nomAuteur).toBe('Utilisateur 1');
         expect(await prisma.intervention.count()).toBe(1);
     });
 

@@ -5,6 +5,7 @@ import { authenticateToken, ensureActiveUser, requirePermission } from '../middl
 import { PERMISSIONS } from '../constants/roles.js';
 import { validateIdParam } from '../middleware/validateIdParam.js';
 import { checkTicketAccess, isTicketAdmin } from '../middleware/ownershipMiddleware.js';
+import { nomAuteurCommentaire } from '../services/ticketService.js';
 
 const router = express.Router();
 router.param('id', validateIdParam);
@@ -62,7 +63,9 @@ router.post('/', requirePermission(PERMISSIONS.TICKETS_WRITE), async (req, res) 
             data: {
                 contenu: contenu,
                 ticket: { connect: { idTicket: ticketId } },
-                auteur: { connect: { id_n: idAuteur } }
+                auteur: { connect: { id_n: idAuteur } },
+                // Conservé si l'auteur est supprimé un jour
+                nomAuteur: await nomAuteurCommentaire(prisma, idAuteur)
             },
             include: {
                 auteur: { include: { materiel: true } }

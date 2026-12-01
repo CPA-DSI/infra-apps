@@ -252,8 +252,11 @@ model HistoriqueCommentaire {
   contenu       String
   datePubli     DateTime @default(now()) @map("date_publi") @db.Timestamp(6)
   idTicket      Int      @map("id_ticket")
-  idAuteur      Int      @map("id_n_auteur")
-  auteur        Users    @relation(fields: [idAuteur], references: [id_n])
+  // Matricule de l'auteur : remis à null si l'utilisateur est supprimé (le
+  // commentaire est conservé), le nom reste dans nomAuteur.
+  idAuteur      Int?     @map("id_n_auteur")
+  nomAuteur     String?  @map("nom_auteur") @db.VarChar(255)
+  auteur        Users?   @relation(fields: [idAuteur], references: [id_n], onDelete: SetNull, onUpdate: Cascade)
   ticket        Ticket   @relation(fields: [idTicket], references: [idTicket], onDelete: Cascade)
 
   @@map("historique_commentaires")

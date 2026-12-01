@@ -108,4 +108,27 @@ describe('DELETE /api/users/:id : fiches de fermeture conservées', () => {
         const enBase = await prisma.ticket.findUnique({ where: { idTicket: ticket.idTicket } });
         expect(enBase.statut).toBe('RESOLU');
     });
+
+    it("supprimer l'auteur d'un commentaire garde le commentaire et son nom", async () => {
+        const admin = await createUser({ idN: 1, role: 'IT_ADMIN', email: 'admin@test.local' });
+        const tech = await createUser({ idN: 2, role: 'IT_ADMIN', email: 'tech@test.local', withMateriel: true });
+        const poste = await createMateriel();
+        const ticket = await createTicket({ materielId: poste.id_materiels });
+        const cree = await as(tech).post('/api/commentaires').send({ idTicket: ticket.idTicket, contenu: '🔒 Ticket fermé\nSolution : Câble changé' });
+        expect(cree.status).toBe(201);
+        expect(cree.body).toMatchObject({ idAuteur: 2, nomAuteur: 'Utilisateur 2' });
+
+        await prisma.materiels.update({ where: { id_materiels: tech.materiel.id_materiels }, data: { id_n: null } });
+        expect((await as(admin).delete(`/api/users/${tech.id_user}`)).status).toBe(200);
+
+        const res = await as(admin).get(`/api/commentaires/ticket/${ticket.idTicket}`);
+        expect(res.status).toBe(200);
+        expect(res.body).toHaveLength(1);
+        expect(res.body[0]).toMatchObject({
+            contenu: '🔒 Ticket fermé\nSolution : Câble changé',
+            idAuteur: null,
+            nomAuteur: 'Utilisateur 2',
+            auteur: null,
+        });
+    });
 });

@@ -2,6 +2,7 @@
 // Historique des interventions : création depuis une fermeture de ticket,
 // clôture d'un ticket depuis une intervention (solution partagée),
 // calcul des périodes Jour / Mois / Année et statistiques de la page.
+import { nomAuteurCommentaire } from './ticketService.js';
 
 export const INTERVENTION_TYPES = ['DEPANNAGE', 'INSTALLATION', 'PREVENTIF', 'DEMENAGEMENT', 'PRESTATAIRE', 'AUTRE'];
 export const PERIODES = ['jour', 'mois', 'annee'];
@@ -151,7 +152,11 @@ export const fermerTicketDepuisIntervention = async (tx, { idTicket, solution, d
     });
     await tx.ticket.update({ where: { idTicket }, data: { statut: 'RESOLU' } });
     await tx.historiqueCommentaire.create({
-        data: { contenu: `🔒 Ticket fermé\nSolution : ${solution}`, idTicket, idAuteur: fermePar },
+        data: {
+            contenu: `🔒 Ticket fermé\nSolution : ${solution}`, idTicket, idAuteur: fermePar,
+            // Conservé si l'auteur est supprimé un jour
+            nomAuteur: await nomAuteurCommentaire(tx, fermePar),
+        },
     });
 };
 
