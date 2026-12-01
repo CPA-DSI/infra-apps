@@ -21,6 +21,7 @@ import {
 import { validateIdParam } from '../middleware/validateIdParam.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { sendError } from '../middleware/errorHandler.js';
+import { SYSTEMES } from '../services/etatParcService.js';
 
 
 const router = express.Router();
@@ -36,6 +37,10 @@ const lireDate = (value) => {
 const champsDateInvalides = (rawData) =>
     CHAMPS_DATE.filter((champ) => rawData[champ] !== undefined && lireDate(rawData[champ]) === undefined);
 const erreurDatesInvalides = (champs) => ({ error: `Date invalide (${champs.join(', ')}).` });
+// Système installé : une des valeurs de SYSTEMES, ou vide (non renseigné).
+const systemeInvalide = (rawData) =>
+    ![undefined, null, ''].includes(rawData.systeme) && !SYSTEMES.includes(rawData.systeme);
+const erreurSysteme = () => ({ error: `Système invalide. Valeurs possibles : ${SYSTEMES.join(', ')}.` });
 router.param('id', validateIdParam);
 
 router.use(authenticateToken, ensureActiveUser);
@@ -224,6 +229,9 @@ router.post('/', requirePermission(PERMISSIONS.MATERIELS_WRITE), asyncHandler(as
     if (datesInvalides.length) {
         return res.status(400).json(erreurDatesInvalides(datesInvalides));
     }
+    if (systemeInvalide(rawData)) {
+        return res.status(400).json(erreurSysteme());
+    }
     const idsInvalides = ['id_n', 'id_marque', 'id_local'].filter((champ) => {
         const value = rawData[champ];
         return value !== undefined && value !== null && value !== '' && !/^\d+$/.test(String(value).trim());
@@ -238,7 +246,7 @@ router.post('/', requirePermission(PERMISSIONS.MATERIELS_WRITE), asyncHandler(as
         'utilisateur', 'id_n', 'equipe', 'date_pc', 'date_ecran', 'caracteristiques', 
         'code_pc', 'ecran', 'code_ecran', 'hdmi', 'clavier', 'lan', 
         'usb', 'etat_pc', 'salle', 'mdp_pc', 'mdp_admin', 
-        'etat_batterie', 'commentaire', 'est_actif', 'id_marque', 'id_local', 'date_modification'
+        'etat_batterie', 'systeme', 'commentaire', 'est_actif', 'id_marque', 'id_local', 'date_modification'
     ];
 
     fields.forEach(field => {
@@ -449,6 +457,9 @@ router.put('/:id', requirePermission(PERMISSIONS.MATERIELS_WRITE), asyncHandler(
     if (datesInvalides.length) {
         return res.status(400).json(erreurDatesInvalides(datesInvalides));
     }
+    if (systemeInvalide(rawData)) {
+        return res.status(400).json(erreurSysteme());
+    }
 
     // Correction du nom de la personne affectée (même matricule) : le nom n'est
     // stocké que sur la fiche matériel, la page Utilisateurs le lit ici.
@@ -482,7 +493,7 @@ router.put('/:id', requirePermission(PERMISSIONS.MATERIELS_WRITE), asyncHandler(
         'equipe', 'date_pc', 'caracteristiques',
         'code_pc', 'hdmi', 'clavier', 'lan',
         'usb', 'etat_pc', 'salle', 'mdp_pc', 'mdp_admin', 
-        'etat_batterie', 'commentaire', 'id_marque', 'id_local', 
+        'etat_batterie', 'systeme', 'commentaire', 'id_marque', 'id_local', 
         'date_modification'
     ];
 

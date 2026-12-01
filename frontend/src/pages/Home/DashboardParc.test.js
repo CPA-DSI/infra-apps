@@ -9,20 +9,27 @@ vi.mock('../../services/api', () => ({ fetchEtatParc: vi.fn() }));
 const pc = (id, priorite, extra = {}) => ({
   id_materiels: id, id_n: id, utilisateur: `Utilisateur ${id}`, code_pc: `PC-${id}`, equipe: 'Compta',
   caracteristiques: `Caractéristiques ${id}`, priorite, raisons: [], compatible_win11: true,
-  ram_go: 8, ssd_go: 250, hdd_go: null, generation: 8, groupe: 'Intel 8e', ...extra,
+  ram_go: 8, ssd_go: 250, hdd_go: null, generation: 8, groupe: 'Intel 8e',
+  systeme: 'Windows 11', systeme_deduit: false, ...extra,
 });
 
 const reponse = {
-  total: 4,
-  indicateurs: { non_compatibles_win11: 2, ssd_petit: 1, ram_faible: 1, a_completer: 0 },
-  par_priorite: { remplacer: 1, remplacer_ensuite: 1, mettre_a_niveau: 1, a_completer: 0, ok: 1 },
+  total: 6,
+  indicateurs: {
+    non_compatibles_win11: 2, sous_windows10: 3, ssd_petit: 1, ram_faible: 1, a_completer: 0,
+  },
+  par_priorite: { remplacer: 1, remplacer_ensuite: 1, migrer_win11: 1, mettre_a_niveau: 1, a_completer: 0, ok: 2 },
   par_processeur: [],
   postes: [
     pc(1, 'remplacer', { compatible_win11: false, ram_go: 4, generation: 4, groupe: 'Intel 4e',
+      systeme: 'Windows 10', systeme_deduit: true,
       raisons: ['Processeur Intel 4e génération, non pris en charge par Windows 11', '4 Go de RAM'] }),
-    pc(2, 'remplacer_ensuite', { compatible_win11: false, generation: 7, groupe: 'Intel 7e' }),
+    pc(2, 'remplacer_ensuite', { compatible_win11: false, generation: 7, groupe: 'Intel 7e',
+      systeme: 'Windows 10', systeme_deduit: true }),
+    pc(5, 'migrer_win11', { systeme: 'Windows 10' }),
     pc(3, 'mettre_a_niveau', { ssd_go: 120, raisons: ['SSD de 120 Go'] }),
     pc(4, 'ok'),
+    pc(6, 'ok', { systeme: 'Windows 11', systeme_deduit: true }),
   ],
 };
 
@@ -38,6 +45,8 @@ describe('correspond', () => {
     expect(correspond({ type: 'ssd' }, { ssd_go: null })).toBe(false);
     expect(correspond({ type: 'ram' }, { ram_go: 4 })).toBe(true);
     expect(correspond({ type: 'win11' }, { compatible_win11: null })).toBe(false);
+    expect(correspond({ type: 'win10' }, { systeme: 'Windows 10' })).toBe(true);
+    expect(correspond({ type: 'win10' }, { systeme: 'Windows 11' })).toBe(false);
     expect(correspond({ type: 'groupe', groupe: 'Intel 4e', valeur: 'remplacer' }, { groupe: 'Intel 4e', priorite: 'remplacer' })).toBe(true);
     expect(correspond({ type: 'groupe', groupe: 'Intel 4e', valeur: 'remplacer' }, { groupe: 'Intel 4e', priorite: 'ok' })).toBe(false);
   });
@@ -49,7 +58,7 @@ describe('DashboardParc', () => {
     render(<DashboardParc />);
 
     expect(await screen.findByText('PC non compatibles Windows 11')).toBeTruthy();
-    expect(screen.getByText(/4 PC analysés/)).toBeTruthy();
+    expect(screen.getByText(/6 PC analysés/)).toBeTruthy();
     expect(screen.getByRole('heading', { name: /À remplacer en priorité \(1\)/ })).toBeTruthy();
     expect(lignes()).toEqual(['1']);
     expect(screen.getByText(/4 Go de RAM$/)).toBeTruthy();
@@ -68,8 +77,22 @@ describe('DashboardParc', () => {
 
     const boutonOK = screen.getByText('OK').closest('button');
     fireEvent.click(boutonOK);
-    expect(lignes()).toEqual(['4']);
+    expect(lignes()).toEqual(['4', '6']);
     expect(boutonOK.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  test('Windows 10 : PC à migrer et PC encore sous Windows 10', async () => {
+    fetchEtatParc.mockResolvedValue(reponse);
+    render(<DashboardParc />);
+    await screen.findByText('PC encore sous Windows 10');
+
+    fireEvent.click(screen.getByText('À migrer vers Windows 11').closest('button'));
+    expect(lignes()).toEqual(['5']);
+
+    fireEvent.click(screen.getByText('PC encore sous Windows 10').closest('button'));
+    expect(lignes()).toEqual(['1', '2', '5']);
+    // Système non saisi : la colonne indique qu'il est déduit du processeur.
+    expect(within(screen.getByRole('table')).getAllByText('(déduit)')).toHaveLength(2);
   });
 
   test('catégorie vide : message à la place du tableau', async () => {

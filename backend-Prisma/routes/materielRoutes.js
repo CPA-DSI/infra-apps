@@ -86,13 +86,13 @@ router.get('/stats-ecrans', async (req, res) => {
 
 // Route GET /api/materiels/etat-parc
 // État du parc : priorité de renouvellement de chaque PC, déduite de ses
-// caractéristiques (processeur, RAM, SSD). Postes réels uniquement : ni
+// caractéristiques (processeur, RAM, SSD) et de son système. Postes réels uniquement : ni
 // supprimés, ni fiches « Sans poste » (est_vide).
 router.get('/etat-parc', async (req, res) => {
     try {
         const postes = await prisma.materiels.findMany({
             where: { date_suppression: null, est_vide: false },
-            select: { id_materiels: true, id_n: true, utilisateur: true, code_pc: true, equipe: true, caracteristiques: true },
+            select: { id_materiels: true, id_n: true, utilisateur: true, code_pc: true, equipe: true, caracteristiques: true, systeme: true },
         });
         res.json(construireEtatParc(postes));
     } catch (error) {

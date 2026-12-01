@@ -11,7 +11,7 @@ import {
 } from 'react-icons/fa';
 import FormItem from '../../components/FormItem/FormItem';
 import { getMaterielFieldIcon } from './materielFieldIcons';
-import { etatPhysiqueOptions } from './materielsTableConfig';
+import { etatPhysiqueOptions, systemeOptions } from './materielsTableConfig';
 import AppModal from '../../components/AppModal/AppModal';
 import './MaterielsModals.css';
 
@@ -39,7 +39,8 @@ const AddModal = ({ onClose, onMaterialAdded }) => {
         date_ecran: getFormattedTodayDate(),
         salle: 'Autres', 
         etat_pc: 'Bon', 
-        etat_batterie: 'Bon', 
+        etat_batterie: 'Bon',
+        systeme: '',
         code_pc: '', 
         code_ecran: '', 
         hdmi: false, 
@@ -385,6 +386,10 @@ const AddModal = ({ onClose, onMaterialAdded }) => {
                 </div>
                 <div>
                     <FormItem label="État Batterie" name="etat_batterie" formData={formData} handleChange={handleChange} icon={getMaterielFieldIcon("etat_batterie")} />
+                </div>
+                <div>
+                    <FormItem label="Système" name="systeme" type="select" options={systemeOptions} formData={formData}
+                        handleChange={handleChange} isClearable icon={getMaterielFieldIcon("systeme")} />
                 </div>
             </div>
 

@@ -10,7 +10,8 @@
     "test": "vitest run",
     "migrate:dev": "prisma migrate dev",
     "test:watch": "vitest",
-    "test:db:setup": "node scripts/setup-test-db.js"
+    "test:db:setup": "node scripts/setup-test-db.js",
+    "systeme:remplir": "node scripts/remplir-systeme.js"
   },
   "keywords": [],
   "author": "",

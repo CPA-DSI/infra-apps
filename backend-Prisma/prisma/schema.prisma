@@ -86,6 +86,9 @@ model Materiels {
   mdp_pc            String?               @db.VarChar(200)
   mdp_admin         String?               @db.VarChar(200)
   etat_batterie     String?               @db.VarChar(200)
+  // Système installé : « Windows 10 », « Windows 11 » ou « Autre » (cf. SYSTEMES
+  // dans etatParcService). NULL = non renseigné, à vérifier.
+  systeme           String?               @db.VarChar(50)
   commentaire       String?
   id_marque         Int?
   date_modification DateTime?             @default(now()) @db.Timestamp(6)

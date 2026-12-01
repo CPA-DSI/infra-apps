@@ -288,6 +288,16 @@
   white-space: nowrap;
 }
 
+.dparc-table-systeme {
+  white-space: nowrap;
+}
+
+/* Système non saisi sur la fiche : déduit du processeur. */
+.dparc-deduit {
+  color: var(--dash-text-sub);
+  font-size: 0.75rem;
+}
+
 .dparc-raisons {
   margin-top: 4px;
   color: var(--dash-text-sub);

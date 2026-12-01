@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FaExchangeAlt, FaHistory, FaLaptopCode, FaBarcode, FaDesktop, FaCheckCircle, FaTimesCircle, FaVideo, FaNetworkWired, FaUsb, FaKeyboard as FaKeyboardIcon, FaBatteryFull, FaMicrochip, FaCommentAlt, FaQrcode, FaBuilding, FaHeart, FaUserCircle, FaTerminal, FaPlug, FaShieldAlt, FaHdd, FaTimes, FaCalendarAlt, FaUserFriends, FaKey, FaLocationArrow, FaEye, FaEyeSlash, FaTools } from 'react-icons/fa';
+import { FaExchangeAlt, FaHistory, FaLaptopCode, FaBarcode, FaDesktop, FaCheckCircle, FaTimesCircle, FaVideo, FaNetworkWired, FaUsb, FaKeyboard as FaKeyboardIcon, FaBatteryFull, FaMicrochip, FaCommentAlt, FaQrcode, FaBuilding, FaHeart, FaUserCircle, FaTerminal, FaPlug, FaShieldAlt, FaHdd, FaTimes, FaCalendarAlt, FaUserFriends, FaKey, FaLocationArrow, FaEye, FaEyeSlash, FaTools, FaWindows } from 'react-icons/fa';
 import { MdMonitor, MdComputer, MdSecurity, MdComment } from 'react-icons/md';
 import { fetchAffectationsMateriel } from '../../services/api';
 import AffectationModal from './AffectationModal';
@@ -147,6 +147,7 @@ const DetailsModal = ({ isOpen, onClose, data, canManage = false }) => {
             case 'mdp_pc': return <FaKey />;
             case 'mdp_admin': return <FaShieldAlt />;
             case 'etat_batterie': return <FaBatteryFull />;
+            case 'systeme': return <FaWindows />;
             case 'caracteristiques': return <FaMicrochip />;
             case 'commentaire': return <FaCommentAlt />;
             default: return <FaHdd />;
@@ -356,6 +357,7 @@ const DetailsModal = ({ isOpen, onClose, data, canManage = false }) => {
                     <SectionHeader section={sections[4]} />
                     <div className="add-modal-form-grid mat-info-grid">
                         <InfoCard label="État Batterie" value={data.etat_batterie} name="etat_batterie" />
+                        <InfoCard label="Système" value={data.systeme || 'Non renseigné'} name="systeme" />
                         <InfoCard label="Caractéristiques" value={data.caracteristiques || 'N/A'} name="caracteristiques" />
                     </div>
                     <div className="add-modal-form-grid mat-info-grid">

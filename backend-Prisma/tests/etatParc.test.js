@@ -1,9 +1,12 @@
 import { describe, it, expect, beforeEach, afterAll } from 'vitest';
 import { prisma, resetDatabase, createUser } from './helpers/db.js';
 import { as } from './helpers/http.js';
-import { analyserCaracteristiques, evaluerPC, construireEtatParc } from '../services/etatParcService.js';
+import {
+    analyserCaracteristiques, evaluerPC, construireEtatParc, deduireSysteme,
+} from '../services/etatParcService.js';
+import { remplirSystemes, AUTEUR_REMPLISSAGE } from '../services/systemeService.js';
 
-const evaluer = (texte) => evaluerPC(analyserCaracteristiques(texte));
+const evaluer = (texte, systeme = null) => evaluerPC(analyserCaracteristiques(texte), systeme);
 
 describe('analyserCaracteristiques', () => {
     it.each([
@@ -47,6 +50,7 @@ describe('evaluerPC', () => {
         expect(r).toMatchObject({ priorite: 'remplacer', compatible_win11: false });
         expect(r.raisons).toEqual([
             'Processeur Intel 4e génération, non pris en charge par Windows 11',
+            'Sous Windows 10, plus mis à jour',
             'SSD de 120 Go',
         ]);
     });
@@ -61,12 +65,12 @@ describe('evaluerPC', () => {
     });
 
     it('processeur compatible mais SSD de 128 Go ou moins : à mettre à niveau', () => {
-        expect(evaluer('HP / i5 8em Gen / 8Go RAM / 120Go SSD + 500Go HDD'))
+        expect(evaluer('HP / i5 8em Gen / 8Go RAM / 120Go SSD + 500Go HDD', 'Windows 11'))
             .toMatchObject({ priorite: 'mettre_a_niveau', compatible_win11: true, raisons: ['SSD de 120 Go'] });
     });
 
     it('processeur compatible avec 6 Go de RAM : à mettre à niveau', () => {
-        expect(evaluer('HP / i5 8em Gen / 6Go RAM / 250Go SSD'))
+        expect(evaluer('HP / i5 8em Gen / 6Go RAM / 250Go SSD', 'Windows 11'))
             .toMatchObject({ priorite: 'mettre_a_niveau', raisons: ['6 Go de RAM'] });
     });
 
@@ -77,7 +81,47 @@ describe('evaluerPC', () => {
     it('PC récent bien équipé, Intel ou AMD : OK', () => {
         expect(evaluer('HP 250 G10 Notebook / i5 13em Gen / 8Go RAM / 500Go SSD'))
             .toMatchObject({ priorite: 'ok', raisons: [] });
-        expect(evaluer('HP / AMD R 5600U / 8Go RAM /500Go SSD')).toMatchObject({ priorite: 'ok', compatible_win11: true });
+        expect(evaluer('HP / AMD R 5600U / 8Go RAM /500Go SSD', 'Windows 11'))
+            .toMatchObject({ priorite: 'ok', compatible_win11: true, raisons: [] });
+    });
+
+    it('processeur compatible encore sous Windows 10 : à migrer vers Windows 11, avant le SSD', () => {
+        expect(evaluer('HP / i5 8em Gen / 8Go RAM / 120Go SSD', 'Windows 10')).toMatchObject({
+            priorite: 'migrer_win11',
+            systeme: 'Windows 10',
+            systeme_deduit: false,
+            raisons: ['Encore sous Windows 10, plus mis à jour : migration gratuite vers Windows 11 possible', 'SSD de 120 Go'],
+        });
+    });
+
+    it('système non renseigné : déduit du processeur', () => {
+        expect(evaluer('DELL / i5 7em Gen / 8Go RAM / 250Go SSD'))
+            .toMatchObject({ priorite: 'remplacer_ensuite', systeme: 'Windows 10', systeme_deduit: true });
+        expect(evaluer('HP / i5 13em Gen / 8Go RAM / 500Go SSD'))
+            .toMatchObject({ priorite: 'ok', systeme: 'Windows 11', systeme_deduit: true, raisons: [] });
+        expect(evaluer('HP / i5 8em Gen / 8Go RAM / 500Go SSD'))
+            .toMatchObject({ priorite: 'migrer_win11', systeme: 'Windows 10', systeme_deduit: true });
+    });
+
+    it('le système saisi prime sur la déduction', () => {
+        expect(evaluer('HP / i5 13em Gen / 8Go RAM / 500Go SSD', 'Windows 10'))
+            .toMatchObject({ priorite: 'migrer_win11', systeme: 'Windows 10', systeme_deduit: false });
+        expect(evaluer('HP / i5 8em Gen / 8Go RAM / 500Go SSD', 'Autre'))
+            .toMatchObject({ priorite: 'ok', systeme: 'Autre', raisons: [] });
+    });
+});
+
+describe('deduireSysteme', () => {
+    it.each([
+        ['ASUS / i3 M 370 / 4Go RAM', 'Windows 10'],
+        ['DELL / i5 7em Gen / 8Go RAM', 'Windows 10'],
+        ['HP / i5 8em Gen / 8Go RAM', 'Windows 10'],
+        ['HP / i5-1135G7 / 16Go RAM', 'Windows 10'],
+        ['HP / i7-12700H / 16Go RAM', 'Windows 11'],
+        ['HP / AMD R 5600U / 8Go RAM', 'Windows 10'],
+        ['Non spécifié', 'Windows 10'],
+    ])('« %s » -> %s', (texte, systeme) => {
+        expect(deduireSysteme(analyserCaracteristiques(texte))).toBe(systeme);
     });
 });
 
@@ -92,10 +136,24 @@ describe('construireEtatParc', () => {
         const r = construireEtatParc(postes);
 
         expect(r.total).toBe(4);
-        expect(r.indicateurs).toEqual({ non_compatibles_win11: 3, ssd_petit: 2, ram_faible: 1, a_completer: 0 });
-        expect(r.par_priorite).toEqual({ remplacer: 2, remplacer_ensuite: 1, mettre_a_niveau: 0, a_completer: 0, ok: 1 });
+        expect(r.indicateurs).toEqual({
+            non_compatibles_win11: 3, sous_windows10: 3, ssd_petit: 2, ram_faible: 1, a_completer: 0,
+        });
+        expect(r.par_priorite).toEqual({
+            remplacer: 2, remplacer_ensuite: 1, migrer_win11: 0, mettre_a_niveau: 0, a_completer: 0, ok: 1,
+        });
         expect(r.par_processeur.map(g => g.groupe)).toEqual(['Intel 1re', 'Intel 4e', 'Intel 7e', 'Intel 13e']);
         expect(r.postes.map(p => p.id_materiels)).toEqual([2, 4, 3, 1]);
+    });
+
+    it('tient compte du système saisi', () => {
+        const r = construireEtatParc([
+            { id_materiels: 1, caracteristiques: 'HP / i5 8em Gen / 8Go RAM / 500Go SSD', systeme: 'Windows 10' },
+            { id_materiels: 2, caracteristiques: 'HP / i5 8em Gen / 8Go RAM / 500Go SSD', systeme: 'Windows 11' },
+        ]);
+        expect(r.par_priorite).toMatchObject({ migrer_win11: 1, ok: 1 });
+        expect(r.indicateurs).toMatchObject({ sous_windows10: 1 });
+        expect(r.postes[0]).toMatchObject({ id_materiels: 1, systeme: 'Windows 10', priorite: 'migrer_win11' });
     });
 });
 
@@ -125,12 +183,86 @@ describe('GET /api/materiels/etat-parc', () => {
         expect(res.body.total).toBe(1);
         expect(res.body.postes[0]).toMatchObject({
             id_n: 1, code_pc: 'PC-001', priorite: 'remplacer', generation: 4, groupe: 'Intel 4e',
+            systeme: 'Windows 10', systeme_deduit: true,
         });
+    });
+
+    it('lit le système saisi sur la fiche', async () => {
+        await prisma.materiels.update({
+            where: { id_materiels: admin.materiel.id_materiels },
+            data: { caracteristiques: 'HP / i5 8em Gen / 8Go RAM / 500Go SSD', systeme: 'Windows 10' },
+        });
+        const res = await as(admin).get('/api/materiels/etat-parc');
+        expect(res.body.postes[0]).toMatchObject({ priorite: 'migrer_win11', systeme: 'Windows 10', systeme_deduit: false });
     });
 
     it('réservé à la DSI et à la direction', async () => {
         const user = await createUser({ idN: 10, role: 'USER', withMateriel: true });
         const res = await as(user).get('/api/materiels/etat-parc');
         expect(res.status).toBe(403);
+    });
+});
+
+describe('Champ « Système » de la fiche matériel', () => {
+    let admin;
+
+    beforeEach(async () => {
+        await resetDatabase();
+        admin = await createUser({ idN: 1, role: 'IT_ADMIN', withMateriel: true });
+    });
+
+    const lireSysteme = async (id) => (await prisma.materiels.findUnique({ where: { id_materiels: id } })).systeme;
+
+    it('se modifie, se vide, et refuse une valeur inconnue', async () => {
+        const id = admin.materiel.id_materiels;
+
+        let res = await as(admin).put(`/api/materiels_all/${id}`).send({ systeme: 'Windows 11' });
+        expect(res.status).toBe(200);
+        expect(await lireSysteme(id)).toBe('Windows 11');
+
+        res = await as(admin).put(`/api/materiels_all/${id}`).send({ systeme: '' });
+        expect(res.status).toBe(200);
+        expect(await lireSysteme(id)).toBeNull();
+
+        res = await as(admin).put(`/api/materiels_all/${id}`).send({ systeme: 'Windows 7' });
+        expect(res.status).toBe(400);
+        expect(res.body.error).toMatch(/Système invalide/);
+    });
+});
+
+describe('remplirSystemes', () => {
+    beforeEach(async () => {
+        await resetDatabase();
+    });
+
+    const creer = (caracteristiques, extra = {}) =>
+        prisma.materiels.create({ data: { utilisateur: 'U', equipe: 'E', caracteristiques, ...extra } });
+    const lireSysteme = async (m) => (await prisma.materiels.findUnique({ where: { id_materiels: m.id_materiels } })).systeme;
+
+    it("remplit d'après le processeur, sans écraser une saisie, et trace l'historique", async () => {
+        const ancien = await creer('ASUS / i5 4em Gen / 8Go RAM');
+        const recent = await creer('HP / i7-12700H / 16Go RAM');
+        const compatible = await creer('HP / i5 8em Gen / 8Go RAM');
+        const saisi = await creer('DELL / i5 7em Gen / 8Go RAM', { systeme: 'Autre' });
+        const vide = await creer('i5 4em Gen', { est_vide: true });
+
+        expect(await remplirSystemes(prisma, { simulation: true }))
+            .toEqual({ examines: 3, remplis: { 'Windows 10': 2, 'Windows 11': 1 } });
+        expect(await lireSysteme(ancien)).toBeNull();
+
+        await remplirSystemes(prisma);
+        expect(await lireSysteme(ancien)).toBe('Windows 10');
+        expect(await lireSysteme(recent)).toBe('Windows 11');
+        expect(await lireSysteme(compatible)).toBe('Windows 10');
+        expect(await lireSysteme(saisi)).toBe('Autre');
+        expect(await lireSysteme(vide)).toBeNull();
+
+        const historique = await prisma.historiqueMateriel.findMany({ where: { id_materiels: ancien.id_materiels } });
+        expect(historique).toEqual([expect.objectContaining({
+            nouvelle_valeur: 'Système : Windows 10 (déduit du processeur)', nom_utilisateur: AUTEUR_REMPLISSAGE,
+        })]);
+
+        // Relancé : plus rien à remplir.
+        expect(await remplirSystemes(prisma)).toEqual({ examines: 0, remplis: {} });
     });
 });

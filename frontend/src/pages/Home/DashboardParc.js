@@ -1,5 +1,5 @@
 // État du parc : priorité de renouvellement des PC, calculée par le serveur
-// à partir des caractéristiques (processeur, RAM, SSD).
+// à partir des caractéristiques (processeur, RAM, SSD) et du système installé.
 // Chaque chiffre est cliquable et filtre la liste des PC concernés.
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
@@ -7,22 +7,26 @@ import Chart from 'react-apexcharts';
 import {
   FaLaptop, FaWindows, FaHdd, FaMemory, FaClipboardList,
   FaExclamationCircle, FaExclamationTriangle, FaTools, FaCheckCircle, FaQuestionCircle,
+  FaArrowCircleUp,
 } from 'react-icons/fa';
 import { fetchEtatParc } from '../../services/api';
 import { getChartTheme, darkChartBase } from '../../styles/chartTheme';
 import './DashboardParc.css';
 
-// Palette de statut (rouge, orange, jaune, vert) + gris pour « à compléter ».
+// Palette de statut (rouge, orange, jaune, vert) + bleu pour la migration
+// Windows 11 (logicielle, sans achat) et gris pour « à compléter ».
 // Couleurs fixes : la couleur suit la priorité, jamais son rang dans la liste.
 export const PRIORITES = [
   { cle: 'remplacer', libelle: 'À remplacer en priorité', couleur: '#dc3c3d', Icone: FaExclamationCircle,
     aide: 'Intel 5e génération ou plus ancien, ou 4 Go de RAM' },
   { cle: 'remplacer_ensuite', libelle: 'À remplacer ensuite', couleur: '#f18a59', Icone: FaExclamationTriangle,
-    aide: 'Intel 6e ou 7e génération : non pris en charge par Windows 11' },
+    aide: 'Intel 6e ou 7e génération : non pris en charge par Windows 11, et Windows 10 n\'est plus mis à jour' },
+  { cle: 'migrer_win11', libelle: 'À migrer vers Windows 11', couleur: '#2f7fd8', Icone: FaArrowCircleUp,
+    aide: 'Processeur compatible, mais encore sous Windows 10 : mise à jour gratuite, sans racheter de PC' },
   { cle: 'mettre_a_niveau', libelle: 'À mettre à niveau', couleur: '#fbb315', Icone: FaTools,
     aide: 'Processeur compatible, mais SSD de 128 Go ou moins, ou moins de 8 Go de RAM' },
   { cle: 'ok', libelle: 'OK', couleur: '#0aac23', Icone: FaCheckCircle,
-    aide: 'Compatible Windows 11, SSD et RAM suffisants' },
+    aide: 'Compatible Windows 11, pas sous Windows 10, SSD et RAM suffisants' },
   { cle: 'a_completer', libelle: 'À compléter', couleur: '#94a3b8', Icone: FaQuestionCircle,
     aide: 'Processeur non identifié dans les caractéristiques' },
 ];
@@ -31,6 +35,8 @@ const PRIORITE_PAR_CLE = Object.fromEntries(PRIORITES.map(p => [p.cle, p]));
 const INDICATEURS = [
   { cle: 'non_compatibles_win11', libelle: 'PC non compatibles Windows 11', Icone: FaWindows,
     filtre: { type: 'win11', libelle: 'PC non compatibles Windows 11' } },
+  { cle: 'sous_windows10', libelle: 'PC encore sous Windows 10', Icone: FaWindows,
+    filtre: { type: 'win10', libelle: 'PC encore sous Windows 10' } },
   { cle: 'ssd_petit', libelle: 'SSD de 128 Go ou moins', Icone: FaHdd,
     filtre: { type: 'ssd', libelle: 'PC avec un SSD de 128 Go ou moins' } },
   { cle: 'ram_faible', libelle: '4 Go de RAM ou moins', Icone: FaMemory,
@@ -46,6 +52,7 @@ export const correspond = (filtre, pc) => {
   switch (filtre.type) {
     case 'priorite': return pc.priorite === filtre.valeur;
     case 'win11': return pc.compatible_win11 === false;
+    case 'win10': return pc.systeme === 'Windows 10';
     case 'ssd': return pc.ssd_go !== null && pc.ssd_go <= 128;
     case 'ram': return pc.ram_go !== null && pc.ram_go <= 4;
     case 'groupe': return pc.groupe === filtre.groupe && (!filtre.valeur || pc.priorite === filtre.valeur);
@@ -245,7 +252,10 @@ const DashboardParc = () => {
       {/* Répartition par processeur */}
       <div className="dparc-section">
         <h4 className="dparc-section-titre">PC par génération de processeur</h4>
-        <p className="dparc-aide">Windows 11 demande un Intel de 8e génération ou plus récent. Cliquez sur un segment pour voir les PC.</p>
+        <p className="dparc-aide">
+          Windows 11 demande un Intel de 8e génération ou plus récent ; Windows 10 n'est plus mis à jour depuis
+          octobre 2025. Cliquez sur un segment pour voir les PC.
+        </p>
         <div className="dparc-graphique">
           <Chart options={graphique.options} series={graphique.series} type="bar" height={320} />
         </div>
@@ -270,6 +280,7 @@ const DashboardParc = () => {
                   <th scope="col">Code PC</th>
                   <th scope="col">Équipe</th>
                   <th scope="col">Caractéristiques</th>
+                  <th scope="col">Système</th>
                   <th scope="col">Pourquoi</th>
                 </tr>
               </thead>
@@ -283,6 +294,12 @@ const DashboardParc = () => {
                       <td className="dparc-table-code">{pc.code_pc || '—'}</td>
                       <td>{pc.equipe || '—'}</td>
                       <td className="dparc-table-carac">{pc.caracteristiques}</td>
+                      <td className="dparc-table-systeme">
+                        {pc.systeme}
+                        {pc.systeme_deduit && (
+                          <span className="dparc-deduit" title="Non saisi sur la fiche : déduit du processeur"> (déduit)</span>
+                        )}
+                      </td>
                       <td>
                         <span className="dparc-pastille">
                           <p.Icone style={{ color: p.couleur }} aria-hidden="true" /> {p.libelle}

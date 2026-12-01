@@ -5,11 +5,20 @@
 // Règles (Windows 11 exige un Intel de 8e génération ou plus, un AMD Ryzen 2000 ou plus) :
 //   remplacer          : Intel 5e génération ou plus ancien, ou 4 Go de RAM ou moins
 //   remplacer_ensuite  : Intel 6e ou 7e génération
+//   migrer_win11       : processeur compatible, mais encore sous Windows 10
+//                        (plus de mises à jour de sécurité depuis octobre 2025)
 //   mettre_a_niveau    : processeur compatible, mais SSD <= 128 Go ou RAM < 8 Go
 //   a_completer        : processeur non identifié dans la fiche
 //   ok                 : le reste
 
-export const PRIORITES = ['remplacer', 'remplacer_ensuite', 'mettre_a_niveau', 'a_completer', 'ok'];
+export const PRIORITES = ['remplacer', 'remplacer_ensuite', 'migrer_win11', 'mettre_a_niveau', 'a_completer', 'ok'];
+
+// Valeurs du champ « systeme » d'une fiche matériel (NULL = non renseigné).
+export const SYSTEMES = ['Windows 10', 'Windows 11', 'Autre'];
+export const WINDOWS_10 = 'Windows 10';
+export const WINDOWS_11 = 'Windows 11';
+// Intel de 12e génération ou plus : vendu avec Windows 11 (fin 2021 et après).
+export const GENERATION_LIVREE_WIN11 = 12;
 
 export const SEUIL_SSD_GO = 128;
 export const SEUIL_RAM_GO = 8;
@@ -88,15 +97,30 @@ const compatibleWindows11 = ({ marque, generation, serie_amd }) => {
     return null;
 };
 
-export const evaluerPC = (analyse) => {
+// Système probable d'un PC dont le champ « systeme » est vide, d'après son
+// processeur : un Intel de 12e génération ou plus est livré sous Windows 11 ;
+// tous les autres (non compatibles, Intel 8e à 11e, AMD, processeur non
+// identifié) sont considérés sous Windows 10 jusqu'à saisie contraire.
+export const deduireSysteme = (analyse) =>
+    (analyse.marque === 'Intel' && analyse.generation >= GENERATION_LIVREE_WIN11 ? WINDOWS_11 : WINDOWS_10);
+
+// systeme : valeur du champ de la fiche (null = non renseigné, déduit du processeur).
+export const evaluerPC = (analyse, systeme = null) => {
     const raisons = [];
     const win11 = compatibleWindows11(analyse);
     const { marque, generation, ram_go, ssd_go } = analyse;
+    const systemeEffectif = systeme ?? deduireSysteme(analyse);
+    const sousWindows10 = systemeEffectif === WINDOWS_10;
 
     if (win11 === false) {
         raisons.push(marque === 'Intel'
             ? `Processeur Intel ${ordinal(generation)} génération, non pris en charge par Windows 11`
             : 'Processeur AMD non pris en charge par Windows 11');
+    }
+    if (sousWindows10) {
+        raisons.push(win11 === true
+            ? 'Encore sous Windows 10, plus mis à jour : migration gratuite vers Windows 11 possible'
+            : 'Sous Windows 10, plus mis à jour');
     }
     if (ram_go !== null && ram_go < SEUIL_RAM_GO) raisons.push(`${ram_go} Go de RAM`);
     if (ssd_go !== null && ssd_go <= SEUIL_SSD_GO) raisons.push(`SSD de ${ssd_go} Go`);
@@ -109,13 +133,21 @@ export const evaluerPC = (analyse) => {
         priorite = 'remplacer_ensuite';
     } else if (win11 === null) {
         priorite = 'a_completer';
+    } else if (sousWindows10) {
+        priorite = 'migrer_win11';
     } else if ((ssd_go !== null && ssd_go <= SEUIL_SSD_GO) || (ram_go !== null && ram_go < SEUIL_RAM_GO)) {
         priorite = 'mettre_a_niveau';
     } else {
         priorite = 'ok';
     }
 
-    return { priorite, raisons, compatible_win11: win11 };
+    return {
+        priorite,
+        raisons,
+        compatible_win11: win11,
+        systeme: systemeEffectif,
+        systeme_deduit: systeme === null,
+    };
 };
 
 // Libellé du groupe « processeur » du graphique.
@@ -132,13 +164,14 @@ const ordreGroupe = (groupe) => {
 };
 
 /**
- * postes : [{ id_materiels, id_n, utilisateur, code_pc, equipe, caracteristiques }]
+ * postes : [{ id_materiels, id_n, utilisateur, code_pc, equipe, caracteristiques, systeme }]
  * Retourne les postes évalués, le résumé et la répartition par processeur.
+ * Chaque poste porte le système retenu (saisi, sinon déduit : systeme_deduit).
  */
 export const construireEtatParc = (postes) => {
     const evalues = postes.map((p) => {
         const analyse = analyserCaracteristiques(p.caracteristiques);
-        return { ...p, ...analyse, ...evaluerPC(analyse), groupe: groupeProcesseur(analyse) };
+        return { ...p, ...analyse, ...evaluerPC(analyse, p.systeme ?? null), groupe: groupeProcesseur(analyse) };
     });
 
     const parPriorite = Object.fromEntries(PRIORITES.map(p => [p, 0]));
@@ -157,6 +190,7 @@ export const construireEtatParc = (postes) => {
         total: evalues.length,
         indicateurs: {
             non_compatibles_win11: evalues.filter(pc => pc.compatible_win11 === false).length,
+            sous_windows10: evalues.filter(pc => pc.systeme === WINDOWS_10).length,
             ssd_petit: evalues.filter(pc => pc.ssd_go !== null && pc.ssd_go <= SEUIL_SSD_GO).length,
             ram_faible: evalues.filter(pc => pc.ram_go !== null && pc.ram_go <= RAM_CRITIQUE_GO).length,
             a_completer: parPriorite.a_completer,

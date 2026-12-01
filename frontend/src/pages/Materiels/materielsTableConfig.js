@@ -26,6 +26,11 @@ export const etatPhysiqueOptions = ETATS_PHYSIQUES.map(etat => ({
     label: `${statusConfig[etat].emoji} ${etat}`,
 }));
 
+// Système installé (materiels.systeme) ; vide = non renseigné.
+// Même liste que SYSTEMES côté backend (etatParcService).
+export const SYSTEMES = ['Windows 10', 'Windows 11', 'Autre'];
+export const systemeOptions = SYSTEMES.map(systeme => ({ value: systeme, label: systeme }));
+
 // Statut d'un poste, déduit de l'affectation (cf. getStatut dans Materiels.js).
 export const statutConfig = {
     'Affecté':    { emoji: '👤' },

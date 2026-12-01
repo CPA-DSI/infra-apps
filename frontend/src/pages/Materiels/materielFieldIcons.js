@@ -1,7 +1,7 @@
 import {
   FaQrcode, FaLaptop, FaTv, FaUsers, FaCalendarAlt, FaBuilding, FaDoorOpen,
   FaHeart, FaUserCircle, FaTerminal, FaDesktop, FaKey, FaShieldAlt,
-  FaBatteryFull, FaMicrochip, FaCommentAlt, FaHdd,
+  FaBatteryFull, FaMicrochip, FaCommentAlt, FaHdd, FaWindows,
 } from 'react-icons/fa';
 import { MdMonitor } from 'react-icons/md';
 
@@ -21,6 +21,7 @@ const MATERIEL_FIELD_ICONS = {
   mdp_pc: FaKey,
   mdp_admin: FaShieldAlt,
   etat_batterie: FaBatteryFull,
+  systeme: FaWindows,
   caracteristiques: FaMicrochip,
   commentaire: FaCommentAlt,
 };

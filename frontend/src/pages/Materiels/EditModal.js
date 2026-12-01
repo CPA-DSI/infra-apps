@@ -7,7 +7,7 @@ import { escapeHtml } from '../../utils/escapeHtml';
 import { FaVideo, FaNetworkWired, FaUsb, FaPlug, FaTimes, FaEdit, FaSave, FaInfoCircle, FaKeyboard as FaKeyboardIcon } from 'react-icons/fa';
 import FormItem from '../../components/FormItem/FormItem';
 import { getMaterielFieldIcon } from './materielFieldIcons';
-import { ETATS_PHYSIQUES, etatPhysiqueOptions } from './materielsTableConfig';
+import { ETATS_PHYSIQUES, etatPhysiqueOptions, systemeOptions } from './materielsTableConfig';
 import AffectationModal from './AffectationModal';
 import AppModal from '../../components/AppModal/AppModal';
 import './MaterielsModals.css';
@@ -222,6 +222,7 @@ const EditModal = ({ isOpen, onClose, data, onUpdateSuccess }) => {
                 mdp_pc: formData.mdp_pc,
                 mdp_admin: formData.mdp_admin,
                 etat_batterie: formData.etat_batterie,
+                systeme: formData.systeme || null,
                 commentaire: formData.commentaire,
                 id_marque: formData.id_marque ? parseInt(formData.id_marque, 10) : null,
                 id_local: formData.id_local ? parseInt(formData.id_local, 10) : null,
@@ -438,6 +439,17 @@ const EditModal = ({ isOpen, onClose, data, onUpdateSuccess }) => {
                 <div>
                     <FormItem label="État PC" name="etat_pc" type="select" icon={getMaterielFieldIcon("etat_pc")}
                         options={etatOptions}
+                        formData={formData}
+                        handleChange={handleChange}
+                        onSelectChange={handleSelectChange}
+                        isClearable
+                        selectStyles={customSelectStyles}
+                        noOptionsMessage={() => "Aucune option disponible"}
+                    />
+                </div>
+                <div>
+                    <FormItem label="Système" name="systeme" type="select" icon={getMaterielFieldIcon("systeme")}
+                        options={systemeOptions}
                         formData={formData}
                         handleChange={handleChange}
                         onSelectChange={handleSelectChange}
