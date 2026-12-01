@@ -88,6 +88,32 @@ export const OPTIONS_TYPE_SOUS_TYPE = [
   })),
 ];
 
+// Portée d'une intervention (enum InterventionPortee du schéma Prisma) :
+// POSTE = un matériel ; les autres sont collectives (une seule intervention,
+// PC concernés relevés par le serveur à l'enregistrement).
+export const PORTEE_CONFIG = {
+  POSTE:        { label: 'Poste',        description: 'Un matériel ou un utilisateur' },
+  LOCALISATION: { label: 'Localisation', description: 'Tous les PC d\'une localisation' },
+  EQUIPE:       { label: 'Équipe',       description: 'Tous les PC d\'une équipe' },
+  GLOBALE:      { label: 'Globale',      description: 'Tout le parc' },
+};
+export const PORTEES = Object.keys(PORTEE_CONFIG);
+export const estCollective = portee => Boolean(portee) && portee !== 'POSTE';
+
+// Portées visant un libellé du parc (champ salle ou equipe des matériels) :
+// champ de l'intervention et liste de GET /api/interventions/cibles
+export const CIBLE_CONFIG = {
+  LOCALISATION: { champ: 'localisation', liste: 'localisations', article: 'la localisation', placeholder: 'Choisir une localisation...' },
+  EQUIPE:       { champ: 'equipe',       liste: 'equipes',       article: "l'équipe",        placeholder: 'Choisir une équipe...' },
+};
+
+// Cible affichée d'une intervention collective : « BNI1 », « JURIDIQUE », « Tout le parc »
+export const libelleCible = (it) => {
+  const cible = CIBLE_CONFIG[it.portee];
+  if (cible) return it[cible.champ] || PORTEE_CONFIG[it.portee].label;
+  return it.portee === 'GLOBALE' ? 'Tout le parc' : '';
+};
+
 export const PERIODES = [
   { key: 'jour', label: 'Jour' },
   { key: 'mois', label: 'Mois' },

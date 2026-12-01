@@ -6,7 +6,12 @@ import { createIntervention, updateIntervention } from '../../services/api';
 vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ user: { role: 'IT_ADMIN', id_n: 1 } }) }));
 vi.mock('../../services/api', () => ({
   fetchMateriels: vi.fn(() => Promise.resolve([])),
-  fetchLocaux: vi.fn(() => Promise.resolve([])),
+  fetchLocaux: vi.fn(() => Promise.resolve([{ id_local: 3, nom_local: 'Open space' }])),
+  getCiblesInterventions: vi.fn(() => Promise.resolve({
+    localisations: [{ libelle: 'BNI1', postes: 74 }, { libelle: 'BNI2', postes: 49 }],
+    equipes: [{ libelle: 'JURIDIQUE', postes: 19 }],
+    total: 135,
+  })),
   getTickets: vi.fn(() => Promise.resolve([
     { idTicket: 5, numeroTicket: 'T-5', titre: 'Imprimante', statut: 'EN_COURS' },
     { idTicket: 6, numeroTicket: 'T-6', titre: 'VPN', statut: 'RESOLU' },
@@ -121,6 +126,42 @@ describe('InterventionModal : liste unique Type + Sous-type', () => {
     enregistrer();
     await waitFor(() => expect(createIntervention).toHaveBeenCalled());
     expect(createIntervention.mock.calls[0][0]).toMatchObject({ type: 'PREVENTIF', sous_type: null });
+  });
+
+  test('portée Localisation : localisation obligatoire, une seule intervention sans matériel ni bénéficiaire', async () => {
+    ouvrir({ prefill: { id_materiels: '7' } });
+    fireEvent.click(screen.getByRole('radio', { name: 'Localisation' }));
+    expect(screen.queryByText('Matériel')).toBeNull();
+    choisirType('Préventif');
+    saisirDescription();
+    enregistrer();
+    expect((await screen.findByRole('alert')).textContent).toBe('Choisissez la localisation concernée.');
+
+    fireEvent.click(screen.getByRole('button', { name: /^Localisation/ }));
+    fireEvent.click(await screen.findByRole('option', { name: /BNI2 \(49 PC\)/ }));
+    expect(screen.getByText(/49 PC concernés/)).toBeTruthy();
+    fireEvent.click(screen.getByLabelText(/Les utilisateurs n'ont pas pu travailler/));
+    enregistrer();
+    await waitFor(() => expect(createIntervention).toHaveBeenCalled());
+    expect(createIntervention.mock.calls[0][0]).toMatchObject({
+      portee: 'LOCALISATION', localisation: 'BNI2', equipe: null, id_local: null,
+      id_materiels: null, id_n_beneficiaire: null, utilisateur_bloque: true,
+    });
+  });
+
+  test('portée Équipe et Globale : nombre de PC affiché, équipe envoyée', async () => {
+    ouvrir();
+    fireEvent.click(screen.getByRole('radio', { name: 'Globale' }));
+    expect(await screen.findByText(/135 PC concernés/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Équipe' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Équipe/ }));
+    fireEvent.click(screen.getByRole('option', { name: /JURIDIQUE \(19 PC\)/ }));
+    choisirType('Préventif');
+    saisirDescription();
+    enregistrer();
+    await waitFor(() => expect(createIntervention).toHaveBeenCalled());
+    expect(createIntervention.mock.calls[0][0]).toMatchObject({ portee: 'EQUIPE', equipe: 'JURIDIQUE', localisation: null });
   });
 
   test('modification : reprend le choix ; sans sous-type enregistré, demande de le préciser', async () => {

@@ -85,7 +85,29 @@ describe('lireLignesImport', () => {
       utilisateur_bloque: true,
       technicien: 'N°1',
       utilisateur: 'Avotra',
+      portee: 'POSTE',
+      localisation: '',
+      equipe: '',
     });
+  });
+
+  test('portée : libellé de l\'export converti, cible obligatoire, valeur inconnue refusée', () => {
+    const { lignes } = lireLignesImport([
+      ligneExport({ Portée: 'Équipe', Équipe: 'JURIDIQUE', Matériel: '' }),
+      ligneExport({ Portée: 'Localisation', Localisation: '' }),
+      ligneExport({ Portée: 'Globale' }),
+      ligneExport({ Portée: 'Bâtiment' }),
+      ligneExport({ Portée: 'Equipe', Équipe: '' }),
+    ]);
+    expect(lignes[0].donnees).toMatchObject({ portee: 'EQUIPE', equipe: 'JURIDIQUE' });
+    expect(lignes[1].erreurs).toEqual(['Portée Localisation : la colonne Localisation est obligatoire.']);
+    expect(lignes[2].donnees).toMatchObject({ portee: 'GLOBALE', localisation: '', equipe: '' });
+    expect(lignes[3].erreurs).toEqual(['Portée « Bâtiment » inconnue (Poste, Localisation, Équipe ou Globale).']);
+    expect(lignes[4].erreurs).toEqual(['Portée Équipe : la colonne Équipe est obligatoire.']);
+
+    // « Salle » (ancien nom) est lu comme Localisation
+    const { lignes: [salle] } = lireLignesImport([ligneExport({ Portée: 'Salle', Localisation: 'BNI1' })]);
+    expect(salle.donnees).toMatchObject({ portee: 'LOCALISATION', localisation: 'BNI1', equipe: '' });
   });
 
   test('accepte un ancien export sans colonne ID et des en-têtes sans accents', () => {

@@ -6,7 +6,12 @@
 //   GET    /api/interventions/stats?periode=&date= : statistiques seules (tableau de
 //          bord d'accueil) + totaux de la période précédente (« à date » si en cours)
 //          et sa série complète (courbe cumulée comparée)
-//   POST   /api/interventions        : le technicien est l'utilisateur connecté
+//          (&portee=POSTE|LOCALISATION|EQUIPE|GLOBALE)
+//   GET    /api/interventions/cibles : localisations et équipes (avec leur nombre de PC) pour
+//          une intervention collective, et le nombre de PC du parc
+//   POST   /api/interventions        : le technicien est l'utilisateur connecté ;
+//          portee LOCALISATION (localisation), EQUIPE (equipe) ou GLOBALE : une seule intervention,
+//          les PC concernés sont relevés dans intervention_materiels
 //   POST   /api/interventions/import : import Excel { lignes, confirmer } (aperçu puis
 //                                      création, cf. services/importInterventions.js)
 //   PUT    /api/interventions/:id    : uniquement ses propres interventions
@@ -28,6 +33,7 @@ import {
     fermerTicketDepuisIntervention, synchroniserFermeture, periodePrecedente, serieInterventions,
     resumeBlocages, nommerRecurrences, SOUS_TYPES, SOUS_TYPE_NON_PRECISE,
     bornesPlage, grillePlage, grillePeriode, entierOptionnel, validerChamps,
+    PORTEES, normaliserPortee, resoudreCible, releverPostes, ciblesCollectives,
 } from '../services/interventionService.js';
 import { SOURCE_IMPORT, importerInterventions } from '../services/importInterventions.js';
 
@@ -39,10 +45,13 @@ const INCLUDE = {
     ticket: { select: { idTicket: true, numeroTicket: true, titre: true, statut: true } },
     materiel: { select: { id_materiels: true, code_pc: true, utilisateur: true, id_n: true, equipe: true } },
     local: { select: { id_local: true, nom_local: true } },
+    // PC relevés d'une intervention collective (statistiques ; renvoyés en nb_postes)
+    postes: { select: { id_materiels: true, materiel: { select: { id_n: true } } } },
 };
 
-const formatIntervention = (it, idN) => ({
+const formatIntervention = ({ postes, ...it }, idN) => ({
     ...it,
+    nb_postes: postes?.length ?? 0,
     modifiable: it.id_technicien !== null && it.id_technicien === idN,
 });
 
@@ -55,7 +64,8 @@ const envoyerErreur = (res, err) => {
 
 // Valide le corps d'une création / modification et vérifie les références.
 const lireCorps = async (body) => {
-    const data = validerChamps(body);
+    const data = normaliserPortee(validerChamps(body));
+    await resoudreCible(prisma, data);
 
     if (data.id_materiels !== null) {
         const materiel = await prisma.materiels.findFirst({
@@ -113,6 +123,10 @@ router.get('/', requirePermission(PERMISSIONS.INTERVENTIONS_READ), asyncHandler(
             where.sous_type = req.query.sous_type;
         }
         if (['TICKET', 'MANUELLE', SOURCE_IMPORT].includes(req.query.source)) where.source = req.query.source;
+        if (req.query.portee) {
+            if (!PORTEES.includes(req.query.portee)) throw new InterventionError('portee invalide.');
+            where.portee = req.query.portee;
+        }
         if (req.query.bloque === '1') where.utilisateur_bloque = true;
         // Liens « Récurrences » du tableau de bord
         if (req.query.materiel) where.id_materiels = entierOptionnel(req.query.materiel, 'materiel');
@@ -137,11 +151,19 @@ router.get('/', requirePermission(PERMISSIONS.INTERVENTIONS_READ), asyncHandler(
     }
 }));
 
+// Localisations et équipes proposées pour une intervention collective, avec leur nombre de PC
+router.get('/cibles', requirePermission(PERMISSIONS.INTERVENTIONS_READ), asyncHandler(async (req, res) => {
+    res.json(await ciblesCollectives(prisma));
+}));
+
+// PC relevés d'une intervention collective, avec leur utilisateur (blocages)
+const SELECT_POSTES = { select: { id_materiels: true, materiel: { select: { id_n: true } } } };
+
 // Colonnes utiles au calcul des statistiques (pas de description ni de relations)
 const SELECT_STATS = {
     date_intervention: true, duree_minutes: true, type: true, sous_type: true, source: true,
     utilisateur_bloque: true, id_technicien: true, nom_technicien: true, id_materiels: true,
-    id_n_beneficiaire: true,
+    id_n_beneficiaire: true, portee: true, postes: SELECT_POSTES,
 };
 
 router.get('/stats', requirePermission(PERMISSIONS.INTERVENTIONS_READ), asyncHandler(async (req, res) => {
@@ -159,7 +181,7 @@ router.get('/stats', requirePermission(PERMISSIONS.INTERVENTIONS_READ), asyncHan
             }),
             prisma.intervention.findMany({
                 where: { date_suppression: null, date_intervention: { gte: prec.debut, lt: bornes.debut } },
-                select: { date_intervention: true, duree_minutes: true, utilisateur_bloque: true, id_n_beneficiaire: true },
+                select: { date_intervention: true, duree_minutes: true, utilisateur_bloque: true, id_n_beneficiaire: true, postes: SELECT_POSTES },
             }),
         ]);
         const precedentes = precedentesEntieres.filter(it => it.date_intervention < prec.fin);
@@ -233,7 +255,12 @@ const enregistrer = async (req, existante = null) => {
                 include: INCLUDE,
             });
         if (dejaCloture) await synchroniserFermeture(tx, it);
-        return it;
+        // PC concernés relevés à la création, puis seulement si la cible change :
+        // modifier la description d'une intervention ancienne garde sa liste d'origine.
+        const cibleChangee = !existante || ['portee', 'localisation', 'equipe'].some(c => existante[c] !== it[c]);
+        if (!cibleChangee) return it;
+        await releverPostes(tx, it);
+        return tx.intervention.findUnique({ where: { id_intervention: it.id_intervention }, include: INCLUDE });
     });
 };
 

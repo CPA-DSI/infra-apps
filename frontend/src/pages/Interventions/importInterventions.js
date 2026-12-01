@@ -2,7 +2,7 @@
 // de la page). Convertit les libellés en codes et contrôle le format de chaque
 // ligne ; le serveur (POST /api/interventions/import) vérifie ensuite matériel,
 // local, ticket et doublons.
-import { TYPE_CONFIG, SOUS_TYPE_CONFIG } from './interventionConfig';
+import { TYPE_CONFIG, SOUS_TYPE_CONFIG, PORTEE_CONFIG } from './interventionConfig';
 
 export const MAX_LIGNES_IMPORT = 2000; // même limite que le backend
 const DUREE_MAX_MINUTES = 7 * 24 * 60;
@@ -32,6 +32,10 @@ const COLONNES = {
   ticket: ['ticket', 'numero ticket', 'n ticket'],
   cloture: ['cloture du ticket', 'cloture ticket', 'cloture'],
   bloque: ['utilisateur bloque', 'bloque'],
+  // Intervention collective (vide = Poste) ; PC concernés est ignoré (relevé par le serveur)
+  portee: ['portee'],
+  localisation: ['localisation', 'salle'],
+  equipe: ['equipe'],
 };
 const OBLIGATOIRES = { date: 'Date', type: 'Type', description: 'Description' };
 
@@ -40,6 +44,12 @@ const SOUS_TYPES = Object.fromEntries(Object.entries(SOUS_TYPE_CONFIG).map(([typ
   type,
   new Map(Object.entries(liste).flatMap(([code, { label }]) => [[normaliser(code), code], [normaliser(label), code]])),
 ]));
+
+// « Salle » : ancien nom de la portée Localisation
+const PORTEES = new Map([
+  ...Object.entries(PORTEE_CONFIG).flatMap(([code, { label }]) => [[normaliser(code), code], [normaliser(label), code]]),
+  ['salle', 'LOCALISATION'],
+]);
 
 const vide = v => v === undefined || v === null || String(v).trim() === '';
 const pad = n => String(n).padStart(2, '0');
@@ -132,6 +142,11 @@ const lireLigne = (brute, colonnes, numero) => {
   else if (duree > DUREE_MAX_MINUTES) erreurs.push('Durée trop longue (7 jours maximum).');
   else if (duree > DUREE_LONGUE_MINUTES) avertissements.push(`Durée de ${Math.floor(duree / 60)} h : à vérifier.`);
 
+  const portee = vide(val('portee')) ? 'POSTE' : PORTEES.get(normaliser(val('portee')));
+  if (!portee) erreurs.push(`Portée « ${txt('portee')} » inconnue (Poste, Localisation, Équipe ou Globale).`);
+  else if (portee === 'LOCALISATION' && !txt('localisation')) erreurs.push('Portée Localisation : la colonne Localisation est obligatoire.');
+  else if (portee === 'EQUIPE' && !txt('equipe')) erreurs.push('Portée Équipe : la colonne Équipe est obligatoire.');
+
   const bloque = lireOuiNon(val('bloque'));
   if (bloque === null) erreurs.push(`« Utilisateur bloqué » doit valoir Oui ou Non (« ${txt('bloque')} »).`);
 
@@ -159,6 +174,9 @@ const lireLigne = (brute, colonnes, numero) => {
       utilisateur_bloque: bloque,
       technicien: txt('technicien'),
       utilisateur: txt('utilisateur'),
+      portee,
+      localisation: portee === 'LOCALISATION' ? txt('localisation') : '',
+      equipe: portee === 'EQUIPE' ? txt('equipe') : '',
     },
   };
 };

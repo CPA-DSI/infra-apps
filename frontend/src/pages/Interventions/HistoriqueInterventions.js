@@ -10,7 +10,7 @@ import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import {
   FaTools, FaPlus, FaSync, FaFileExcel, FaFileImport, FaChevronLeft, FaChevronRight, FaEdit, FaTrash, FaSearch, FaTicketAlt, FaUserSlash, FaLock, FaTimes,
-  FaFileUpload, FaUpload, FaSpinner,
+  FaFileUpload, FaUpload, FaSpinner, FaUsers,
 } from 'react-icons/fa';
 import PageHeader from '../../components/PageHeader/PageHeader';
 import DateRangeFilter from '../../components/DateRangeFilter/DateRangeFilter';
@@ -25,6 +25,7 @@ import { lireLignesImport, lignesAEnvoyer, fusionnerApercu } from './importInter
 import {
   TYPE_CONFIG, INTERVENTION_TYPES, formatDuree, libelleSousType, SOUS_TYPE_NON_PRECISE,
   PRESETS_INTERVENTIONS, plageDepuisUrl, decalerPlage, libellePlage, libellePoint,
+  PORTEE_CONFIG, PORTEES, estCollective, libelleCible,
 } from './interventionConfig';
 import './HistoriqueInterventions.css';
 
@@ -70,6 +71,7 @@ const HistoriqueInterventions = () => {
   // technicien » et « Utilisateurs bloqués » du tableau de bord)
   const [technicien, setTechnicien] = useState(() => searchParams.get('technicien') || '');
   const [source, setSource] = useState('');
+  const [portee, setPortee] = useState('');
   const [bloque, setBloque] = useState(() => searchParams.get('bloque') === '1');
   // Filtres matériel / bénéficiaire initiaux depuis l'URL (panneau « Récurrences » du tableau de bord)
   const [materiel, setMateriel] = useState(() => searchParams.get('materiel') || '');
@@ -99,13 +101,13 @@ const HistoriqueInterventions = () => {
     setLoading(true);
     setError('');
     try {
-      setData(await getInterventions({ debut, fin, types, sousType, technicien, source, bloque, materiel, beneficiaire }));
+      setData(await getInterventions({ debut, fin, types, sousType, technicien, source, bloque, materiel, beneficiaire, portee }));
     } catch (err) {
       setError(err.message || 'Impossible de charger les interventions.');
     } finally {
       setLoading(false);
     }
-  }, [debut, fin, types, sousType, technicien, source, bloque, materiel, beneficiaire]);
+  }, [debut, fin, types, sousType, technicien, source, bloque, materiel, beneficiaire, portee]);
 
   useEffect(() => { charger(); }, [charger]);
 
@@ -126,7 +128,7 @@ const HistoriqueInterventions = () => {
     return liste.filter(it => [
       it.description, it.solution, it.nom_technicien, it.ticket?.numeroTicket, it.materiel?.code_pc,
       it.materiel?.utilisateur, it.local?.nom_local, TYPE_CONFIG[it.type]?.label,
-      libelleSousType(it.type, it.sous_type),
+      libelleSousType(it.type, it.sous_type), it.localisation, it.equipe, estCollective(it.portee) && PORTEE_CONFIG[it.portee]?.label,
     ].some(v => String(v || '').toLowerCase().includes(q)));
   }, [data, recherche]);
 
@@ -272,6 +274,11 @@ const HistoriqueInterventions = () => {
       Solution: it.solution || '',
       'Durée (hh:mm)': it.duree_minutes == null ? '' : formatDuree(it.duree_minutes),
       Technicien: it.nom_technicien || '',
+      // Portée, Localisation et Équipe : relues par l'import (intervention collective)
+      Portée: PORTEE_CONFIG[it.portee]?.label || PORTEE_CONFIG.POSTE.label,
+      Localisation: it.localisation || '',
+      Équipe: it.equipe || '',
+      'PC concernés': estCollective(it.portee) ? it.nb_postes : '',
       Matériel: it.materiel?.code_pc || '',
       // Bénéficiaire « id - nom » (nom connu s'il est l'utilisateur du poste) : relu par l'import
       Utilisateur: it.id_n_beneficiaire == null ? ''
@@ -285,7 +292,7 @@ const HistoriqueInterventions = () => {
     }));
     const ws = XLSX.utils.json_to_sheet(rows);
     // Une largeur par colonne, dans l'ordre de rows
-    ws['!cols'] = [6, 17, 14, 26, 60, 50, 11, 24, 18, 16, 14, 18, 10, 9, 10].map(wch => ({ wch }));
+    ws['!cols'] = [6, 17, 14, 26, 60, 50, 11, 24, 12, 14, 18, 12, 18, 16, 14, 18, 10, 9, 10].map(wch => ({ wch }));
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Interventions');
     const buffer = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
@@ -368,8 +375,13 @@ const HistoriqueInterventions = () => {
     },
     {
       name: 'Matériel', grow: 1.4, sortable: true,
-      selector: r => r.materiel?.code_pc || '',
-      cell: r => (r.materiel ? (
+      selector: r => (estCollective(r.portee) ? libelleCible(r) : r.materiel?.code_pc || ''),
+      cell: r => (estCollective(r.portee) ? (
+        <span className="itv-mat">
+          <strong className="itv-portee-cible"><FaUsers aria-hidden="true" /> {PORTEE_CONFIG[r.portee].label} · {libelleCible(r)}</strong>
+          <small>{r.nb_postes} PC concerné{r.nb_postes > 1 ? 's' : ''}</small>
+        </span>
+      ) : r.materiel ? (
         <span className="itv-mat"><strong>{r.materiel.code_pc || 'Sans code'}</strong><small>{r.materiel.utilisateur}{r.local ? ` · ${r.local.nom_local}` : ''}</small></span>
       ) : <span className="itv-muted">{r.local?.nom_local || '—'}</span>),
     },
@@ -540,6 +552,10 @@ const HistoriqueInterventions = () => {
           <option value="MANUELLE">Saisies</option>
           <option value="IMPORT">Importées</option>
         </select>
+        <select className="itv-select" value={portee} onChange={(e) => setPortee(e.target.value)} aria-label="Portée">
+          <option value="">Toutes portées</option>
+          {PORTEES.map(p => <option key={p} value={p}>{PORTEE_CONFIG[p].label}</option>)}
+        </select>
         <button type="button" aria-pressed={bloque} className={`itv-chip ${bloque ? 'is-active tone--danger' : ''}`} onClick={() => setBloque(b => !b)}>
           <FaUserSlash aria-hidden="true" /> Utilisateur bloqué
         </button>
@@ -558,8 +574,8 @@ const HistoriqueInterventions = () => {
             {libelleBeneficiaire} <FaTimes aria-hidden="true" />
           </button>
         )}
-        {(types.length > 0 || sousType || technicien || source || bloque || materiel || beneficiaire) && (
-          <button type="button" className="itv-link" onClick={() => { setTypes([]); setSousType(''); setTechnicien(''); setSource(''); setBloque(false); setMateriel(''); setBeneficiaire(''); }}>Réinitialiser</button>
+        {(types.length > 0 || sousType || technicien || source || portee || bloque || materiel || beneficiaire) && (
+          <button type="button" className="itv-link" onClick={() => { setTypes([]); setSousType(''); setTechnicien(''); setSource(''); setPortee(''); setBloque(false); setMateriel(''); setBeneficiaire(''); }}>Réinitialiser</button>
         )}
       </div>
 

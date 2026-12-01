@@ -19,7 +19,13 @@
 //  - source = 'IMPORT' ;
 //  - un import ne clôture jamais de ticket (pas de fiche de fermeture créée) ;
 //  - le local vient du poste, comme en saisie (local du fichier prioritaire).
-import { InterventionError, validerChamps, nomTechnicien } from './interventionService.js';
+//  - portée (colonnes Portée / Localisation / Équipe) : une ligne Localisation, Équipe
+//    ou Globale reste une seule intervention ; ses PC concernés sont relevés à
+//    l'import (parc actuel).
+import {
+    InterventionError, validerChamps, nomTechnicien, normaliserPortee, releverPostes,
+    CIBLES, cleLibelle, ciblesCollectives,
+} from './interventionService.js';
 
 export const MAX_LIGNES_IMPORT = 2000;
 export const SOURCE_IMPORT = 'IMPORT';
@@ -54,7 +60,8 @@ const chargerReferences = async (tx, lignes) => {
 
     const personnes = lignes.flatMap(l => [texte(l.technicien), texte(l.utilisateur)]).filter(Boolean);
 
-    const [materiels, locaux, fichesTickets, existantes, fichesPersonnes] = await Promise.all([
+    const avecCible = lignes.some(l => CIBLES[l.portee]);
+    const [materiels, locaux, fichesTickets, existantes, fichesPersonnes, cibles] = await Promise.all([
         codes.length ? tx.materiels.findMany({
             where: { code_pc: { in: codes }, date_suppression: null },
             select: { id_materiels: true, code_pc: true, id_n: true, id_local: true },
@@ -73,6 +80,8 @@ const chargerReferences = async (tx, lignes) => {
             where: { id_n: { not: null }, date_suppression: null },
             select: { id_n: true, utilisateur: true },
         }) : [],
+        // Localisations et équipes du parc : lues seulement si le fichier a des lignes collectives
+        avecCible ? ciblesCollectives(tx) : { localisations: [], equipes: [] },
     ]);
 
     // Comptes existants parmi les personnes citées (poste, numéro ou nom du fichier)
@@ -92,6 +101,11 @@ const chargerReferences = async (tx, lignes) => {
         utilisateurs: new Set(users.map(u => u.id_n)),
         parNom: grouper(fichesPersonnes.filter(f => texte(f.utilisateur)), f => cleNom(f.utilisateur)),
         noms: new Map(fichesPersonnes.filter(f => texte(f.utilisateur)).map(f => [f.id_n, texte(f.utilisateur)])),
+        // Portée -> (libellé normalisé -> libellé exact du parc)
+        cibles: {
+            LOCALISATION: new Map(cibles.localisations.map(l => [cleLibelle(l.libelle), l.libelle])),
+            EQUIPE: new Map(cibles.equipes.map(e => [cleLibelle(e.libelle), e.libelle])),
+        },
     };
 };
 
@@ -123,12 +137,25 @@ const lireLigne = (ligne, refs, idN) => {
         solution: ligne.solution,
         duree_minutes: ligne.duree_minutes,
         utilisateur_bloque: ligne.utilisateur_bloque ?? false,
+        portee: ligne.portee,
+        localisation: ligne.localisation,
+        equipe: ligne.equipe,
     });
     const annee = data.date_intervention.getFullYear();
     if (annee < 2000 || annee > 2100) throw new InterventionError('Date hors plage (2000-2100).');
 
+    const collective = data.portee !== 'POSTE';
     const codePc = texte(ligne.code_pc);
-    if (codePc) {
+    if (collective && (codePc || texte(ligne.utilisateur) || texte(ligne.local))) {
+        avertissements.push('Matériel, utilisateur et local ignorés : intervention collective (Localisation, Équipe ou Globale).');
+    }
+    const cible = CIBLES[data.portee];
+    if (cible && data[cible.champ]) {
+        const libelle = refs.cibles[data.portee].get(cleLibelle(data[cible.champ]));
+        if (!libelle) throw new InterventionError(`${cible.nom} « ${data[cible.champ]} » introuvable dans le parc.`);
+        data[cible.champ] = libelle;
+    }
+    if (codePc && !collective) {
         const trouves = refs.materiels.get(codePc) || [];
         if (!trouves.length) throw new InterventionError(`Matériel « ${codePc} » introuvable.`);
         if (trouves.length > 1) throw new InterventionError(`Matériel « ${codePc} » : plusieurs fiches portent ce code.`);
@@ -140,7 +167,7 @@ const lireLigne = (ligne, refs, idN) => {
 
     // Utilisateur : celui du poste fait foi ; la colonne ne sert qu'à défaut
     const utilisateur = texte(ligne.utilisateur);
-    if (utilisateur) {
+    if (utilisateur && !collective) {
         if (data.id_n_beneficiaire === undefined || data.id_n_beneficiaire === null) {
             data.id_n_beneficiaire = resoudrePersonne(utilisateur, 'Utilisateur', refs);
         } else {
@@ -159,7 +186,7 @@ const lireLigne = (ligne, refs, idN) => {
     }
 
     const local = texte(ligne.local);
-    if (local) {
+    if (local && !collective) {
         const trouves = refs.locaux.get(cleNom(local)) || [];
         if (!trouves.length) throw new InterventionError(`Local « ${local} » introuvable.`);
         if (trouves.length > 1) throw new InterventionError(`Local « ${local} » : plusieurs locaux portent ce nom.`);
@@ -171,6 +198,7 @@ const lireLigne = (ligne, refs, idN) => {
         if (!refs.tickets.has(ticket)) throw new InterventionError(`Ticket « ${ticket} » introuvable.`);
         data.id_ticket = refs.tickets.get(ticket);
     }
+    normaliserPortee(data);
     return { data, avertissements };
 };
 
@@ -237,15 +265,18 @@ export const importerInterventions = async (prisma, lignes, { idN, confirmer = f
         importees = await prisma.$transaction(async (tx) => {
             const noms = new Map();
             for (const id of new Set(aImporter.map(r => r.data.id_technicien))) noms.set(id, await nomTechnicien(tx, id));
-            const { count } = await tx.intervention.createMany({
-                data: aImporter.map(r => ({
-                    ...r.data,
-                    source: SOURCE_IMPORT,
-                    cloture_ticket: false,
-                    nom_technicien: noms.get(r.data.id_technicien),
-                })),
-            });
-            return count;
+            const donnees = aImporter.map(r => ({
+                ...r.data,
+                source: SOURCE_IMPORT,
+                cloture_ticket: false,
+                nom_technicien: noms.get(r.data.id_technicien),
+            }));
+            // Interventions sur un poste en une requête ; les collectives une à une,
+            // pour relever leurs PC concernés
+            const { count } = await tx.intervention.createMany({ data: donnees.filter(d => d.portee === 'POSTE') });
+            const collectives = donnees.filter(d => d.portee !== 'POSTE');
+            for (const d of collectives) await releverPostes(tx, await tx.intervention.create({ data: d }));
+            return count + collectives.length;
         });
     }
 

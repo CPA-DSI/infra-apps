@@ -108,6 +108,7 @@ model Materiels {
   ecran_actuel      Ecran?
   affectations      AffectationMateriel[]
   interventions     Intervention[]
+  interventions_collectives InterventionMateriel[]
 
   @@map("materiels")
 }
@@ -531,11 +532,19 @@ model PieceJointe {
 // ticket, index unique partiel créé par la migration intervention_solution_cloture,
 // non représentable ici). Sa solution, sa durée et sa date sont recopiées dans
 // tickets_fermeture. À la réouverture du ticket, elle est gardée (cloture_ticket = false).
+// portee : POSTE (un matériel, ou aucun), LOCALISATION (localisation, libellé de
+// materiels.salle : BNI1, BNI2...), EQUIPE (equipe, libellé de materiels.equipe)
+// ou GLOBALE (tout le parc). Une intervention collective reste
+// une seule ligne (comptée une fois dans les statistiques) ; ses PC concernés sont
+// figés à l'enregistrement dans intervention_materiels.
 model Intervention {
   id_intervention    Int              @id @default(autoincrement())
   date_intervention  DateTime         @db.Timestamp(6)
   duree_minutes      Int?
   type               InterventionType
+  portee             InterventionPortee @default(POSTE)
+  localisation       String?          @db.VarChar(200)
+  equipe             String?          @db.VarChar(200)
   // Sous-type (Dépannage / Installation uniquement) : code de SOUS_TYPES dans
   // services/interventionService.js ; null = non précisé
   sous_type          String?          @db.VarChar(40)
@@ -559,12 +568,27 @@ model Intervention {
   materiel           Materiels?       @relation(fields: [id_materiels], references: [id_materiels], onDelete: SetNull)
   ticket             Ticket?          @relation(fields: [id_ticket], references: [idTicket], onDelete: SetNull)
   local              Locaux?          @relation(fields: [id_local], references: [id_local], onDelete: SetNull)
+  postes             InterventionMateriel[]
 
   @@index([date_intervention(sort: Desc)])
   @@index([id_technicien])
   @@index([id_materiels])
   @@index([id_ticket])
   @@map("interventions")
+}
+
+// PC concernés par une intervention collective (portée LOCALISATION, EQUIPE ou GLOBALE),
+// relevés à l'enregistrement : un PC qui change ensuite de salle ou d'équipe garde
+// son historique exact.
+model InterventionMateriel {
+  id_intervention Int
+  id_materiels    Int
+  intervention    Intervention @relation(fields: [id_intervention], references: [id_intervention], onDelete: Cascade)
+  materiel        Materiels    @relation(fields: [id_materiels], references: [id_materiels], onDelete: Cascade)
+
+  @@id([id_intervention, id_materiels])
+  @@index([id_materiels])
+  @@map("intervention_materiels")
 }
 
 // ──────────────────────────────────────────────
@@ -591,6 +615,13 @@ enum InterventionType {
   DEMENAGEMENT
   PRESTATAIRE
   AUTRE
+}
+
+enum InterventionPortee {
+  POSTE
+  LOCALISATION
+  EQUIPE
+  GLOBALE
 }
 
 enum Priority {

@@ -747,3 +747,16 @@
 @media (max-width: 768px) {
     .page-interventions .itv-import-preview-wrap { max-height: 150px; }
 }
+
+/* Portée de l'intervention (formulaire) et cible d'une intervention collective (tableau) */
+.page-interventions .itv-portee {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.page-interventions .itv-portee-cible {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}

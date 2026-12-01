@@ -5,9 +5,11 @@ import { apiClient, getErrorMessage } from './client';
 // Réponse : { periode, debut, fin, stats, interventions }.
 // materiel / beneficiaire : liens « Récurrences » du tableau de bord.
 // Période : { periode, date } (jour / mois / année) ou plage libre { debut, fin } ('YYYY-MM-DD', incluses)
-export const getInterventions = async ({ periode, date, debut, fin, types, sousType, technicien, source, bloque, materiel, beneficiaire } = {}) => {
+// portee : 'POSTE' | 'LOCALISATION' | 'EQUIPE' | 'GLOBALE'
+export const getInterventions = async ({ periode, date, debut, fin, types, sousType, technicien, source, bloque, materiel, beneficiaire, portee } = {}) => {
   try {
     const params = debut || fin ? { debut, fin } : { periode, date };
+    if (portee) params.portee = portee;
     if (types?.length) params.types = types.join(',');
     if (sousType) params.sous_type = sousType;
     if (technicien) params.technicien = technicien;
@@ -28,6 +30,17 @@ export const getInterventions = async ({ periode, date, debut, fin, types, sousT
 export const getInterventionStats = async ({ periode, date }) => {
   try {
     const response = await apiClient.get('/interventions/stats', { params: { periode, date } });
+    return response.data;
+  } catch (error) {
+    throw new Error(getErrorMessage(error));
+  }
+};
+
+// Cibles d'une intervention collective (libelle = valeur de materiels.salle ou equipe) :
+// { localisations: [{ libelle, postes }], equipes: [{ libelle, postes }], total }
+export const getCiblesInterventions = async () => {
+  try {
+    const response = await apiClient.get('/interventions/cibles');
     return response.data;
   } catch (error) {
     throw new Error(getErrorMessage(error));

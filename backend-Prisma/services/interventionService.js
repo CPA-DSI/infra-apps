@@ -7,6 +7,19 @@ import { nomAuteurCommentaire } from './ticketService.js';
 export const INTERVENTION_TYPES = ['DEPANNAGE', 'INSTALLATION', 'PREVENTIF', 'DEMENAGEMENT', 'PRESTATAIRE', 'AUTRE'];
 export const PERIODES = ['jour', 'mois', 'annee'];
 
+// Portée : POSTE (un matériel, ou aucun), LOCALISATION (libellé de materiels.salle :
+// BNI1, BNI2...), EQUIPE (libellé de materiels.equipe) ou GLOBALE (tout le parc).
+// Une intervention collective est une seule ligne ; ses PC concernés sont relevés
+// dans intervention_materiels.
+export const PORTEES = ['POSTE', 'LOCALISATION', 'EQUIPE', 'GLOBALE'];
+export const CIBLE_MAX = 200;
+
+// Portées visant un libellé du parc : champ de l'intervention, colonne de materiels, nom affiché
+export const CIBLES = {
+    LOCALISATION: { champ: 'localisation', colonne: 'salle', nom: 'Localisation', article: 'la localisation' },
+    EQUIPE: { champ: 'equipe', colonne: 'equipe', nom: 'Équipe', article: "l'équipe" },
+};
+
 // Sous-types par type (liste validée par la DSI, identique à SOUS_TYPE_CONFIG
 // côté frontend). Les autres types n'ont pas de sous-type.
 export const SOUS_TYPES = {
@@ -118,9 +131,19 @@ export const validerChamps = (body) => {
     const duree = entierOptionnel(body.duree_minutes, 'duree_minutes');
     if (duree !== null && duree > DUREE_MAX_MINUTES) throw new InterventionError('Durée trop longue (7 jours maximum).');
 
+    const portee = body.portee === undefined || body.portee === null || body.portee === '' ? 'POSTE' : body.portee;
+    if (!PORTEES.includes(portee)) throw new InterventionError(`Portée invalide (attendu : ${PORTEES.join(', ')}).`);
+    const libelles = Object.fromEntries(Object.values(CIBLES).map(({ champ, nom }) => {
+        const v = typeof body[champ] === 'string' ? body[champ].trim() : '';
+        if (v.length > CIBLE_MAX) throw new InterventionError(`${nom} : ${CIBLE_MAX} caractères maximum.`);
+        return [champ, v || null];
+    }));
+
     return {
         date_intervention: date,
         type: body.type,
+        portee,
+        ...libelles,
         sous_type: lireSousType(body.type, body.sous_type),
         description,
         solution: solution || null,
@@ -132,6 +155,86 @@ export const validerChamps = (body) => {
         id_n_beneficiaire: entierOptionnel(body.id_n_beneficiaire, 'id_n_beneficiaire'),
     };
 };
+
+// Cohérence des champs avec la portée, une fois matériel / local connus (saisie
+// et import). Une intervention collective n'a ni matériel, ni bénéficiaire, ni
+// local ; LOCALISATION et EQUIPE exigent leur libellé, les autres sont vidés.
+export const normaliserPortee = (data) => {
+    const cible = CIBLES[data.portee];
+    for (const { champ } of Object.values(CIBLES)) {
+        if (champ !== cible?.champ) data[champ] = null;
+    }
+    if (data.portee === 'POSTE') return data;
+    data.id_materiels = null;
+    data.id_n_beneficiaire = null;
+    data.id_local = null;
+    if (cible && !data[cible.champ]) throw new InterventionError(`Choisissez ${cible.article} concernée.`);
+    return data;
+};
+
+// PC en service (fiches non supprimées, hors postes vides)
+const PC_EN_SERVICE = { date_suppression: null, est_vide: false };
+
+// PC visés par une intervention collective ; null pour la portée POSTE (le matériel suffit).
+const wherePostes = (it) => {
+    const cible = CIBLES[it.portee];
+    if (cible) return { ...PC_EN_SERVICE, [cible.colonne]: it[cible.champ] };
+    if (it.portee === 'GLOBALE') return PC_EN_SERVICE;
+    return null;
+};
+
+export const cleLibelle = v => String(v ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+
+// Libellés distincts d'une colonne (salle, equipe) parmi les PC en service, avec leur nombre de PC
+const libellesDuParc = async (tx, colonne) => {
+    const groupes = await tx.materiels.groupBy({
+        by: [colonne], where: PC_EN_SERVICE, _count: { _all: true },
+    });
+    return groupes
+        .filter(g => g[colonne]?.trim())
+        .map(g => ({ libelle: g[colonne], postes: g._count._all }))
+        .sort((a, b) => a.libelle.localeCompare(b.libelle, 'fr'));
+};
+
+// Libellé saisi (localisation ou équipe) -> libellé exact du parc (casse et espaces
+// ignorés), ou InterventionError si aucun PC en service ne le porte.
+export const resoudreCible = async (tx, data) => {
+    const cible = CIBLES[data.portee];
+    if (!cible) return data;
+    const trouve = (await libellesDuParc(tx, cible.colonne)).find(l => cleLibelle(l.libelle) === cleLibelle(data[cible.champ]));
+    if (!trouve) throw new InterventionError(`${cible.nom} « ${data[cible.champ]} » introuvable dans le parc.`);
+    data[cible.champ] = trouve.libelle;
+    return data;
+};
+
+// Relève les PC concernés par une intervention collective (remplace la liste
+// précédente ; vide pour la portée POSTE). Renvoie le nombre de PC relevés.
+export const releverPostes = async (tx, it) => {
+    await tx.interventionMateriel.deleteMany({ where: { id_intervention: it.id_intervention } });
+    const where = wherePostes(it);
+    if (!where) return 0;
+    const postes = await tx.materiels.findMany({ where, select: { id_materiels: true } });
+    if (!postes.length) return 0;
+    const { count } = await tx.interventionMateriel.createMany({
+        data: postes.map(p => ({ id_intervention: it.id_intervention, id_materiels: p.id_materiels })),
+    });
+    return count;
+};
+
+// Cibles proposées par le formulaire : localisations et équipes avec leur nombre
+// de PC en service, et le total du parc (portée GLOBALE).
+export const ciblesCollectives = async (tx) => {
+    const [localisations, equipes, total] = await Promise.all([
+        libellesDuParc(tx, 'salle'),
+        libellesDuParc(tx, 'equipe'),
+        tx.materiels.count({ where: PC_EN_SERVICE }),
+    ]);
+    return { localisations, equipes, total };
+};
+
+// Identifiants des PC concernés : les PC relevés (collective) ou le matériel (POSTE).
+// it.postes : [{ id_materiels, materiel?: { id_n } }] (relation intervention_materiels).
+export const idsPostes = it => (it.postes?.length ? it.postes.map(p => p.id_materiels) : (it.id_materiels ? [it.id_materiels] : []));
 
 // Clôture du ticket lié depuis une intervention (case « Clôturer le ticket ») :
 // même résultat qu'une fermeture depuis la page Tickets (fiche de fermeture,
@@ -322,8 +425,9 @@ export const serieInterventions = (interventions, periode, debut) => {
 
 // Interventions où l'utilisateur n'a pas pu travailler :
 //  - interventions_bloquantes : nombre d'interventions cochées
-//  - utilisateurs_bloques : personnes distinctes (id_n_beneficiaire) ; une intervention
-//    bloquante sans bénéficiaire renseigné compte pour une personne à part
+//  - utilisateurs_bloques : personnes distinctes (id_n_beneficiaire, ou utilisateurs
+//    des PC relevés d'une intervention collective) ; une intervention bloquante sans
+//    personne connue compte pour une personne à part
 //  - temps_bloque : durée cumulée de ces interventions (minutes)
 export const resumeBlocages = (interventions) => {
     const beneficiaires = new Set();
@@ -334,8 +438,11 @@ export const resumeBlocages = (interventions) => {
         if (!it.utilisateur_bloque) continue;
         bloquantes += 1;
         tempsBloque += it.duree_minutes || 0;
-        if (it.id_n_beneficiaire === null || it.id_n_beneficiaire === undefined) sansBeneficiaire += 1;
-        else beneficiaires.add(it.id_n_beneficiaire);
+        const personnes = it.id_n_beneficiaire !== null && it.id_n_beneficiaire !== undefined
+            ? [it.id_n_beneficiaire]
+            : (it.postes || []).map(p => p.materiel?.id_n).filter(n => n !== null && n !== undefined);
+        if (!personnes.length) sansBeneficiaire += 1;
+        else personnes.forEach(n => beneficiaires.add(n));
     }
     return {
         interventions_bloquantes: bloquantes,
@@ -400,6 +507,7 @@ export const nommerRecurrences = async (tx, stats) => {
 // grille : découpage du graphique (par défaut celui de la période jour / mois / année)
 export const statistiques = (interventions, periode, debut, grille = grillePeriode(periode, debut)) => {
     const parType = Object.fromEntries(INTERVENTION_TYPES.map(t => [t, 0]));
+    const parPortee = Object.fromEntries(PORTEES.map(p => [p, 0]));
     // Types à sous-types : nombre par sous-type, NON_PRECISE pour ceux sans sous-type
     const parSousType = Object.fromEntries(Object.entries(SOUS_TYPES)
         .map(([t, liste]) => [t, Object.fromEntries([...liste, SOUS_TYPE_NON_PRECISE].map(s => [s, 0]))]));
@@ -423,12 +531,14 @@ export const statistiques = (interventions, periode, debut, grille = grillePerio
             dureesType[it.type].n += 1;
         }
         parType[it.type] += 1;
+        parPortee[it.portee || 'POSTE'] += 1;
         if (parSousType[it.type]) {
             const cleSousType = it.sous_type in parSousType[it.type] ? it.sous_type : SOUS_TYPE_NON_PRECISE;
             parSousType[it.type][cleSousType] += 1;
         }
         dureeTotale += duree;
-        if (it.id_materiels) materiels.add(it.id_materiels);
+        // Une intervention collective compte une fois, chacun de ses PC une fois
+        idsPostes(it).forEach(id => materiels.add(id));
         const cle = it.id_technicien ?? 'aucun';
         const tech = parTechnicien.get(cle) || { id_technicien: it.id_technicien, nom: it.nom_technicien || 'Non renseigné', total: 0, duree: 0 };
         tech.total += 1;
@@ -445,6 +555,7 @@ export const statistiques = (interventions, periode, debut, grille = grillePerio
         depuis_tickets: interventions.filter(it => it.source === 'TICKET').length,
         ...resumeBlocages(interventions),
         par_type: parType,
+        par_portee: parPortee,
         par_sous_type: parSousType,
         duree_moyenne_par_type: Object.fromEntries(Object.entries(dureesType)
             .map(([t, { duree, n }]) => [t, n ? Math.round(duree / n) : null])),
