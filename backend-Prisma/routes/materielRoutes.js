@@ -7,6 +7,7 @@ import { authenticateToken, ensureActiveUser, requireRole } from '../middleware/
 import { UserRole } from '../constants/roles.js';
 import { sendError } from '../middleware/errorHandler.js';
 import { construireEtatParc } from '../services/etatParcService.js';
+import { construireDisques } from '../services/disquesService.js';
 
 const router = express.Router();
 
@@ -96,6 +97,20 @@ router.get('/etat-parc', async (req, res) => {
         res.json(construireEtatParc(postes));
     } catch (error) {
         sendError(res, error, 'GET /api/materiels/etat-parc', "Erreur serveur lors du calcul de l'état du parc.");
+    }
+});
+
+// Route GET /api/materiels/disques
+// Disques SSD / HDD des postes réels, lus dans leurs caractéristiques.
+router.get('/disques', async (req, res) => {
+    try {
+        const postes = await prisma.materiels.findMany({
+            where: { date_suppression: null, est_vide: false },
+            select: { id_materiels: true, id_n: true, utilisateur: true, code_pc: true, equipe: true, caracteristiques: true },
+        });
+        res.json(construireDisques(postes));
+    } catch (error) {
+        sendError(res, error, 'GET /api/materiels/disques', 'Erreur serveur lors du calcul des disques SSD / HDD.');
     }
 });
 

@@ -1,0 +1,57 @@
+/* ============================================
+   DashboardDisques — complète les styles dparc-* (DashboardParc.css).
+   ============================================ */
+
+.ddisq-config-icone {
+  color: var(--dash-text-sub);
+}
+
+.ddisq-alerte .dparc-indicateur-icone {
+  color: var(--color-warning);
+}
+
+.ddisq-legende {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  margin-bottom: 4px;
+  color: var(--dash-text);
+  font-size: 0.8125rem;
+}
+
+.ddisq-legende-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ddisq-pastille {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.ddisq-legende-aide {
+  margin: 0 0 0 auto;
+}
+
+.ddisq-graphique {
+  min-height: 220px;
+}
+
+.ddisq-verifier {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  color: var(--color-warning);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+@media (max-width: 768px) {
+  .ddisq-legende-aide {
+    margin-left: 0;
+  }
+}

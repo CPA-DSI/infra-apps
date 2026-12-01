@@ -6,6 +6,7 @@ import './Home.css';
 import DashboardMarque from './DashboardMarque.js';
 import DashboardEcran from './DashboardEcran.js';
 import DashboardParc from './DashboardParc.js';
+import DashboardDisques from './DashboardDisques.js';
 import DashboardDocuments from './DashboardDocuments.js';
 import CountEquipe from './CountEquipe.js';
 import MailChartFromAPI from '../MailInfo/MailChartFromAPI.js';
@@ -93,6 +94,14 @@ const Home = () => {
         <div className="home-card home-card--bare">
           <div className="home-card-content">
             <DashboardParc />
+          </div>
+        </div>
+      </div>
+
+      <div className="home-grid">
+        <div className="home-card home-card--bare">
+          <div className="home-card-content">
+            <DashboardDisques />
           </div>
         </div>
       </div>

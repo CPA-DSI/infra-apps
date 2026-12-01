@@ -62,6 +62,15 @@ export const fetchEquipeDetails = async () => {
   }
 };
 
+export const fetchDisques = async () => {
+  try {
+    const response = await apiClient.get('/materiels/disques');
+    return response.data;
+  } catch (error) {
+    throw new Error(getErrorMessage(error));
+  }
+};
+
 export const fetchEtatParc = async () => {
   try {
     const response = await apiClient.get('/materiels/etat-parc');
