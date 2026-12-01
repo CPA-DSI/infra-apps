@@ -402,9 +402,15 @@ router.put('/:id', authenticateToken, ensureActiveUser, requirePermission(PERMIS
             return res.status(403).json({ error: "Vous ne pouvez pas modifier votre propre rôle ou statut." });
         }
 
+        // Les e-mails ne sont synchronisés que si le corps les mentionne : une mise à
+        // jour partielle ({ role } seul, par exemple) ne doit pas effacer ceux du compte.
+        const emailsProvided = emails !== undefined || email_1 !== undefined || email_2 !== undefined;
+
         let desiredEmails = [];
 
-        if (Array.isArray(emails) && emails.length > 0) {
+        if (!emailsProvided) {
+            desiredEmails = [];
+        } else if (Array.isArray(emails) && emails.length > 0) {
             desiredEmails = emails
                 .filter(e => e.email && e.email.trim())
                 .map((e, idx) => ({
@@ -438,8 +444,16 @@ router.put('/:id', authenticateToken, ensureActiveUser, requirePermission(PERMIS
         const defaultPasswordEnc = encryptSecret('123456');
 
         const currentEmails = currentUser.emails || [];
+
+        // Un compte sans e-mail ne peut plus se connecter : on refuse de tout retirer.
+        if (emailsProvided && hashedEmails.length === 0 && currentEmails.length > 0) {
+            return res.status(400).json({ error: "L'utilisateur doit garder au moins une adresse e-mail." });
+        }
+
         const desiredEmailValues = hashedEmails.map(e => e.email);
-        const toDelete = currentEmails.filter(e => !desiredEmailValues.includes(e.email));
+        const toDelete = emailsProvided
+            ? currentEmails.filter(e => !desiredEmailValues.includes(e.email))
+            : [];
 
         // Suppression des emails retirés + mise à jour du compte dans une même transaction
         const updated = await prisma.$transaction(async (tx) => {
