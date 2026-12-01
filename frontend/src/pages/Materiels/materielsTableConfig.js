@@ -31,6 +31,14 @@ export const etatPhysiqueOptions = ETATS_PHYSIQUES.map(etat => ({
 export const SYSTEMES = ['Windows 10', 'Windows 11', 'Autre'];
 export const systemeOptions = SYSTEMES.map(systeme => ({ value: systeme, label: systeme }));
 
+// Badges de système dans le tableau : Windows 10 n'est plus mis à jour
+// (octobre 2025), d'où la tonalité d'alerte.
+export const systemeConfig = {
+    'Windows 11': { tone: 'success', windows: true, aide: 'Windows 11' },
+    'Windows 10': { tone: 'warning', windows: true, aide: 'Windows 10 : plus mis à jour depuis octobre 2025' },
+    'Autre':      { tone: 'neutral', windows: false, aide: 'Autre système' },
+};
+
 // Statut d'un poste, déduit de l'affectation (cf. getStatut dans Materiels.js).
 export const statutConfig = {
     'Affecté':    { emoji: '👤' },

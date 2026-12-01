@@ -83,6 +83,12 @@
     transition: var(--transition-base);
 }
 
+/* Badge du système (Windows 10 / 11, Autre) : nom affiché tel quel, sur une ligne. */
+.page-materiels .mat-systeme-badge {
+    text-transform: none;
+    white-space: nowrap;
+}
+
 .page-materiels .mat-status-emoji {
     font-size: 0.8rem;
 }

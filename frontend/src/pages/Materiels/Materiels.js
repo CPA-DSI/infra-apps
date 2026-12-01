@@ -7,7 +7,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { hasPermission, canViewAllMateriels, PERMISSIONS } from '../../config/api';
 import { apiClient } from '../../services/api';
 import { Button, Form, InputGroup, Spinner, Card, Alert, Tabs, Tab } from 'react-bootstrap';
-import { FaEye, FaEdit, FaTrash, FaFileExcel, FaSearch, FaSync, FaTimes, FaDesktop, FaFileImport, FaPlus, FaFileUpload, FaHistory, FaInbox, FaUsers, FaMapMarkerAlt, FaCalendarAlt, FaUserCircle, FaBatteryFull, FaTags, FaTrashRestore } from 'react-icons/fa';
+import { FaEye, FaEdit, FaTrash, FaFileExcel, FaSearch, FaSync, FaTimes, FaDesktop, FaFileImport, FaPlus, FaFileUpload, FaHistory, FaInbox, FaUsers, FaMapMarkerAlt, FaCalendarAlt, FaUserCircle, FaBatteryFull, FaTags, FaTrashRestore, FaWindows } from 'react-icons/fa';
 /// --- Importations des Modales ---
 import AddModal from './AddModal';
 import DetailsModal from './DetailsModal';
@@ -21,7 +21,7 @@ import DateRangeFilter, { EMPTY_RANGE, isRangeActive, matchesDateRange } from '.
 import PageHeader from '../../components/PageHeader/PageHeader';
 import ExcelImportPanel from '../../components/ExcelImportPanel/ExcelImportPanel';
 import { paginationOptions } from '../../styles/dataTableTheme';
-import { materielsTableStyles, statusConfig, statutConfig, ETATS_PHYSIQUES } from './materielsTableConfig';
+import { materielsTableStyles, statusConfig, statutConfig, systemeConfig, ETATS_PHYSIQUES } from './materielsTableConfig';
 import { toneClass } from '../../utils/tones';
 import { useMaterielImportExport } from './useMaterielImportExport';
 
@@ -294,6 +294,18 @@ const renderStatus = useCallback((row) => {
         );
 }, []);
 
+const renderSysteme = useCallback((row) => {
+        const config = row.systeme && systemeConfig[row.systeme];
+        if (!config) return <span className="text-muted" title="Système non renseigné">—</span>;
+        const Icone = config.windows ? FaWindows : FaDesktop;
+        return (
+            <span className={`mat-status-badge mat-systeme-badge ${toneClass(config.tone)}`} title={config.aide}>
+                <Icone aria-hidden="true" />
+                {row.systeme}
+            </span>
+        );
+}, []);
+
 const renderDocumentsCount = useCallback((row) => {
         const count = row.documents_count || 0;
         return (
@@ -374,10 +386,11 @@ const columns = useMemo(() => [
     { name: 'Marque', cell: renderMarque, ignoreRowClick: true, allowOverflow: true, button: true, sortable: true, width: '100px', grow: 0 },
     { name: 'Caractéristiques', selector: row => row.caracteristiques, minWidth: '300px', grow: 3 },
     { name: 'État', selector: row => row.etat_pc, sortable: true, grow: 1, center: true, cell: renderStatus },
+    { name: 'Système', selector: row => row.systeme || '', sortable: true, width: '130px', grow: 0, center: true, cell: renderSysteme },
     { name: 'Local(s)', selector: row => row.nom_local || 'Non attribué', sortable: true, minWidth: '90px', grow: 1 },
     { name: 'Nb Doc.', selector: row => row.documents_count, sortable: true, minWidth: '80px', grow: 1, center: true, cell: renderDocumentsCount, ignoreRowClick: true, allowOverflow: true, button: true },
     { name: 'Actions', cell: renderActions, ignoreRowClick: true, allowOverflow: true, button: true, width: '130px', grow: 0, center: true },
-], [formatDate, renderMarque, renderStatus, renderDocumentsCount, renderActions]);
+], [formatDate, renderMarque, renderStatus, renderSysteme, renderDocumentsCount, renderActions]);
 
 // --- Carte matériel (vue en cartes, rôle USER) ---
 const renderMaterielCard = useCallback((row) => (

@@ -17,6 +17,20 @@ export const PRIORITES = ['remplacer', 'remplacer_ensuite', 'migrer_win11', 'met
 export const SYSTEMES = ['Windows 10', 'Windows 11', 'Autre'];
 export const WINDOWS_10 = 'Windows 10';
 export const WINDOWS_11 = 'Windows 11';
+export const SYSTEME_AUTRE = 'Autre';
+
+// Valeur libre (import Excel : « Win 10 », « W11 », « Windows 10 Pro »,
+// « Linux »...) ramenée à une valeur de SYSTEMES ; null si vide.
+export const normaliserSysteme = (valeur) => {
+    const texte = valeur === undefined || valeur === null ? '' : String(valeur).trim();
+    if (!texte) return null;
+    const exacte = SYSTEMES.find(s => s.toLowerCase() === texte.toLowerCase());
+    if (exacte) return exacte;
+    const version = texte.match(/^(?:(?:microsoft\s*)?(?:windows|win|w)\s*-?\s*)?(10|11)\b/i);
+    if (version) return version[1] === '10' ? WINDOWS_10 : WINDOWS_11;
+    return SYSTEME_AUTRE;
+};
+
 // Intel de 12e génération ou plus : vendu avec Windows 11 (fin 2021 et après).
 export const GENERATION_LIVREE_WIN11 = 12;
 

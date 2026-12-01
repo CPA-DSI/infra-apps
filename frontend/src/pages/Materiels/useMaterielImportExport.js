@@ -15,7 +15,7 @@ const normalizeCell = (val) => {
 };
 
 // parseExcelFile avec date_ecran
-const parseExcelFile = async (file) => {
+export const parseExcelFile = async (file) => {
     const arrayBuffer = await file.arrayBuffer();
     const workbook = XLSX.read(arrayBuffer, { type: 'array', cellDates: true });
     const firstSheetName = workbook.SheetNames?.[0];
@@ -227,6 +227,13 @@ const parseExcelFile = async (file) => {
             'Battery', 'battery', 'État batterie'
         ]));
 
+        // Valeur libre (« Win 10 », « W11 »...) : ramenée à Windows 10 / 11 /
+        // Autre par le serveur ; vide = valeur en base conservée.
+        const systeme = normalizeCell(getByKeys(r, [
+            'Système', 'Systeme', 'systeme', 'OS', 'os',
+            "Système d'exploitation", "Systeme d'exploitation", 'Windows',
+        ]));
+
         const commentaire = normalizeCell(getByKeys(r, [
             'Commentaire', 'commentaire', 'Notes', 'notes',
             'Remarque', 'remarque', 'Observations', 'observations'
@@ -238,7 +245,7 @@ const parseExcelFile = async (file) => {
         ]));
 
         return {
-            utilisateur, id_n, equipe, date_pc, date_ecran, caracteristiques, code_pc, ecran, code_ecran, hdmi, clavier, lan, usb, etat_pc, salle, mdp_pc, mdp_admin, etat_batterie, commentaire, id_local
+            utilisateur, id_n, equipe, date_pc, date_ecran, caracteristiques, code_pc, ecran, code_ecran, hdmi, clavier, lan, usb, etat_pc, salle, mdp_pc, mdp_admin, etat_batterie, systeme, commentaire, id_local
         };
     });
 
@@ -249,10 +256,10 @@ const MATERIEL_EXPORT_COLUMNS = [
     { wch: 12 }, { wch: 20 }, { wch: 15 }, { wch: 15 }, { wch: 15 }, { wch: 15 },
     { wch: 40 }, { wch: 15 }, { wch: 15 }, { wch: 15 }, { wch: 10 }, { wch: 10 },
     { wch: 10 }, { wch: 10 }, { wch: 15 }, { wch: 20 }, { wch: 20 }, { wch: 20 },
-    { wch: 20 }, { wch: 30 },
+    { wch: 20 }, { wch: 14 }, { wch: 30 },
 ];
 
-const toExportRow = (item) => ({
+export const toExportRow = (item) => ({
     "Site": item.nom_local,
     "Utilisateur": item.utilisateur,
     "N° Matricule": item.id_n,
@@ -272,6 +279,7 @@ const toExportRow = (item) => ({
     "Password_Local": item.mdp_pc,
     "Password_Admin": item.mdp_admin,
     "Etat de la batterie": item.etat_batterie,
+    "Système": item.systeme,
     "Commentaire": item.commentaire,
 });
 

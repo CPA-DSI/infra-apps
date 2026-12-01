@@ -19,8 +19,8 @@ vi.mock('../../services/api', async (importOriginal) => {
 
 // Deux postes : celui de l'utilisateur connecté (matricule 10) et un autre
 const POSTES = [
-  { id_materiels: 1, id_n: 10, utilisateur: 'Alice', equipe: 'Compta', code_pc: 'PC-ALICE', caracteristiques: 'Config-Alice' },
-  { id_materiels: 2, id_n: 20, utilisateur: 'Bob', equipe: 'RH', code_pc: 'PC-BOB', caracteristiques: 'Config-Bob' },
+  { id_materiels: 1, id_n: 10, utilisateur: 'Alice', equipe: 'Compta', code_pc: 'PC-ALICE', caracteristiques: 'Config-Alice', systeme: 'Windows 10' },
+  { id_materiels: 2, id_n: 20, utilisateur: 'Bob', equipe: 'RH', code_pc: 'PC-BOB', caracteristiques: 'Config-Bob', systeme: 'Windows 11' },
 ];
 
 const afficherAvecLeRole = async (role) => {
@@ -41,6 +41,16 @@ describe('Materiels : droits de l\'interface', () => {
     expect(screen.getAllByText(/Config-Bob/).length).toBeGreaterThan(0);
     BOUTONS_GESTION.forEach((nom) => expect(screen.getByRole('button', { name: nom })).toBeInTheDocument());
     expect(screen.getAllByRole('button', { name: 'Modifier' }).length).toBeGreaterThan(0);
+  });
+
+  test('le tableau affiche le système avec son badge (Windows 10 signalé)', async () => {
+    await afficherAvecLeRole('IT_ADMIN');
+
+    expect(screen.getByRole('columnheader', { name: /Système/ })).toBeInTheDocument();
+    const win10 = screen.getByTitle('Windows 10 : plus mis à jour depuis octobre 2025');
+    expect(win10).toHaveTextContent('Windows 10');
+    expect(win10.className).toContain('tone--warning');
+    expect(screen.getByTitle('Windows 11').className).toContain('tone--success');
   });
 
   test('USER ne voit que son poste, sans bouton de gestion', async () => {

@@ -6,6 +6,7 @@ import prisma from '../prismaClient.js';
 import { describeRowError } from '../middleware/errorHandler.js';
 import bcrypt from 'bcryptjs';
 import { ETAT_PAR_DEFAUT, ETATS_STATUT_RETIRES, ouvrirAffectationInitiale, rattacherEcranParCode } from './affectationService.js';
+import { analyserCaracteristiques, deduireSysteme, normaliserSysteme } from './etatParcService.js';
 import {
     validateDate,
     convertBoolean,
@@ -25,6 +26,9 @@ export class ImportError extends Error {
 }
 
 const BCRYPT_ROUNDS = 10;
+
+// Système d'une fiche importée sans colonne Système, déduit de son processeur.
+const systemeDeduit = (data) => deduireSysteme(analyserCaracteristiques(data.caracteristiques));
 
 // Mot de passe par défaut attribué à tous les utilisateurs créés par import (cf. usersRoutes.js
 // qui applique la même convention pour la création manuelle). L'utilisateur doit le changer à la
@@ -478,6 +482,13 @@ export async function importMateriels(items, idNAuteur) {
             const mdp_admin = cleanString(findFieldValue(item, allKeys, ['Password_Admin', 'Password Admin', 'password_admin', 'mdp_admin', 'MdpAdmin']));
             const etat_batterie = cleanString(findFieldValue(item, allKeys, ['Etat de la batterie', 'État de la batterie', 'etat_batterie', 'EtatBatterie', 'Battery', 'Etat de la battérie']));
             const commentaire = cleanString(findFieldValue(item, allKeys, ['Commentaire', 'commentaire', 'Comment', 'Remarque']));
+            // Système (Windows 10 / 11 / Autre). Colonne absente ou vide =>
+            // undefined : une valeur déjà en base est gardée ; sinon le système
+            // est déduit du processeur (cf. systemeDeduit).
+            const systemeLu = normaliserSysteme(findFieldValue(item, allKeys, [
+                'Système', 'Systeme', 'systeme', 'OS', 'Système d\'exploitation', 'Systeme d\'exploitation', 'Windows',
+            ]));
+            const systeme = systemeLu ?? undefined;
 
             // Est actif : colonne absente/vide => undefined. Prisma ignore alors
             // le champ : défaut true à la création, valeur inchangée en mise à
@@ -502,6 +513,7 @@ export async function importMateriels(items, idNAuteur) {
                 mdp_pc: truncate(mdp_pc, 200),
                 mdp_admin: truncate(mdp_admin, 200),
                 etat_batterie: truncate(etat_batterie, 200),
+                systeme,
                 commentaire,
                 id_marque: idMarque,
                 id_local: idLocal,
@@ -564,9 +576,11 @@ export async function importMateriels(items, idNAuteur) {
         }
     }
 
-    // Une fiche créée sans état reçoit l'état par défaut.
+    // Une fiche créée sans état reçoit l'état par défaut, et sans système le
+    // système déduit de son processeur.
     for (const row of rowsACreer) {
         if (row.data.etat_pc === undefined) row.data.etat_pc = ETAT_PAR_DEFAUT;
+        if (row.data.systeme === undefined) row.data.systeme = systemeDeduit(row.data);
     }
 
     if (rowsACreer.length > 0) {
@@ -635,6 +649,24 @@ export async function importMateriels(items, idNAuteur) {
             });
             successCount++;
             updatedCount++;
+        } catch (rowError) {
+            errors.push(erreurDeLigne(row, rowError));
+        }
+    }
+
+    // Fiches mises à jour sans colonne Système : celles dont le système est
+    // encore vide le reçoivent, déduit du processeur ; une valeur déjà
+    // saisie n'est jamais écrasée (systeme: null dans le where).
+    for (const row of [...rowsAMettreAJour, ...rowsRapprochees]) {
+        if (row.data.systeme !== undefined) continue;
+        const where = row.posteRapproche
+            ? { id_materiels: row.posteRapproche.id_materiels }
+            : { id_n: row.data.id_n };
+        try {
+            await prisma.materiels.updateMany({
+                where: { ...where, systeme: null, date_suppression: null },
+                data: { systeme: systemeDeduit(row.data) },
+            });
         } catch (rowError) {
             errors.push(erreurDeLigne(row, rowError));
         }

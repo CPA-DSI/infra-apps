@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterAll } from 'vitest';
 import { prisma, resetDatabase, createUser } from './helpers/db.js';
 import { as } from './helpers/http.js';
 import {
-    analyserCaracteristiques, evaluerPC, construireEtatParc, deduireSysteme,
+    analyserCaracteristiques, evaluerPC, construireEtatParc, deduireSysteme, normaliserSysteme,
 } from '../services/etatParcService.js';
 import { remplirSystemes, AUTEUR_REMPLISSAGE } from '../services/systemeService.js';
 
@@ -108,6 +108,29 @@ describe('evaluerPC', () => {
             .toMatchObject({ priorite: 'migrer_win11', systeme: 'Windows 10', systeme_deduit: false });
         expect(evaluer('HP / i5 8em Gen / 8Go RAM / 500Go SSD', 'Autre'))
             .toMatchObject({ priorite: 'ok', systeme: 'Autre', raisons: [] });
+    });
+});
+
+describe('normaliserSysteme', () => {
+    it.each([
+        ['Windows 10', 'Windows 10'],
+        ['windows 11', 'Windows 11'],
+        ['Windows 10 Pro', 'Windows 10'],
+        ['Microsoft Windows 11 Professionnel', 'Windows 11'],
+        ['Win10', 'Windows 10'],
+        ['W11', 'Windows 11'],
+        ['win-10', 'Windows 10'],
+        ['10', 'Windows 10'],
+        [11, 'Windows 11'],
+        ['autre', 'Autre'],
+        ['Linux', 'Autre'],
+        ['Windows 7', 'Autre'],
+        ['', null],
+        ['   ', null],
+        [null, null],
+        [undefined, null],
+    ])('« %s » -> %s', (valeur, systeme) => {
+        expect(normaliserSysteme(valeur)).toBe(systeme);
     });
 });
 
