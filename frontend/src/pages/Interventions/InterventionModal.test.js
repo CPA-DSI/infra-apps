@@ -94,6 +94,31 @@ describe('InterventionModal : solution partagée avec le ticket', () => {
     expect(createIntervention.mock.calls[0][0]).toMatchObject({ id_ticket: null, solution: '' });
   });
 
+  test('ticket retiré après saisie : champ masqué, texte conservé si on le resélectionne, non envoyé sinon', async () => {
+    ouvrir({ prefill: { id_ticket: '5' } });
+    const declencheurTicket = await screen.findByRole('button', { name: /T-5 · Imprimante/ });
+    fireEvent.change(screen.getByLabelText(/Solution/), { target: { value: 'Pilote réinstallé' } });
+
+    // Retirer le ticket : entrée « Aucun ticket » du sélecteur
+    fireEvent.click(declencheurTicket);
+    fireEvent.click(screen.getByText('Aucun ticket', { selector: '.ss-item' }));
+    expect(screen.queryByLabelText(/Solution/)).toBeNull();
+
+    // Resélectionner le ticket : la saisie revient
+    fireEvent.click(screen.getByRole('button', { name: /Aucun ticket/ }));
+    fireEvent.click(screen.getByRole('option', { name: /T-5 · Imprimante/ }));
+    expect(screen.getByLabelText(/Solution/).value).toBe('Pilote réinstallé');
+
+    // Retirer à nouveau puis enregistrer : la solution masquée n'est pas envoyée
+    fireEvent.click(screen.getByRole('button', { name: /T-5 · Imprimante/ }));
+    fireEvent.click(screen.getByText('Aucun ticket', { selector: '.ss-item' }));
+    choisirType('Préventif');
+    saisirDescription();
+    enregistrer();
+    await waitFor(() => expect(createIntervention).toHaveBeenCalled());
+    expect(createIntervention.mock.calls[0][0]).toMatchObject({ id_ticket: null, solution: '' });
+  });
+
   test('ancienne intervention sans ticket avec une solution : champ gardé et modifiable', async () => {
     ouvrir({ intervention: {
       id_intervention: 4, date_intervention: '2026-11-26T09:30:00', type: 'PREVENTIF', description: 'Nettoyage',
