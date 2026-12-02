@@ -1,8 +1,9 @@
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import Login from './login';
 import { AuthProvider } from '../../contexts/AuthContext';
+import { login } from '../../services/api';
 
 vi.mock('../../services/api', () => ({
   apiClient: { post: vi.fn() },
@@ -31,37 +32,84 @@ const renderLogin = () =>
     </MemoryRouter>
   );
 
+beforeEach(() => {
+  login.mockReset();
+});
+
+const emailInput = () => screen.getByLabelText('Adresse e-mail');
+const passwordInput = () => screen.getByLabelText('Mot de passe');
+
 describe('Login - validation cote client', () => {
+  test('les champs ont un libelle visible', () => {
+    renderLogin();
+
+    expect(emailInput()).toHaveAttribute('type', 'email');
+    expect(passwordInput()).toHaveAttribute('autocomplete', 'current-password');
+  });
+
   test('affiche une erreur si l\'email est invalide', () => {
     renderLogin();
 
-    fireEvent.change(screen.getByPlaceholderText('Email'), { target: { value: 'pas-un-email' } });
-    fireEvent.change(screen.getByPlaceholderText('Mot de passe'), { target: { value: 'motdepasse123' } });
+    fireEvent.change(emailInput(), { target: { value: 'pas-un-email' } });
+    fireEvent.change(passwordInput(), { target: { value: 'motdepasse123' } });
     fireEvent.click(screen.getByRole('button', { name: /se connecter/i }));
 
-    expect(screen.getByText(/email valide/i)).toBeInTheDocument();
+    expect(screen.getByText(/adresse e-mail valide/i)).toBeInTheDocument();
+    expect(login).not.toHaveBeenCalled();
   });
 
-  test('affiche une erreur si le mot de passe fait moins de 7 caracteres', () => {
+  test('n\'impose pas de longueur minimale au mot de passe a la connexion', async () => {
+    login.mockResolvedValueOnce({ user: {} });
     renderLogin();
 
-    fireEvent.change(screen.getByPlaceholderText('Email'), { target: { value: 'user@example.com' } });
-    fireEvent.change(screen.getByPlaceholderText('Mot de passe'), { target: { value: 'abc12' } });
+    fireEvent.change(emailInput(), { target: { value: 'user@example.com' } });
+    fireEvent.change(passwordInput(), { target: { value: 'abc' } });
     fireEvent.click(screen.getByRole('button', { name: /se connecter/i }));
 
-    expect(screen.getByText(/au moins 7 caractères/i)).toBeInTheDocument();
+    expect(screen.queryByText(/caractères/i)).not.toBeInTheDocument();
+    await waitFor(() => expect(login).toHaveBeenCalledWith('user@example.com', 'abc'));
   });
 
   test('bascule l\'affichage du mot de passe au clic sur l\'icone oeil', () => {
     renderLogin();
 
-    const passwordInput = screen.getByPlaceholderText('Mot de passe');
-    expect(passwordInput).toHaveAttribute('type', 'password');
+    expect(passwordInput()).toHaveAttribute('type', 'password');
 
     fireEvent.click(screen.getByRole('button', { name: /afficher le mot de passe/i }));
-    expect(passwordInput).toHaveAttribute('type', 'text');
+    expect(passwordInput()).toHaveAttribute('type', 'text');
 
     fireEvent.click(screen.getByRole('button', { name: /masquer le mot de passe/i }));
-    expect(passwordInput).toHaveAttribute('type', 'password');
+    expect(passwordInput()).toHaveAttribute('type', 'password');
+  });
+
+  test('avertit quand le verrouillage majuscules est actif', () => {
+    renderLogin();
+
+    fireEvent.keyDown(passwordInput(), { key: 'A', modifierCapsLock: true });
+    expect(screen.getByText(/verrouillage majuscules activé/i)).toBeInTheDocument();
+
+    fireEvent.keyDown(passwordInput(), { key: 'a', modifierCapsLock: false });
+    expect(screen.queryByText(/verrouillage majuscules activé/i)).not.toBeInTheDocument();
+  });
+
+  test('n\'affiche plus la case "Se souvenir de moi"', () => {
+    renderLogin();
+
+    expect(screen.queryByLabelText(/se souvenir de moi/i)).not.toBeInTheDocument();
+  });
+});
+
+describe('Login - echec de connexion', () => {
+  test('affiche l\'erreur dans la page, garde l\'email et vide le mot de passe', async () => {
+    login.mockRejectedValueOnce(new Error('Identifiants invalides.'));
+    renderLogin();
+
+    fireEvent.change(emailInput(), { target: { value: 'user@example.com' } });
+    fireEvent.change(passwordInput(), { target: { value: 'mauvais' } });
+    fireEvent.click(screen.getByRole('button', { name: /se connecter/i }));
+
+    expect(await screen.findByText('Identifiants invalides.')).toBeInTheDocument();
+    expect(emailInput()).toHaveValue('user@example.com');
+    expect(passwordInput()).toHaveValue('');
   });
 });

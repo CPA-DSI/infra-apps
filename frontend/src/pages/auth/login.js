@@ -1,17 +1,39 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useRef } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { login } from '../../services/api.js';
 import { useAuth } from '../../contexts/AuthContext';
 import Tilt from 'react-parallax-tilt';
-import Swal from 'sweetalert2';
-import { FaEnvelope, FaLock, FaEye, FaEyeSlash, FaSpinner } from 'react-icons/fa';
+import {
+  FaEnvelope,
+  FaLock,
+  FaEye,
+  FaEyeSlash,
+  FaSpinner,
+  FaExclamationCircle,
+  FaArrowUp,
+  FaDesktop,
+  FaTicketAlt,
+  FaExchangeAlt,
+} from 'react-icons/fa';
 
 import AuthLogo from '../../components/AuthLogo/AuthLogo';
+import { version as APP_VERSION } from '../../../package.json';
 
 // --- IMPORTS CSS ---
 import './auth-base.css';
 import './login.css';
-import { swalButtons } from '../../utils/swal';
+
+const MODULES = [
+  { icon: FaDesktop, title: 'Parc matériel', text: 'Postes, affectations et historique' },
+  { icon: FaTicketAlt, title: 'Tickets et interventions', text: 'Demandes, suivi et solutions' },
+  { icon: FaExchangeAlt, title: 'Mouvements', text: 'Arrivées, sorties et documents' },
+];
+
+// L'inclinaison du logo est coupée si l'utilisateur limite les animations.
+const prefersReducedMotion = () =>
+  typeof window !== 'undefined' &&
+  typeof window.matchMedia === 'function' &&
+  window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const Login = () => {
   const navigate = useNavigate();
@@ -19,26 +41,29 @@ const Login = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [rememberMe, setRememberMe] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [errors, setErrors] = useState({ email: '', password: '' });
+  const [formError, setFormError] = useState('');
+  const [capsLock, setCapsLock] = useState(false);
   const [focusedField, setFocusedField] = useState(null);
+  const [reduceMotion] = useState(prefersReducedMotion);
+  const passwordRef = useRef(null);
 
   const validateField = useCallback((name, value) => {
     let error = '';
     switch (name) {
       case 'email':
         if (!value.trim()) {
-          error = "L'email est requis";
+          error = "L'adresse e-mail est requise";
         } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
-          error = 'Veuillez entrer un email valide';
+          error = 'Veuillez entrer une adresse e-mail valide';
         }
         break;
       case 'password':
+        // Pas de règle de longueur à la connexion : elle concerne la création
+        // du mot de passe, et bloquerait d'anciens mots de passe plus courts.
         if (!value) {
           error = 'Le mot de passe est requis';
-        } else if (value.length < 7) {
-          error = 'Le mot de passe doit contenir au moins 7 caractères';
         }
         break;
       default:
@@ -60,19 +85,20 @@ const Login = () => {
     if (errors.password) validateField('password', value);
   };
 
+  const updateCapsLock = (e) => {
+    if (typeof e.getModifierState === 'function') {
+      setCapsLock(e.getModifierState('CapsLock'));
+    }
+  };
+
   const handleSubmit = async (event) => {
     event.preventDefault();
+    setFormError('');
 
     const emailValid = validateField('email', email);
     const passwordValid = validateField('password', password);
 
     if (!emailValid || !passwordValid) {
-      Swal.fire({
-        icon: 'error',
-        title: 'Erreur de validation',
-        text: 'Veuillez remplir correctement tous les champs',
-        ...swalButtons('primary'),
-      });
       return;
     }
 
@@ -88,32 +114,18 @@ const Login = () => {
 
       const mustChangePwd = Boolean(authData?.must_change_password) || Boolean(data?.user?.must_change_password);
 
-      Swal.fire({
-        icon: 'success',
-        title: 'Connexion réussie !',
-        text: 'Bienvenue sur la plateforme InvTech IT',
-        timer: 2000,
-        showConfirmButton: false,
-        timerProgressBar: true,
-      }).then(() => {
-        if (mustChangePwd) {
-          navigate('/change-password', { state: { mustChangePassword: mustChangePwd } });
-        } else {
-          navigate('/Home');
-        }
-      });
+      if (mustChangePwd) {
+        navigate('/change-password', { state: { mustChangePassword: mustChangePwd } });
+      } else {
+        navigate('/Home');
+      }
     } catch (err) {
-      const errorMessage = err.response?.data?.error || err.message || 'Email ou mot de passe incorrect';
-      Swal.fire({
-        icon: 'error',
-        title: 'Erreur de connexion',
-        text: errorMessage,
-        ...swalButtons('primary'),
-      });
-      setEmail('');
+      const errorMessage = err.response?.data?.error || err.message || 'Adresse e-mail ou mot de passe incorrect.';
+      setFormError(errorMessage);
+      // On garde l'e-mail : seul le mot de passe est à ressaisir
       setPassword('');
-    } finally {
       setIsLoading(false);
+      requestAnimationFrame(() => passwordRef.current?.focus());
     }
   };
 
@@ -129,28 +141,62 @@ const Login = () => {
   };
 
   return (
-    <main className="login-container">
+    <main className="login-container login-page">
       <div className="wrap-login">
-        <Tilt tiltMaxAngleX={15} tiltMaxAngleY={15} scale={1.05} transitionSpeed={400}>
-          <div className="login-pic">
-            <AuthLogo />
-          </div>
+        <section className="login-brand-panel" aria-label="Présentation d'InvTech IT">
+          <Tilt
+            tiltEnable={!reduceMotion}
+            tiltMaxAngleX={5}
+            tiltMaxAngleY={5}
+            scale={1}
+            transitionSpeed={600}
+          >
+            <div className="login-pic">
+              <AuthLogo />
+            </div>
+          </Tilt>
           <div className="brand-text-wrapper login-brand-text-wrapper">
             <span className="brand-text login-brand-text">
               InvTech <span className="text-accent">IT</span>
             </span>
           </div>
-        </Tilt>
+          <p className="login-tagline">Le parc informatique, les tickets et les mouvements de la DSI, au même endroit.</p>
+          <ul className="login-modules">
+            {MODULES.map(({ icon: Icon, title, text }) => (
+              <li key={title}>
+                <span className="login-module-icon" aria-hidden="true">
+                  <Icon />
+                </span>
+                <span>
+                  <b>{title}</b>
+                  {text}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
 
         <form className="login-form" onSubmit={handleSubmit} noValidate>
-          <span className="login-title">Connexion Membre</span>
+          <h1 className="login-title">Connexion</h1>
+          <p className="login-subtitle">Accédez à votre espace InvTech IT</p>
 
+          {formError && (
+            <div className="login-alert" role="alert">
+              <FaExclamationCircle aria-hidden="true" />
+              <span>{formError}</span>
+            </div>
+          )}
+
+          <label className="login-label" htmlFor="login-email">
+            Adresse e-mail
+          </label>
           <div className={wrapInputClasses('email')}>
             <input
+              id="login-email"
               className={`input-field ${errors.email ? 'input-error' : ''}`}
-              type="text"
+              type="email"
               name="email"
-              placeholder="Email"
+              placeholder="prenom.nom@exemple.com"
               value={email}
               onChange={handleEmailChange}
               onFocus={() => setFocusedField('email')}
@@ -158,6 +204,7 @@ const Login = () => {
               aria-invalid={errors.email ? 'true' : 'false'}
               aria-describedby={errors.email ? 'email-error' : undefined}
               autoComplete="email"
+              inputMode="email"
               disabled={isLoading}
             />
             <span className="focus-input100 focus-input" aria-hidden="true" />
@@ -171,18 +218,30 @@ const Login = () => {
             )}
           </div>
 
+          <label className="login-label" htmlFor="login-password">
+            Mot de passe
+          </label>
           <div className={wrapInputClasses('password')}>
             <input
+              id="login-password"
+              ref={passwordRef}
               className={`input-field ${errors.password ? 'input-error' : ''}`}
               type={showPassword ? 'text' : 'password'}
               name="password"
-              placeholder="Mot de passe"
               value={password}
               onChange={handlePasswordChange}
+              onKeyDown={updateCapsLock}
+              onKeyUp={updateCapsLock}
               onFocus={() => setFocusedField('password')}
-              onBlur={() => setFocusedField(null)}
+              onBlur={() => {
+                setFocusedField(null);
+                setCapsLock(false);
+              }}
               aria-invalid={errors.password ? 'true' : 'false'}
-              aria-describedby={errors.password ? 'password-error' : undefined}
+              aria-describedby={
+                [errors.password && 'password-error', capsLock && 'capslock-warning'].filter(Boolean).join(' ') ||
+                undefined
+              }
               autoComplete="current-password"
               disabled={isLoading}
             />
@@ -212,21 +271,14 @@ const Login = () => {
               </span>
             )}
           </div>
+          {capsLock && (
+            <p className="login-capslock" id="capslock-warning">
+              <FaArrowUp aria-hidden="true" />
+              Verrouillage majuscules activé
+            </p>
+          )}
 
-          <div className="checkbox-container">
-            <input
-              className="checkbox-input"
-              id="ckb1"
-              type="checkbox"
-              name="remember-me"
-              checked={rememberMe}
-              onChange={(e) => setRememberMe(e.target.checked)}
-              disabled={isLoading}
-            />
-            <label className="checkbox-custom" htmlFor="ckb1">
-              <span className="checkbox-checkmark" />
-              Se souvenir de moi
-            </label>
+          <div className="login-links">
             <Link to="/forgot-password" className="forgot-password-link">
               Mot de passe oublié ?
             </Link>
@@ -249,8 +301,14 @@ const Login = () => {
               )}
             </button>
           </div>
+
+          <p className="login-help">Problème de connexion ? Contactez la DSI.</p>
         </form>
       </div>
+      <footer className="login-footer">
+        <span>© {new Date().getFullYear()} DSI · InvTech IT</span>
+        <span>Version {APP_VERSION}</span>
+      </footer>
     </main>
   );
 };
