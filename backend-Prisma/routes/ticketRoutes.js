@@ -7,7 +7,7 @@ import { PERMISSIONS } from '../constants/roles.js';
 import { validateIdParam } from '../middleware/validateIdParam.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { formatTicket } from '../services/ticketService.js';
-import { creerInterventionDepuisFermeture, nomTechnicien, STATUTS_FERMES } from '../services/interventionService.js';
+import { creerInterventionDepuisFermeture, creerCommentaireFermeture, nomTechnicien, STATUTS_FERMES } from '../services/interventionService.js';
 
 const router = express.Router();
 router.param('id', validateIdParam);
@@ -180,7 +180,8 @@ router.put('/:id/assign', requirePermission(PERMISSIONS.TICKETS_CLOSE), asyncHan
   }
 }));
 
-// PUT /api/tickets/:id/close : Ferme un ticket (crée un TicketFermeture + met à jour le statut)
+// PUT /api/tickets/:id/close : Ferme un ticket (fiche TicketFermeture, intervention de
+// clôture et commentaire « 🔒 Ticket fermé », puis statut RESOLU)
 // Réservé aux rôles ayant la permission tickets:close (IT_ADMIN/DIRECTION)
 router.put('/:id/close', requirePermission(PERMISSIONS.TICKETS_CLOSE), asyncHandler(async (req, res) => {
   const { id } = req.params;
@@ -231,6 +232,12 @@ router.put('/:id/close', requirePermission(PERMISSIONS.TICKETS_CLOSE), asyncHand
       // Trace la fermeture dans l'historique des interventions
       // (la case « l'utilisateur n'a pas pu travailler » n'est stockée que sur l'intervention)
       await creerInterventionDepuisFermeture(tx, { ticket: existingTicket, fermeture, utilisateurBloque: utilisateurBloque === true });
+
+      // Commentaire de clôture (solution, motif) créé ici plutôt que par le
+      // navigateur : jamais de ticket fermé sans son commentaire.
+      await creerCommentaireFermeture(tx, {
+        idTicket: ticketId, solution: fermeture.solution, motif: fermeture.motif, auteur: user.id_n,
+      });
 
       return tx.ticket.update({
         where: { idTicket: ticketId },

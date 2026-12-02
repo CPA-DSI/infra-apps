@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterAll } from 'vitest';
+import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
 import { prisma, resetDatabase, createUser, createTicket } from './helpers/db.js';
 import { as } from './helpers/http.js';
 
@@ -182,12 +182,54 @@ describe('Fermeture des tickets', () => {
         expect(res.body.fermeture).toMatchObject({ solution: 'Câble changé', fermePar: 1, dureeResolution: 30 });
     });
 
+    it('la fermeture ajoute le commentaire « 🔒 Ticket fermé » avec la solution et le motif', async () => {
+        await as(admin).put(`/api/tickets/${ticketAlice.idTicket}/close`).send({ solution: ' Câble changé ', motif: ' Usure ' });
+        await as(admin).put(`/api/tickets/${ticketBob.idTicket}/close`).send({ solution: 'Redémarrage' });
+
+        const commentaires = await prisma.historiqueCommentaire.findMany({ orderBy: { idCommentaire: 'asc' } });
+        expect(commentaires).toHaveLength(2);
+        expect(commentaires[0]).toMatchObject({
+            idTicket: ticketAlice.idTicket,
+            contenu: '🔒 Ticket fermé\nSolution : Câble changé\nMotif : Usure',
+            idAuteur: 1,
+            nomAuteur: 'Utilisateur 1',
+        });
+        // Sans motif : même texte qu'une clôture depuis une intervention
+        expect(commentaires[1].contenu).toBe('🔒 Ticket fermé\nSolution : Redémarrage');
+    });
+
+    it('si le commentaire ne peut pas être créé, le ticket n\'est pas fermé', async () => {
+        const transactionOrigine = prisma.$transaction.bind(prisma);
+        const echecCommentaire = { create: () => Promise.reject(new Error('Écriture du commentaire impossible (simulée)')) };
+        const spy = vi.spyOn(prisma, '$transaction').mockImplementationOnce((fn, options) => transactionOrigine(
+            tx => fn(new Proxy(tx, { get: (cible, cle) => (cle === 'historiqueCommentaire' ? echecCommentaire : cible[cle]) })),
+            options,
+        ));
+        const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        try {
+            const res = await as(admin).put(`/api/tickets/${ticketAlice.idTicket}/close`).send({ solution: 'OK' });
+            expect(res.status).toBe(500);
+        } finally {
+            spy.mockRestore();
+            consoleSpy.mockRestore();
+        }
+
+        const enBase = await prisma.ticket.findUnique({ where: { idTicket: ticketAlice.idTicket } });
+        expect(enBase.statut).toBe('NOUVEAU');
+        expect(await prisma.ticketFermeture.count()).toBe(0);
+        expect(await prisma.intervention.count()).toBe(0);
+        expect(await prisma.historiqueCommentaire.count()).toBe(0);
+    });
+
     it('fermer deux fois renvoie 409 ; une solution vide renvoie 400 ; un ticket inexistant 404', async () => {
         const premiere = await as(admin).put(`/api/tickets/${ticketAlice.idTicket}/close`).send({ solution: 'OK' });
         expect(premiere.status).toBe(200);
 
         const seconde = await as(admin).put(`/api/tickets/${ticketAlice.idTicket}/close`).send({ solution: 'Encore' });
         expect(seconde.status).toBe(409);
+        // La fermeture refusée n'ajoute pas de second commentaire
+        expect(await prisma.historiqueCommentaire.count({ where: { idTicket: ticketAlice.idTicket } })).toBe(1);
 
         const sansSolution = await as(admin).put(`/api/tickets/${ticketBob.idTicket}/close`).send({ solution: '  ' });
         expect(sansSolution.status).toBe(400);

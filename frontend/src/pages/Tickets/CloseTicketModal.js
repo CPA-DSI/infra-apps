@@ -1,7 +1,7 @@
 import React, { useState, useCallback } from 'react';
 import Swal from 'sweetalert2';
 import { FaLock, FaInfoCircle, FaTag, FaCheckCircle, FaClock } from 'react-icons/fa';
-import { closeTicket, addCommentaire } from '../../services/api';
+import { closeTicket } from '../../services/api';
 import AppModal from '../../components/AppModal/AppModal';
 import DureePicker from '../../components/DureePicker/DureePicker';
 import { parseDuree, MESSAGE_DUREE_INVALIDE } from '../../utils/duree';
@@ -28,19 +28,9 @@ const CloseTicketModal = ({ show, ticketId, onClose, onSuccess }) => {
 
     setSubmitting(true);
     try {
-      // La fermeture passe le ticket en RESOLU et enregistre la solution
-      // (TicketFermeture) côté serveur : pas de mise à jour séparée du ticket.
+      // Le serveur fait tout en une transaction : ticket passé en RESOLU, solution
+      // enregistrée (TicketFermeture) et commentaire « 🔒 Ticket fermé » ajouté.
       await closeTicket(ticketId, solution, motif, dureeMinutes ?? undefined, utilisateurBloque);
-
-      // L'auteur du commentaire est l'utilisateur connecté, déduit côté serveur
-      const contenu = motif
-        ? `🔒 Ticket fermé\nSolution : ${solution}\nMotif : ${motif}`
-        : `🔒 Ticket fermé\nSolution : ${solution}`;
-      try {
-        await addCommentaire({ contenu, idTicket: ticketId });
-      } catch (cErr) {
-        console.error('Erreur ajout commentaire de clôture:', cErr);
-      }
 
       onSuccess?.();
       Swal.fire({ icon: 'success', title: 'Fermée et résolue !', text: 'Le ticket a été clôturé.', timer: 2000, showConfirmButton: false });

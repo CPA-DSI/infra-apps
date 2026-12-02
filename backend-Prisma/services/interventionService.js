@@ -236,6 +236,21 @@ export const ciblesCollectives = async (tx) => {
 // it.postes : [{ id_materiels, materiel?: { id_n } }] (relation intervention_materiels).
 export const idsPostes = it => (it.postes?.length ? it.postes.map(p => p.id_materiels) : (it.id_materiels ? [it.id_materiels] : []));
 
+// Commentaire « 🔒 Ticket fermé » ajouté à la fermeture d'un ticket, quel que soit
+// le chemin (page Tickets ou intervention), dans la transaction de fermeture.
+export const creerCommentaireFermeture = async (tx, { idTicket, solution, motif = null, auteur }) => {
+    const contenu = motif
+        ? `🔒 Ticket fermé\nSolution : ${solution}\nMotif : ${motif}`
+        : `🔒 Ticket fermé\nSolution : ${solution}`;
+    return tx.historiqueCommentaire.create({
+        data: {
+            contenu, idTicket, idAuteur: auteur,
+            // Conservé si l'auteur est supprimé un jour
+            nomAuteur: await nomAuteurCommentaire(tx, auteur),
+        },
+    });
+};
+
 // Clôture du ticket lié depuis une intervention (case « Clôturer le ticket ») :
 // même résultat qu'une fermeture depuis la page Tickets (fiche de fermeture,
 // statut RESOLU, commentaire), sans créer de seconde intervention.
@@ -254,13 +269,7 @@ export const fermerTicketDepuisIntervention = async (tx, { idTicket, solution, d
         },
     });
     await tx.ticket.update({ where: { idTicket }, data: { statut: 'RESOLU' } });
-    await tx.historiqueCommentaire.create({
-        data: {
-            contenu: `🔒 Ticket fermé\nSolution : ${solution}`, idTicket, idAuteur: fermePar,
-            // Conservé si l'auteur est supprimé un jour
-            nomAuteur: await nomAuteurCommentaire(tx, fermePar),
-        },
-    });
+    await creerCommentaireFermeture(tx, { idTicket, solution, auteur: fermePar });
 };
 
 // Recopie solution, durée et date d'une intervention de clôture dans la fiche
