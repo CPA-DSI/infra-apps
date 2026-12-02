@@ -757,6 +757,8 @@ return (
                             columns={columns}
                             data={filteredMateriels}
                             pagination
+                            paginationPerPage={10}
+                            paginationRowsPerPageOptions={[10, 25, 50, 100]}
                             paginationComponentOptions={paginationOptions}
                             highlightOnHover
                             pointerOnHover
