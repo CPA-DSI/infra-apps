@@ -83,6 +83,29 @@ describe('InterventionModal : solution partagée avec le ticket', () => {
     expect((await screen.findByRole('alert')).textContent).toMatch(/partagée avec le ticket/);
     expect(updateIntervention).not.toHaveBeenCalled();
   });
+
+  test('sans ticket : pas de champ Solution, solution vide envoyée', async () => {
+    ouvrir();
+    expect(screen.queryByLabelText(/Solution/)).toBeNull();
+    choisirType('Préventif');
+    saisirDescription();
+    enregistrer();
+    await waitFor(() => expect(createIntervention).toHaveBeenCalled());
+    expect(createIntervention.mock.calls[0][0]).toMatchObject({ id_ticket: null, solution: '' });
+  });
+
+  test('ancienne intervention sans ticket avec une solution : champ gardé et modifiable', async () => {
+    ouvrir({ intervention: {
+      id_intervention: 4, date_intervention: '2026-11-26T09:30:00', type: 'PREVENTIF', description: 'Nettoyage',
+      solution: 'Ventilateur dépoussiéré', nom_technicien: '1 - Moi',
+    } });
+    const champ = screen.getByLabelText(/Solution/);
+    expect(champ.value).toBe('Ventilateur dépoussiéré');
+    fireEvent.change(champ, { target: { value: 'Ventilateur remplacé' } });
+    enregistrer();
+    await waitFor(() => expect(updateIntervention).toHaveBeenCalled());
+    expect(updateIntervention.mock.calls[0][1]).toMatchObject({ solution: 'Ventilateur remplacé' });
+  });
 });
 
 describe('InterventionModal : liste unique Type + Sous-type', () => {

@@ -56,14 +56,15 @@ const depuisIntervention = (it) => ({
   cloturer_ticket: false,
 });
 
-const versApi = (form, intervention, cloturer) => {
+const versApi = (form, intervention, cloturer, afficherSolution) => {
   const commun = {
     date_intervention: dayjs(form.date_intervention).toISOString(),
     duree_minutes: parseDuree(form.duree_minutes),
     type: form.type,
     sous_type: form.sous_type || null,
     description: form.description,
-    solution: form.solution,
+    // Solution masquée (aucun ticket) : on n'enregistre pas un texte devenu invisible
+    solution: afficherSolution ? form.solution : '',
     utilisateur_bloque: form.utilisateur_bloque,
     cloturer_ticket: cloturer,
     portee: form.portee,
@@ -151,6 +152,9 @@ const InterventionModal = ({ show, onClose, onSaved, intervention, prefill }) =>
   const proposerCloture = !estCloture && peutCloturer && ticketOuvert;
   const cloturer = proposerCloture && form.cloturer_ticket;
   const solutionObligatoire = estCloture || cloturer;
+  // La solution n'a de sens qu'avec un ticket (elle y est recopiée à la clôture).
+  // Une ancienne intervention sans ticket qui en a une la garde visible et modifiable.
+  const afficherSolution = Boolean(form.id_ticket) || estCloture || Boolean(intervention?.solution);
 
   // Portée : une intervention collective vise une localisation, une équipe ou tout le parc
   const collective = estCollective(form.portee);
@@ -197,7 +201,7 @@ const InterventionModal = ({ show, onClose, onSaved, intervention, prefill }) =>
     }
     setSubmitting(true);
     try {
-      const payload = versApi(form, intervention, cloturer);
+      const payload = versApi(form, intervention, cloturer, afficherSolution);
       const saved = intervention
         ? await updateIntervention(intervention.id_intervention, payload)
         : await createIntervention(payload);
@@ -332,15 +336,17 @@ const InterventionModal = ({ show, onClose, onSaved, intervention, prefill }) =>
             placeholder="Ce qui a été fait, pièces changées, suites à donner..." />
         </div>
 
-        <div className="add-modal-form-group itv-form-full">
-          <label className="add-modal-label" htmlFor="itv-solution">
-            Solution {solutionObligatoire && <span className="itv-required">*</span>}
-          </label>
-          <textarea id="itv-solution" className="add-modal-textarea" rows={3} maxLength={5000}
-            required={solutionObligatoire}
-            value={form.solution} onChange={(e) => set('solution', e.target.value)}
-            placeholder="Solution apportée au problème..." />
-        </div>
+        {afficherSolution && (
+          <div className="add-modal-form-group itv-form-full">
+            <label className="add-modal-label" htmlFor="itv-solution">
+              Solution {solutionObligatoire && <span className="itv-required">*</span>}
+            </label>
+            <textarea id="itv-solution" className="add-modal-textarea" rows={3} maxLength={5000}
+              required={solutionObligatoire}
+              value={form.solution} onChange={(e) => set('solution', e.target.value)}
+              placeholder="Solution apportée au problème..." />
+          </div>
+        )}
 
         {estCloture && (
           <p className="itv-cloture-info itv-form-full">
