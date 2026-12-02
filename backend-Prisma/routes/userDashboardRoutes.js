@@ -3,6 +3,7 @@ import prisma from '../prismaClient.js';
 import { authenticateToken, ensureActiveUser } from '../middleware/authMiddleware.js';
 import { isTicketAdmin } from '../middleware/ownershipMiddleware.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { STATUTS_FERMES } from '../services/interventionService.js';
 
 const router = express.Router();
 
@@ -65,14 +66,18 @@ router.get('/me/dashboard', authenticateToken, ensureActiveUser, asyncHandler(as
       ticketsTotal += _count.statut;
     });
 
+    // Fermés = RESOLU ou FERME : une fermeture (page Tickets ou intervention)
+    // passe le ticket en RESOLU.
+    const ticketsFermes = STATUTS_FERMES.reduce((n, statut) => n + parStatut[statut], 0);
+
     res.json({
       role: userRole,
       id_n: userMatricule,
       materiel: monMateriel,
       tickets: {
         total: ticketsTotal,
-        ouverts: ticketsTotal - parStatut.FERME,
-        fermes: parStatut.FERME,
+        ouverts: ticketsTotal - ticketsFermes,
+        fermes: ticketsFermes,
         parStatut,
         recents: ticketsRecents,
       },
