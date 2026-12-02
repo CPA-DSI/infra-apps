@@ -400,7 +400,7 @@ const HeuresPointe = ({ matrice }) => {
   );
 };
 
-// Répartition d'un type (Dépannage / Installation) par sous-type, les plus
+// Répartition d'un type (Dépannage / Installation / Assistance) par sous-type, les plus
 // fréquents d'abord, « Non précisé » en dernier ; clic → historique filtré.
 const SousTypes = ({ type, compteurs, onSelect }) => {
   const config = TYPE_CONFIG[type];
@@ -718,7 +718,7 @@ const DashboardInterventions = () => {
         )}
 
         {stats.par_sous_type && Object.keys(SOUS_TYPE_CONFIG).some(t => stats.par_type?.[t]) && (
-          <div className="dit-panels dit-panels--2">
+          <div className="dit-panels">
             {Object.keys(SOUS_TYPE_CONFIG).map(t => (
               <SousTypes key={t} type={t} compteurs={stats.par_sous_type[t]} onSelect={voirSousType} />
             ))}

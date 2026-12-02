@@ -614,6 +614,7 @@ enum InterventionType {
   PREVENTIF
   DEMENAGEMENT
   PRESTATAIRE
+  ASSISTANCE
   AUTRE
 }
 

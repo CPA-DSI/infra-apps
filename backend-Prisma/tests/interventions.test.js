@@ -271,6 +271,31 @@ describe('Saisie manuelle', () => {
         expect(await prisma.intervention.count()).toBe(3);
     });
 
+    it('Assistance : sous-types propres, et hors récurrences', async () => {
+        const posteAlice = alice.materiel.id_materiels;
+        const assistance = (o) => intervention({ type: 'ASSISTANCE', id_materiels: posteAlice, ...o });
+        const cree = await as(admin).post('/api/interventions')
+            .send(assistance({ date_intervention: '2024-03-04T10:00:00', sous_type: 'AIDE_MESSAGERIE_AGENDA' }));
+        expect(cree.status).toBe(201);
+        expect(cree.body).toMatchObject({ type: 'ASSISTANCE', sous_type: 'AIDE_MESSAGERIE_AGENDA' });
+        await as(admin).post('/api/interventions')
+            .send(assistance({ date_intervention: '2024-03-05T10:00:00', sous_type: 'ACCUEIL_FORMATION' }));
+
+        // Sous-type d'un autre type : refusé
+        expect((await as(admin).post('/api/interventions').send(assistance({ sous_type: 'MESSAGERIE' }))).status).toBe(400);
+
+        const { stats } = (await as(admin).get('/api/interventions/stats?periode=mois&date=2024-03')).body;
+        expect(stats.par_type.ASSISTANCE).toBe(2);
+        expect(stats.par_sous_type.ASSISTANCE).toMatchObject({ AIDE_MESSAGERIE_AGENDA: 1, ACCUEIL_FORMATION: 1, NON_PRECISE: 0 });
+        // Deux assistances sur le même poste : pas un « matériel à problème »
+        expect(stats.recurrences.materiels).toEqual([]);
+        expect(stats.recurrences.utilisateurs).toEqual([]);
+
+        // Filtre de l'historique par sous-type (lien du tableau de bord)
+        const filtre = await as(admin).get('/api/interventions?periode=mois&date=2024-03&types=ASSISTANCE&sous_type=ACCUEIL_FORMATION');
+        expect(filtre.body.stats.total).toBe(1);
+    });
+
     it('un USER n\'a pas accès aux interventions (403)', async () => {
         expect((await as(alice).get('/api/interventions?periode=mois&date=2026-11')).status).toBe(403);
         expect((await as(alice).post('/api/interventions').send(intervention())).status).toBe(403);

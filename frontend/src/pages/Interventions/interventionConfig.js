@@ -11,14 +11,16 @@ export const TYPE_CONFIG = {
   PREVENTIF:    { label: 'Préventif',    tone: 'info' },
   DEMENAGEMENT: { label: 'Déménagement', tone: 'secondary' },
   PRESTATAIRE:  { label: 'Prestataire',  tone: 'orange' },
+  ASSISTANCE:   { label: 'Assistance',   tone: 'pink' },
   AUTRE:        { label: 'Autre',        tone: 'neutral' },
 };
 
 export const INTERVENTION_TYPES = Object.keys(TYPE_CONFIG);
 
-// Sous-types de Dépannage / Installation (liste validée par la DSI), avec des
-// exemples affichés sous la liste. Codes identiques à SOUS_TYPES du backend
-// (services/interventionService.js). Les autres types n'ont pas de sous-type.
+// Sous-types de Dépannage / Installation / Assistance (liste validée par la DSI),
+// avec des exemples affichés sous la liste. Codes identiques à SOUS_TYPES du
+// backend (services/interventionService.js), et uniques tous types confondus.
+// Les autres types n'ont pas de sous-type.
 export const SOUS_TYPE_CONFIG = {
   DEPANNAGE: {
     MATERIEL_POSTE:     { label: 'Matériel – Poste de travail', exemples: 'PC qui ne démarre pas, écran, clavier, souris, disque, RAM' },
@@ -40,6 +42,21 @@ export const SOUS_TYPE_CONFIG = {
     SECURITE:       { label: 'Sécurité',                 exemples: 'Antivirus, pare-feu, chiffrement' },
     SALLE_REUNION:  { label: 'Salle de réunion',         exemples: 'Vidéoprojecteur, écran, système de visioconférence' },
   },
+  // Accompagnement d'un utilisateur, sans panne : exclu des récurrences
+  ASSISTANCE: {
+    AIDE_BUREAUTIQUE:         { label: 'Bureautique',                  exemples: 'Word, Excel, PowerPoint : mise en page, formules, tableaux, publipostage, PDF' },
+    AIDE_MESSAGERIE_AGENDA:   { label: 'Messagerie / Agenda',          exemples: 'Créer ou partager un calendrier, réponse automatique, signature, règles de tri' },
+    COLLABORATION_VISIO:      { label: 'Travail collaboratif / Visio', exemples: "Teams, réunion en ligne, partage d'écran, OneDrive, SharePoint" },
+    FICHIERS_PARTAGES:        { label: 'Fichiers et dossiers',         exemples: 'Retrouver un fichier, organiser un dossier, restaurer une version, envoyer un gros fichier' },
+    LOGICIEL_METIER:          { label: 'Logiciel métier',              exemples: "Utilisation, saisie, export, édition d'un état" },
+    PARAMETRAGE_POSTE:        { label: 'Paramétrage du poste',         exemples: 'Imprimante par défaut, double écran, raccourcis, affichage, clavier' },
+    IMPRESSION_NUMERISATION:  { label: 'Impression / Numérisation',    exemples: 'Recto verso, impression couleur, scan vers un dossier ou un mail' },
+    NAVIGATEUR_INTERNET:      { label: 'Navigateur / Internet',        exemples: 'Favoris, mots de passe enregistrés, téléchargements, accès à un site' },
+    MOBILE_TABLETTE:          { label: 'Smartphone / Tablette',        exemples: "Messagerie sur le téléphone, application d'authentification, synchronisation" },
+    SENSIBILISATION_SECURITE: { label: 'Sécurité / Bonnes pratiques',  exemples: 'Mail suspect, hameçonnage, mot de passe robuste, double authentification' },
+    ACCUEIL_FORMATION:        { label: 'Accueil / Formation',          exemples: "Nouvel arrivant, présentation des outils, nouvelle version d'un logiciel" },
+    QUESTION_CONSEIL:         { label: 'Question / Conseil',           exemples: "Conseil d'achat, orientation vers le bon outil ou le bon service" },
+  },
 };
 
 // Clé des statistiques pour les interventions sans sous-type
@@ -49,7 +66,7 @@ export const libelleSousType = (type, sousType) =>
   (sousType && SOUS_TYPE_CONFIG[type]?.[sousType]?.label) || null;
 
 // Liste unique Type + Sous-type du formulaire : valeur « TYPE:SOUS_TYPE » pour
-// Dépannage / Installation, « TYPE » seul pour les types sans sous-type.
+// Dépannage / Installation / Assistance, « TYPE » seul pour les types sans sous-type.
 // En base, type et sous_type restent deux champs distincts.
 export const valeurTypeSousType = (type, sousType) => {
   if (!type) return '';
@@ -64,7 +81,7 @@ export const lireTypeSousType = (valeur) => {
 
 const GROUPE_AUTRES = 'Autres types';
 
-// Options groupées pour SearchableSelect : Dépannage, Installation, puis les autres types.
+// Options groupées pour SearchableSelect : Dépannage, Installation, Assistance, puis les autres types.
 export const OPTIONS_TYPE_SOUS_TYPE = [
   ...Object.entries(SOUS_TYPE_CONFIG).flatMap(([type, sousTypes]) =>
     Object.entries(sousTypes).map(([code, { label, exemples }]) => ({

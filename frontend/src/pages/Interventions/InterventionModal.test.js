@@ -154,7 +154,9 @@ describe('InterventionModal : liste unique Type + Sous-type', () => {
     ouvrir();
     fireEvent.click(champType());
     expect(screen.getByText('Autres types')).toBeTruthy();
-    expect(screen.getAllByRole('option')).toHaveLength(20);
+    // 8 Dépannage + 8 Installation + 12 Assistance + 4 autres types
+    expect(screen.getAllByRole('option')).toHaveLength(32);
+    expect(screen.getByText('Assistance')).toBeTruthy();
 
     fireEvent.change(screen.getByPlaceholderText(/Rechercher/), { target: { value: 'wifi' } });
     // Ni accents ni tirets : « wifi » trouve « Wi-Fi »
@@ -164,6 +166,9 @@ describe('InterventionModal : liste unique Type + Sous-type', () => {
     fireEvent.change(screen.getByPlaceholderText(/Rechercher/), { target: { value: 'reseau' } });
     expect(screen.getAllByRole('option').map(o => o.firstChild.textContent))
       .toEqual(['Réseau / Connexion', 'Serveur / Partage', 'Réseau']);
+    // Cas d'origine du type Assistance : aider à créer un calendrier
+    fireEvent.change(screen.getByPlaceholderText(/Rechercher/), { target: { value: 'calendrier' } });
+    expect(screen.getAllByRole('option').map(o => o.firstChild.textContent)).toEqual(['Messagerie / Agenda']);
   });
 
   test('type sans sous-type : choix direct', async () => {

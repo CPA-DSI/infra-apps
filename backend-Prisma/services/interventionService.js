@@ -4,7 +4,7 @@
 // calcul des périodes Jour / Mois / Année et statistiques de la page.
 import { nomAuteurCommentaire } from './ticketService.js';
 
-export const INTERVENTION_TYPES = ['DEPANNAGE', 'INSTALLATION', 'PREVENTIF', 'DEMENAGEMENT', 'PRESTATAIRE', 'AUTRE'];
+export const INTERVENTION_TYPES = ['DEPANNAGE', 'INSTALLATION', 'PREVENTIF', 'DEMENAGEMENT', 'PRESTATAIRE', 'ASSISTANCE', 'AUTRE'];
 export const PERIODES = ['jour', 'mois', 'annee'];
 
 // Portée : POSTE (un matériel, ou aucun), LOCALISATION (libellé de materiels.salle :
@@ -21,7 +21,8 @@ export const CIBLES = {
 };
 
 // Sous-types par type (liste validée par la DSI, identique à SOUS_TYPE_CONFIG
-// côté frontend). Les autres types n'ont pas de sous-type.
+// côté frontend). Les autres types n'ont pas de sous-type. Les codes sont uniques
+// tous types confondus : le filtre ?sous_type= de la liste ne précise pas le type.
 export const SOUS_TYPES = {
     DEPANNAGE: [
         'MATERIEL_POSTE', 'IMPRIMANTE_SCANNER', 'RESEAU_CONNEXION', 'SYSTEME',
@@ -30,6 +31,11 @@ export const SOUS_TYPES = {
     INSTALLATION: [
         'NOUVEAU_POSTE', 'LOGICIEL', 'MISE_A_JOUR', 'PERIPHERIQUE',
         'RESEAU', 'SERVEUR_INFRA', 'SECURITE', 'SALLE_REUNION',
+    ],
+    ASSISTANCE: [
+        'AIDE_BUREAUTIQUE', 'AIDE_MESSAGERIE_AGENDA', 'COLLABORATION_VISIO', 'FICHIERS_PARTAGES',
+        'LOGICIEL_METIER', 'PARAMETRAGE_POSTE', 'IMPRESSION_NUMERISATION', 'NAVIGATEUR_INTERNET',
+        'MOBILE_TABLETTE', 'SENSIBILISATION_SECURITE', 'ACCUEIL_FORMATION', 'QUESTION_CONSEIL',
     ],
 };
 // Clé des interventions de ces types sans sous-type (anciennes, clôtures de ticket)
@@ -462,15 +468,18 @@ export const resumeBlocages = (interventions) => {
 
 // Travaux planifiés : ne signalent pas un matériel ou un utilisateur « à problème »
 export const TYPES_PLANIFIES = ['INSTALLATION', 'PREVENTIF', 'DEMENAGEMENT'];
+// Exclus des récurrences : travaux planifiés, et assistance (accompagnement
+// d'un utilisateur, pas un signe de panne)
+export const TYPES_HORS_RECURRENCES = [...TYPES_PLANIFIES, 'ASSISTANCE'];
 export const RECURRENCES_MAX = 5;
 
-// Matériels / bénéficiaires revenant au moins deux fois (hors travaux planifiés),
+// Matériels / bénéficiaires revenant au moins deux fois (hors TYPES_HORS_RECURRENCES),
 // les plus fréquents d'abord.
 const recurrences = (interventions, champ) => {
     const parCle = new Map();
     for (const it of interventions) {
         const id = it[champ];
-        if (id === null || id === undefined || TYPES_PLANIFIES.includes(it.type)) continue;
+        if (id === null || id === undefined || TYPES_HORS_RECURRENCES.includes(it.type)) continue;
         const r = parCle.get(id) || { id, total: 0, duree: 0, bloquees: 0 };
         r.total += 1;
         r.duree += it.duree_minutes || 0;
