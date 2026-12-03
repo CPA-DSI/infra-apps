@@ -1,0 +1,38 @@
+# Service systemd de l'API infra-apps (backend-Prisma)
+#
+# Installation :
+#   sudo cp deploy/infra-apps-api.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now infra-apps-api
+# Journaux : journalctl -u infra-apps-api -f
+#
+# UNE SEULE instance : les robots d'envoi (cron) et les limites de débit vivent
+# en mémoire du processus. Plusieurs instances = rapports envoyés en double.
+
+[Unit]
+Description=infra-apps API (Express + Prisma)
+After=network-online.target postgresql.service
+Wants=network-online.target postgresql.service
+
+[Service]
+Type=simple
+User=infraapps
+Group=infraapps
+WorkingDirectory=/opt/infra-apps/backend-Prisma
+# Les autres variables sont lues dans backend-Prisma/.env (dotenv)
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node server.js
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+
+# Durcissement
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+
+[Install]
+WantedBy=multi-user.target

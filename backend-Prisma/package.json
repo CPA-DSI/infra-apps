@@ -11,7 +11,8 @@
     "migrate:dev": "prisma migrate dev",
     "test:watch": "vitest",
     "test:db:setup": "node scripts/setup-test-db.js",
-    "systeme:remplir": "node scripts/remplir-systeme.js"
+    "systeme:remplir": "node scripts/remplir-systeme.js",
+    "admin:creer": "node scripts/creer-admin.js"
   },
   "keywords": [],
   "author": "",

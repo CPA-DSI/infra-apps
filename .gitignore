@@ -30,3 +30,6 @@ backend-Prisma/uploads/*
 
 # Fichiers d'import (données réelles, à ne pas versionner)
 backend-Prisma/data/*.xlsx
+
+# Archive de déploiement (deploy/package.sh)
+infra-apps-release.tar.gz

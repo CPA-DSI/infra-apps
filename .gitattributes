@@ -1,0 +1,5 @@
+# Scripts et configs exécutés sur le serveur Debian : toujours en LF,
+# sinon bash échoue (« $'\r': command not found ») avec core.autocrlf=true.
+deploy/*.sh   text eol=lf
+deploy/*.conf text eol=lf
+deploy/*.service text eol=lf
