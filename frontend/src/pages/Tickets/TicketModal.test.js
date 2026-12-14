@@ -50,13 +50,19 @@ describe('TicketModal : type du ticket', () => {
     expect(envoye).not.toHaveProperty('titre');
   });
 
-  test('propose Dépannage, Installation, Assistance et Autre, pas les types réservés aux interventions', async () => {
+  test('propose tout Dépannage, Installation logiciel et Autre, rien d\'autre', async () => {
     fireEvent.click(await ouvrir({ ...TICKET, titre: 'Autre', type: 'AUTRE' }));
-    expect(screen.getByRole('option', { name: /^Nouveau poste/ })).toBeTruthy();
-    expect(screen.getByRole('option', { name: /^Question \/ Conseil/ })).toBeTruthy();
+    // 8 sous-types de Dépannage + Installation logiciel + Autre (les <option>
+    // natives des listes Statut et Priorité ne sont pas comptées)
+    const optionsType = screen.getAllByRole('option').filter(o => o.tagName !== 'OPTION');
+    expect(optionsType).toHaveLength(10);
+    expect(screen.getByRole('option', { name: /^Imprimante \/ Scanner/ })).toBeTruthy();
+    expect(screen.getByRole('option', { name: /^Serveur \/ Partage/ })).toBeTruthy();
+    expect(screen.getByRole('option', { name: /^Installation logiciel/ })).toBeTruthy();
     expect(screen.getByRole('option', { name: /^Autre/ })).toBeTruthy();
+    expect(screen.queryByRole('option', { name: /^Nouveau poste/ })).toBeNull();
+    expect(screen.queryByRole('option', { name: /^Question \/ Conseil/ })).toBeNull();
     expect(screen.queryByRole('option', { name: /^Préventif/ })).toBeNull();
-    expect(screen.queryByRole('option', { name: /^Prestataire/ })).toBeNull();
   });
 
   test('un ancien ticket sans type rappelle son titre et exige un type', async () => {
@@ -71,12 +77,12 @@ describe('TicketModal : type du ticket', () => {
   test('un USER modifie seulement le type, la description et la priorité', async () => {
     role = 'USER';
     const champ = await ouvrir({ ...TICKET, titre: 'Autre', type: 'AUTRE' });
-    choisirType(champ, 'Travail collaboratif / Visio');
+    choisirType(champ, 'Installation logiciel');
 
     sauvegarder();
     await waitFor(() => expect(updateTicket).toHaveBeenCalled());
     expect(updateTicket.mock.calls[0][1]).toEqual({
-      type: 'ASSISTANCE', sous_type: 'COLLABORATION_VISIO', description: 'Bourrage papier', priorite: 'MOYENNE',
+      type: 'INSTALLATION', sous_type: 'LOGICIEL', description: 'Bourrage papier', priorite: 'MOYENNE',
     });
   });
 });

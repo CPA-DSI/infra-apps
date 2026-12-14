@@ -28,14 +28,22 @@ export const PRIORITY_CONFIG = {
   BASSE:   { label: 'Basse',   tone: 'neutral', icon: FaStar },
 };
 
-// Types d'un ticket : sous-ensemble des types d'intervention (mêmes codes, pour
-// que l'intervention de clôture reprenne le type du ticket). Dépannage,
-// Installation et Assistance exigent un sous-type. Liste identique à
-// TICKET_TYPES du backend (services/ticketTypes.js), qui calcule le titre.
-export const TICKET_TYPES = ['DEPANNAGE', 'INSTALLATION', 'ASSISTANCE', 'AUTRE'];
+// Types et sous-types proposés dans un ticket : sous-ensemble de ceux des
+// interventions (mêmes codes, pour que l'intervention de clôture reprenne le
+// type du ticket). Dépannage : tous ses sous-types ; Installation : « Installation
+// logiciel » seulement ; Autre : sans sous-type (null). Liste identique à
+// TICKET_SOUS_TYPES du backend (services/ticketTypes.js), qui calcule le titre.
+export const TICKET_SOUS_TYPES = {
+  DEPANNAGE: Object.keys(SOUS_TYPE_CONFIG.DEPANNAGE),
+  INSTALLATION: ['LOGICIEL'],
+  AUTRE: null,
+};
+
+const typeSousTypeTicket = ({ type, sous_type }) =>
+  type in TICKET_SOUS_TYPES && (TICKET_SOUS_TYPES[type] === null || TICKET_SOUS_TYPES[type].includes(sous_type));
 
 export const OPTIONS_TYPE_TICKET = OPTIONS_TYPE_SOUS_TYPE
-  .filter(option => TICKET_TYPES.includes(lireTypeSousType(option.value).type));
+  .filter(option => typeSousTypeTicket(lireTypeSousType(option.value)));
 
 /**
  * Type d'un ticket pour l'affichage : pastille du type (libellé, tonalité) et

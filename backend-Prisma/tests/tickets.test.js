@@ -82,18 +82,21 @@ describe('POST /api/tickets', () => {
         expect(res.body).toMatchObject({ idDemandeur: 20, idAssigne: 1, statut: 'EN_COURS', titre: 'Autre', sous_type: null });
     });
 
-    it('un ticket Assistance a pour titre « Assistance – <sous-type> »', async () => {
+    it('un ticket Installation logiciel a pour titre « Installation – Installation logiciel »', async () => {
         const res = await as(alice).post('/api/tickets').send({
-            type: 'ASSISTANCE', sous_type: 'COLLABORATION_VISIO', description: 'Partager mon écran dans Teams',
+            type: 'INSTALLATION', sous_type: 'LOGICIEL', description: 'Installer Adobe Acrobat',
             idMateriels: alice.materiel.id_materiels,
         });
         expect(res.status).toBe(201);
-        expect(res.body.titre).toBe('Assistance – Travail collaboratif / Visio');
+        expect(res.body).toMatchObject({ type: 'INSTALLATION', sous_type: 'LOGICIEL', titre: 'Installation – Installation logiciel' });
     });
 
     it.each([
         ['sans type', {}],
         ['de type réservé aux interventions', { type: 'PREVENTIF' }],
+        ['Assistance (réservé aux interventions)', { type: 'ASSISTANCE', sous_type: 'COLLABORATION_VISIO' }],
+        ['Installation autre que logiciel', { type: 'INSTALLATION', sous_type: 'NOUVEAU_POSTE' }],
+        ['Installation sans sous-type', { type: 'INSTALLATION' }],
         ['Dépannage sans sous-type', { type: 'DEPANNAGE' }],
         ['avec le sous-type d\'un autre type', { type: 'DEPANNAGE', sous_type: 'NOUVEAU_POSTE' }],
     ])('refuse un ticket %s (400)', async (_cas, champs) => {
@@ -176,7 +179,7 @@ describe('Modification des tickets', () => {
     });
 
     it('refuse un type invalide en modification (400)', async () => {
-        const res = await as(alice).put(`/api/tickets/${ticketAlice.idTicket}`).send({ type: 'ASSISTANCE' });
+        const res = await as(alice).put(`/api/tickets/${ticketAlice.idTicket}`).send({ type: 'INSTALLATION', sous_type: 'PERIPHERIQUE' });
         expect(res.status).toBe(400);
         const enBase = await prisma.ticket.findUnique({ where: { idTicket: ticketAlice.idTicket } });
         expect(enBase.titre).toBe('Ticket Alice');

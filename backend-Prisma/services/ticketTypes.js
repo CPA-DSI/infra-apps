@@ -1,18 +1,25 @@
 // services/ticketTypes.js
-// Type d'un ticket : Dépannage, Installation ou Assistance (avec sous-type
-// obligatoire), ou Autre. Mêmes codes que les interventions, pour que
-// l'intervention de clôture reprenne le type du ticket. Le titre du ticket est
-// calculé ici à partir des libellés.
+// Type d'un ticket : Dépannage (tous ses sous-types), Installation (sous-type
+// « Installation logiciel » seulement) ou Autre (sans sous-type). Mêmes codes que
+// les interventions, pour que l'intervention de clôture reprenne le type du
+// ticket ; les autres types et sous-types restent réservés aux interventions.
+// Le titre du ticket est calculé ici à partir des libellés.
 import { SOUS_TYPES, InterventionError } from './interventionService.js';
 
-export const TICKET_TYPES = ['DEPANNAGE', 'INSTALLATION', 'ASSISTANCE', 'AUTRE'];
+// Sous-types autorisés par type (null : type sans sous-type). Liste identique à
+// TICKET_SOUS_TYPES côté frontend (pages/Tickets/ticketConfig.js).
+export const TICKET_SOUS_TYPES = {
+    DEPANNAGE: SOUS_TYPES.DEPANNAGE,
+    INSTALLATION: ['LOGICIEL'],
+    AUTRE: null,
+};
+export const TICKET_TYPES = Object.keys(TICKET_SOUS_TYPES);
 
 // Libellés identiques à TYPE_CONFIG / SOUS_TYPE_CONFIG côté frontend
 // (pages/Interventions/interventionConfig.js).
 const LIBELLES_TYPES = {
     DEPANNAGE: 'Dépannage',
     INSTALLATION: 'Installation',
-    ASSISTANCE: 'Assistance',
     AUTRE: 'Autre',
 };
 
@@ -27,27 +34,7 @@ const LIBELLES_SOUS_TYPES = {
     COMPTE_ACCES: 'Compte / Accès',
     SERVEUR_PARTAGE: 'Serveur / Partage',
     // Installation
-    NOUVEAU_POSTE: 'Nouveau poste',
     LOGICIEL: 'Installation logiciel',
-    MISE_A_JOUR: 'Mise à jour / Upgrade',
-    PERIPHERIQUE: 'Périphérique',
-    RESEAU: 'Réseau',
-    SERVEUR_INFRA: 'Serveur / Infrastructure',
-    SECURITE: 'Sécurité',
-    SALLE_REUNION: 'Salle de réunion',
-    // Assistance
-    AIDE_BUREAUTIQUE: 'Bureautique',
-    AIDE_MESSAGERIE_AGENDA: 'Messagerie / Agenda',
-    COLLABORATION_VISIO: 'Travail collaboratif / Visio',
-    FICHIERS_PARTAGES: 'Fichiers et dossiers',
-    LOGICIEL_METIER: 'Logiciel métier',
-    PARAMETRAGE_POSTE: 'Paramétrage du poste',
-    IMPRESSION_NUMERISATION: 'Impression / Numérisation',
-    NAVIGATEUR_INTERNET: 'Navigateur / Internet',
-    MOBILE_TABLETTE: 'Smartphone / Tablette',
-    SENSIBILISATION_SECURITE: 'Sécurité / Bonnes pratiques',
-    ACCUEIL_FORMATION: 'Accueil / Formation',
-    QUESTION_CONSEIL: 'Question / Conseil',
 };
 
 // Titre affiché d'un ticket typé : « Dépannage – Imprimante / Scanner », « Autre ».
@@ -57,16 +44,17 @@ export const titreTicket = (type, sousType) =>
 /**
  * Valide le type et le sous-type d'un ticket et calcule son titre.
  * @returns {{ type: string, sous_type: string|null, titre: string }}
- * @throws {InterventionError} type absent ou invalide, sous-type manquant ou d'un autre type
+ * @throws {InterventionError} type absent ou non proposé dans un ticket,
+ *   sous-type manquant ou non autorisé pour ce type
  */
 export const lireTypeTicket = (type, sousType) => {
     if (!TICKET_TYPES.includes(type)) {
         throw new InterventionError(`Le type du ticket est obligatoire (attendu : ${TICKET_TYPES.join(', ')}).`);
     }
-    const autorises = SOUS_TYPES[type];
+    const autorises = TICKET_SOUS_TYPES[type];
     if (!autorises) return { type, sous_type: null, titre: titreTicket(type, null) };
     if (!autorises.includes(sousType)) {
-        throw new InterventionError(`Sous-type obligatoire pour ${type} (attendu : ${autorises.join(', ')}).`);
+        throw new InterventionError(`Sous-type obligatoire pour ${type} dans un ticket (attendu : ${autorises.join(', ')}).`);
     }
     return { type, sous_type: sousType, titre: titreTicket(type, sousType) };
 };
