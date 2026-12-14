@@ -29,7 +29,7 @@ afterAll(async () => {
 });
 
 describe('Interventions créées depuis les tickets', () => {
-    it('fermer un ticket crée une intervention DEPANNAGE au nom du technicien', async () => {
+    it('fermer un ancien ticket sans type crée une intervention DEPANNAGE au nom du technicien', async () => {
         const local = await createLocal('Bureau 3');
         await prisma.materiels.update({ where: { id_materiels: alice.materiel.id_materiels }, data: { id_local: local.id_local } });
         const ticket = await createTicket({ materielId: alice.materiel.id_materiels, demandeurIdN: 10, titre: 'Écran noir' });
@@ -52,6 +52,25 @@ describe('Interventions créées depuis les tickets', () => {
             description: 'Écran noir',
             solution: 'Câble remplacé',
             cloture_ticket: true,
+        });
+    });
+
+    it('fermer un ticket typé reprend son type, son sous-type et sa description', async () => {
+        const ticket = await createTicket({
+            materielId: alice.materiel.id_materiels, demandeurIdN: 10,
+            titre: 'Assistance – Travail collaboratif / Visio', type: 'ASSISTANCE', sousType: 'COLLABORATION_VISIO',
+            description: 'Partager son écran dans Teams',
+        });
+
+        const res = await as(admin).put(`/api/tickets/${ticket.idTicket}/close`).send({ solution: 'Démonstration faite' });
+        expect(res.status).toBe(200);
+
+        const [itv] = await prisma.intervention.findMany();
+        expect(itv).toMatchObject({
+            type: 'ASSISTANCE',
+            sous_type: 'COLLABORATION_VISIO',
+            description: 'Partager son écran dans Teams',
+            id_ticket: ticket.idTicket,
         });
     });
 

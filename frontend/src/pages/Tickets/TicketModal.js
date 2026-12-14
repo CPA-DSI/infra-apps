@@ -9,6 +9,9 @@ import {
     FaUserPlus, FaUserCircle, FaIdBadge
 } from 'react-icons/fa';
 import AppModal from '../../components/AppModal/AppModal';
+import SearchableSelect from '../../components/SearchableSelect/SearchableSelect';
+import { TYPE_CONFIG, SOUS_TYPE_CONFIG, valeurTypeSousType, lireTypeSousType } from '../Interventions/interventionConfig';
+import { OPTIONS_TYPE_TICKET } from './ticketConfig';
 import './Tickets.css';
 
 const FormItem = memo(({ label, name, type = 'text', options = [], formData, handleChange, disabled = false, required = false }) => {
@@ -16,7 +19,6 @@ const FormItem = memo(({ label, name, type = 'text', options = [], formData, han
         switch(name) {
             case 'idTicket': return <FaTicketAlt />;
             case 'numeroTicket': return <FaQrcode />;
-            case 'titre': return <FaTag />;
             case 'description': return <FaCommentAlt />;
             case 'statut': return <FaCheckCircle />;
             case 'priorite': return <FaShieldAlt />;
@@ -122,10 +124,14 @@ const TicketModal = ({ show, onClose, type, ticketData, onSaveSuccess, onError }
     const [usersItList, setUsersItList] = useState([]);
     const [loading, setLoading] = useState(true);
 
+    // titre : affiché seulement (ancien ticket sans type) ; le serveur le calcule
+    // à partir du type et du sous-type.
     const [formData, setFormData] = useState({
         idTicket: null,
         numeroTicket: '',
         titre: '',
+        type: '',
+        sous_type: '',
         description: '',
         statut: 'NOUVEAU',
         priorite: 'MOYENNE',
@@ -231,6 +237,8 @@ const TicketModal = ({ show, onClose, type, ticketData, onSaveSuccess, onError }
                 idTicket: ticketData.idTicket,
                 numeroTicket: ticketData.numeroTicket || '',
                 titre: ticketData.titre || '',
+                type: ticketData.type || '',
+                sous_type: ticketData.sous_type || '',
                 description: ticketData.description || '',
                 statut: ticketData.statut || 'NOUVEAU',
                 priorite: ticketData.priorite || 'MOYENNE',
@@ -245,6 +253,8 @@ const TicketModal = ({ show, onClose, type, ticketData, onSaveSuccess, onError }
                 idTicket: null,
                 numeroTicket: '',
                 titre: '',
+                type: '',
+                sous_type: '',
                 description: '',
                 statut: 'NOUVEAU',
                 priorite: 'MOYENNE',
@@ -286,29 +296,39 @@ const TicketModal = ({ show, onClose, type, ticketData, onSaveSuccess, onError }
         }));
     }, [usersList, usersItList]);
 
+    // Liste unique Type + Sous-type, comme le formulaire d'intervention
+    const choisirType = useCallback((valeur) => {
+        setFormData(prev => ({ ...prev, ...lireTypeSousType(valeur) }));
+    }, []);
+
     const handleSubmit = async (e) => {
         e.preventDefault();
 
         try {
             const {
-                idTicket, idMateriels, idDemandeur, idAssigne, titre, description, statut, priorite, nomDemandeur, nomAssigne
+                idTicket, idMateriels, idDemandeur, idAssigne, description, statut, priorite, nomDemandeur, nomAssigne
             } = formData;
 
             if (!idMateriels || !idDemandeur) {
                 throw new Error("Le matériel et le demandeur sont obligatoires.");
             }
+            // Dépannage / Installation / Assistance : sous-type obligatoire
+            if (!valeurTypeSousType(formData.type, formData.sous_type)) {
+                throw new Error("Le type est obligatoire.");
+            }
+            const typeTicket = { type: formData.type, sous_type: formData.sous_type || null };
 
-            // Un USER ne peut modifier que le titre, la description et la priorité
+            // Un USER ne peut modifier que le type, la description et la priorité
             // de son ticket : statut, assignation et matériel sont gérés par la DSI.
             const dataToSubmit = (isRestrictedUser && type === 'edit') ? {
-                titre,
+                ...typeTicket,
                 description,
                 priorite: priorite || "MOYENNE",
             } : {
                 idMateriels: parseInt(idMateriels, 10),
                 idDemandeur: parseInt(idDemandeur, 10),
                 idAssigne: idAssigne ? parseInt(idAssigne, 10) : null,
-                titre,
+                ...typeTicket,
                 description,
                 statut: statut || "NOUVEAU",
                 priorite: priorite || "MOYENNE",
@@ -349,6 +369,14 @@ const TicketModal = ({ show, onClose, type, ticketData, onSaveSuccess, onError }
         { value: 'HAUTE', label: 'HAUTE' },
         { value: 'URGENTE', label: 'URGENTE' },
     ];
+
+    const sousTypes = SOUS_TYPE_CONFIG[formData.type];
+    const sousTypeChoisi = sousTypes?.[formData.sous_type];
+    const placeholderType = sousTypes && !sousTypeChoisi
+        ? `${TYPE_CONFIG[formData.type].label} · précisez le sous-type...`
+        : 'Choisir un type...';
+    // Ancien ticket sans type : son titre libre est rappelé sous la liste
+    const ancienTitre = type === 'edit' && !formData.type && formData.titre;
 
     return (
         <AppModal
@@ -393,7 +421,17 @@ const TicketModal = ({ show, onClose, type, ticketData, onSaveSuccess, onError }
             )}
 
             <div className="add-modal-form-grid tck-form-grid">
-                <FormItem label="Titre" name="titre" formData={formData} handleChange={handleChange} required />
+                <div className="add-modal-form-group">
+                    <span className="add-modal-label" id="tck-type-label">
+                        <FaTag aria-hidden="true" /> Type
+                        <span className="tck-required">*</span>
+                    </span>
+                    <SearchableSelect value={valeurTypeSousType(formData.type, formData.sous_type)} onChange={choisirType}
+                        options={OPTIONS_TYPE_TICKET} placeholder={placeholderType} variant="filter" allowEmpty={false}
+                        ariaLabelledBy="tck-type-label" searchPlaceholder="Rechercher : wifi, imprimante, Office..." />
+                    {sousTypeChoisi && <small className="tck-type-hint">{sousTypeChoisi.exemples}</small>}
+                    {ancienTitre && <small className="tck-type-hint">Titre actuel : {formData.titre}</small>}
+                </div>
                 <FormItem label="Description" name="description" type="textarea" formData={formData} handleChange={handleChange} required />
                 <FormItem label="Demandeur" name="idDemandeur" type="searchable-select"
                     options={usersList.map(u => ({ value: u.id_n, label: u.nom_full }))}

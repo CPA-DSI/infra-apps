@@ -86,12 +86,14 @@ export const createLocal = (nom = 'Magasin') =>
     prisma.locaux.create({ data: { nom_local: nom } });
 
 let ticketSeq = 0;
-export const createTicket = ({ materielId, demandeurIdN = null, assigneIdN = null, statut = 'NOUVEAU', titre = 'Ticket test' }) =>
+export const createTicket = ({ materielId, demandeurIdN = null, assigneIdN = null, statut = 'NOUVEAU', titre = 'Ticket test', type = null, sousType = null, description = 'Description de test' }) =>
     prisma.ticket.create({
         data: {
             numeroTicket: `TEST-${Date.now()}-${++ticketSeq}`,
             titre,
-            description: 'Description de test',
+            type,
+            sous_type: sousType,
+            description,
             statut,
             idMateriels: materielId,
             idDemandeur: demandeurIdN,

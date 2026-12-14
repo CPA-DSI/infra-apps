@@ -24,7 +24,9 @@ afterAll(async () => {
 describe('POST /api/tickets', () => {
     it('un USER crée un ticket sur son matériel ; demandeur, statut et assigné sont imposés', async () => {
         const res = await as(alice).post('/api/tickets').send({
-            titre: 'Écran noir',
+            type: 'DEPANNAGE',
+            sous_type: 'MATERIEL_POSTE',
+            titre: 'Ignoré',      // ignoré : calculé à partir du type
             description: 'Plus d\'affichage',
             idMateriels: alice.materiel.id_materiels,
             idDemandeur: 20,      // ignoré : forcé à l'utilisateur connecté
@@ -35,7 +37,9 @@ describe('POST /api/tickets', () => {
 
         expect(res.status).toBe(201);
         expect(res.body).toMatchObject({
-            titre: 'Écran noir',
+            type: 'DEPANNAGE',
+            sous_type: 'MATERIEL_POSTE',
+            titre: 'Dépannage – Matériel – Poste de travail',
             idDemandeur: 10,
             idAssigne: null,
             statut: 'NOUVEAU',
@@ -46,7 +50,7 @@ describe('POST /api/tickets', () => {
     });
 
     it('attribue des numéros de ticket successifs', async () => {
-        const body = { titre: 'T', description: 'D', idMateriels: alice.materiel.id_materiels };
+        const body = { type: 'AUTRE', description: 'D', idMateriels: alice.materiel.id_materiels };
         const r1 = await as(alice).post('/api/tickets').send(body);
         const r2 = await as(alice).post('/api/tickets').send(body);
         expect(r1.status).toBe(201);
@@ -58,24 +62,47 @@ describe('POST /api/tickets', () => {
 
     it('un USER ne peut pas créer de ticket sur le matériel d\'un autre (403)', async () => {
         const res = await as(alice).post('/api/tickets').send({
-            titre: 'T', description: 'D', idMateriels: bob.materiel.id_materiels,
+            type: 'AUTRE', description: 'D', idMateriels: bob.materiel.id_materiels,
         });
         expect(res.status).toBe(403);
         expect(res.body).toHaveProperty('error');
     });
 
     it('refuse un matériel inexistant (400)', async () => {
-        const res = await as(alice).post('/api/tickets').send({ titre: 'T', description: 'D', idMateriels: 999999 });
+        const res = await as(alice).post('/api/tickets').send({ type: 'AUTRE', description: 'D', idMateriels: 999999 });
         expect(res.status).toBe(400);
         expect(res.body).toHaveProperty('error');
     });
 
     it('un admin peut créer un ticket au nom d\'un utilisateur', async () => {
         const res = await as(admin).post('/api/tickets').send({
-            titre: 'T', description: 'D', idMateriels: bob.materiel.id_materiels, idDemandeur: 20, idAssigne: 1, statut: 'EN_COURS',
+            type: 'AUTRE', description: 'D', idMateriels: bob.materiel.id_materiels, idDemandeur: 20, idAssigne: 1, statut: 'EN_COURS',
         });
         expect(res.status).toBe(201);
-        expect(res.body).toMatchObject({ idDemandeur: 20, idAssigne: 1, statut: 'EN_COURS' });
+        expect(res.body).toMatchObject({ idDemandeur: 20, idAssigne: 1, statut: 'EN_COURS', titre: 'Autre', sous_type: null });
+    });
+
+    it('un ticket Assistance a pour titre « Assistance – <sous-type> »', async () => {
+        const res = await as(alice).post('/api/tickets').send({
+            type: 'ASSISTANCE', sous_type: 'COLLABORATION_VISIO', description: 'Partager mon écran dans Teams',
+            idMateriels: alice.materiel.id_materiels,
+        });
+        expect(res.status).toBe(201);
+        expect(res.body.titre).toBe('Assistance – Travail collaboratif / Visio');
+    });
+
+    it.each([
+        ['sans type', {}],
+        ['de type réservé aux interventions', { type: 'PREVENTIF' }],
+        ['Dépannage sans sous-type', { type: 'DEPANNAGE' }],
+        ['avec le sous-type d\'un autre type', { type: 'DEPANNAGE', sous_type: 'NOUVEAU_POSTE' }],
+    ])('refuse un ticket %s (400)', async (_cas, champs) => {
+        const res = await as(alice).post('/api/tickets').send({
+            ...champs, description: 'D', idMateriels: alice.materiel.id_materiels,
+        });
+        expect(res.status).toBe(400);
+        expect(res.body).toHaveProperty('error');
+        expect(await prisma.ticket.count()).toBe(2);
     });
 });
 
@@ -135,14 +162,28 @@ describe('Lecture des tickets', () => {
 });
 
 describe('Modification des tickets', () => {
-    it('un USER modifie le titre de son ticket', async () => {
-        const res = await as(alice).put(`/api/tickets/${ticketAlice.idTicket}`).send({ titre: 'Nouveau titre' });
+    it('un USER modifie le type de son ticket : le titre suit', async () => {
+        const res = await as(alice).put(`/api/tickets/${ticketAlice.idTicket}`)
+            .send({ type: 'INSTALLATION', sous_type: 'LOGICIEL', titre: 'Ignoré' });
         expect(res.status).toBe(200);
-        expect(res.body.titre).toBe('Nouveau titre');
+        expect(res.body).toMatchObject({ type: 'INSTALLATION', sous_type: 'LOGICIEL', titre: 'Installation – Installation logiciel' });
+    });
+
+    it('sans type dans la requête, un ancien ticket garde son titre libre', async () => {
+        const res = await as(alice).put(`/api/tickets/${ticketAlice.idTicket}`).send({ titre: 'Autre titre', description: 'Nouvelle description' });
+        expect(res.status).toBe(200);
+        expect(res.body).toMatchObject({ titre: 'Ticket Alice', type: null, description: 'Nouvelle description' });
+    });
+
+    it('refuse un type invalide en modification (400)', async () => {
+        const res = await as(alice).put(`/api/tickets/${ticketAlice.idTicket}`).send({ type: 'ASSISTANCE' });
+        expect(res.status).toBe(400);
+        const enBase = await prisma.ticket.findUnique({ where: { idTicket: ticketAlice.idTicket } });
+        expect(enBase.titre).toBe('Ticket Alice');
     });
 
     it('un USER ne peut pas modifier le ticket d\'un autre (403)', async () => {
-        const res = await as(alice).put(`/api/tickets/${ticketBob.idTicket}`).send({ titre: 'Piraté' });
+        const res = await as(alice).put(`/api/tickets/${ticketBob.idTicket}`).send({ type: 'AUTRE' });
         expect(res.status).toBe(403);
         const enBase = await prisma.ticket.findUnique({ where: { idTicket: ticketBob.idTicket } });
         expect(enBase.titre).toBe('Ticket Bob');

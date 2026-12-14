@@ -280,6 +280,30 @@
   margin: 0 auto 14px;
 }
 
+/* ---------- Type du ticket (liste, formulaire) ---------- */
+/* Pastille du type : dans la liste (.tck-type-tag) et dans le choix du
+   formulaire (.itv-type-choisi-tag, options partagées avec les interventions). */
+.tck-type-tag,
+.tck-modal .itv-type-choisi-tag {
+  display: inline-block;
+  margin-right: 8px;
+  padding: 1px 9px;
+  border-radius: var(--radius-pill);
+  font-size: 0.75rem;
+  font-weight: 700;
+  vertical-align: 1px;
+}
+.tck-type-cell {
+  white-space: normal;
+  line-height: 1.6;
+}
+.tck-modal .tck-type-hint {
+  display: block;
+  margin-top: 6px;
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+}
+
 /* ---------- Modales tickets (AppModal contentClassName="tck-modal") ---------- */
 .tck-modal {
   --modal-header-bg: linear-gradient(135deg, var(--color-primary), var(--color-primary-dark));

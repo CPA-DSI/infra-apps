@@ -77,8 +77,11 @@ export const creerInterventionDepuisFermeture = async (tx, { ticket, fermeture, 
         data: {
             date_intervention: fermeture.dateFermeture,
             duree_minutes: fermeture.dureeResolution,
-            type: 'DEPANNAGE',
-            description: ticket.titre,
+            // Type et sous-type du ticket ; un ancien ticket sans type reste en
+            // Dépannage non précisé, décrit par son titre libre.
+            type: ticket.type ?? 'DEPANNAGE',
+            sous_type: ticket.sous_type ?? null,
+            description: ticket.type ? ticket.description : ticket.titre,
             solution: fermeture.solution,
             cloture_ticket: true,
             utilisateur_bloque: utilisateurBloque,

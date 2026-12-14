@@ -13,7 +13,7 @@ import { saveAs } from 'file-saver';
 import { MySwal, swalButtons } from '../../utils/swal';
 import { toneClass } from '../../utils/tones';
 import { dateDuJour } from '../../utils/dateDuJour';
-import { STATUS_CONFIG, PRIORITY_CONFIG, TICKET_STATUSES } from './ticketConfig';
+import { STATUS_CONFIG, PRIORITY_CONFIG, TICKET_STATUSES, typeTicket } from './ticketConfig';
 import TicketModal from './TicketModal';
 import TicketDetailsModal from './TicketDetailsModal';
 import CloseTicketModal from './CloseTicketModal';
@@ -301,7 +301,7 @@ const TicketList = () => {
       const parsedAssigne = parseFormattedNameExport(t.nomAssigneFormate);
       return {
         'N° Ticket': t.numeroTicket,
-        'Titre': t.titre,
+        'Type': t.titre,
         'Description': t.description,
         'Statut': STATUS_CONFIG[t.statut]?.label || t.statut,
         'Priorité': PRIORITY_CONFIG[t.priorite]?.label || t.priorite,
@@ -340,6 +340,18 @@ const TicketList = () => {
   // --- Colonnes ---
   const columns = useMemo(() => {
     const formatDate = (value) => (value ? new Date(value).toLocaleDateString('fr-FR') : '—');
+
+    // Pastille du type + sous-type ; titre libre pour un ancien ticket sans type
+    const renderType = (row) => {
+      const cfg = typeTicket(row);
+      if (!cfg) return <span className="tck-type-cell">{row.titre}</span>;
+      return (
+        <span className="tck-type-cell" title={row.titre}>
+          <span className={`tck-type-tag tone-chip ${toneClass(cfg.tone)}`}>{cfg.label}</span>
+          {cfg.sousType}
+        </span>
+      );
+    };
 
     const renderStatus = (row) => {
       const cfg = STATUS_CONFIG[row.statut] || STATUS_CONFIG.NOUVEAU;
@@ -478,7 +490,7 @@ const TicketList = () => {
 
     return [
       { name: 'N° Ticket', selector: (row) => row.numeroTicket, sortable: true, minWidth: '130px', grow: 1 },
-      { name: 'Titre', selector: (row) => row.titre, sortable: true, minWidth: '200px', grow: 2 },
+      { name: 'Type', selector: (row) => row.titre, cell: renderType, sortable: true, minWidth: '220px', grow: 2 },
       { name: 'Demandeur', cell: renderDemandeur, sortable: true, sortFunction: (a, b) => {
           const na = a.nomDemandeurFormate || a.nomDemandeur || a.demandeur?.utilisateur || a.demandeur?.email_1 || '';
           const nb = b.nomDemandeurFormate || b.nomDemandeur || b.demandeur?.utilisateur || b.demandeur?.email_1 || '';
@@ -582,7 +594,7 @@ const TicketList = () => {
               <input
                 type="text"
                 className="form-control tck-search-input"
-                placeholder="Rechercher par n°, titre, demandeur..."
+                placeholder="Rechercher par n°, type, demandeur..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
               />

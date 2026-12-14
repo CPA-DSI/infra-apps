@@ -7,7 +7,8 @@ import { PERMISSIONS } from '../constants/roles.js';
 import { validateIdParam } from '../middleware/validateIdParam.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { formatTicket } from '../services/ticketService.js';
-import { creerInterventionDepuisFermeture, creerCommentaireFermeture, nomTechnicien, STATUTS_FERMES } from '../services/interventionService.js';
+import { creerInterventionDepuisFermeture, creerCommentaireFermeture, nomTechnicien, STATUTS_FERMES, InterventionError } from '../services/interventionService.js';
+import { lireTypeTicket } from '../services/ticketTypes.js';
 
 const router = express.Router();
 router.param('id', validateIdParam);
@@ -22,6 +23,18 @@ const TICKET_INCLUDE = {
 };
 
 const ticketIntrouvable = (res, id) => res.status(404).json({ error: `Ticket avec ID ${id} non trouvé` });
+
+// Type, sous-type et titre calculé (services/ticketTypes.js), ou réponse 400.
+// Le titre n'est jamais pris dans la requête : il découle du type.
+const lireTypeOu400 = (res, body) => {
+  try {
+    return lireTypeTicket(body.type, body.sous_type);
+  } catch (error) {
+    if (!(error instanceof InterventionError)) throw error;
+    res.status(error.status).json({ error: error.message });
+    return null;
+  }
+};
 
 // GET /api/tickets : tous les tickets pour IT_ADMIN/DIRECTION, sinon ceux
 // dont l'utilisateur est demandeur ou assigné.
@@ -90,7 +103,6 @@ const validateMaterielTicket = async (materielId, user) => {
 // POST /api/tickets : Crée un nouveau ticket
 router.post('/', requirePermission(PERMISSIONS.TICKETS_WRITE), asyncHandler(async (req, res) => {
   const {
-    titre,
     description,
     idMateriels,
     idDemandeur,
@@ -118,6 +130,9 @@ router.post('/', requirePermission(PERMISSIONS.TICKETS_WRITE), asyncHandler(asyn
     });
   }
 
+  const typeTicket = lireTypeOu400(res, req.body);
+  if (!typeTicket) return;
+
   const materielInvalide = await validateMaterielTicket(materielId, req.user);
   if (materielInvalide) {
     return res.status(materielInvalide.status).json({ error: materielInvalide.error });
@@ -129,7 +144,7 @@ router.post('/', requirePermission(PERMISSIONS.TICKETS_WRITE), asyncHandler(asyn
   const newTicket = await prisma.ticket.create({
     data: {
       numeroTicket,
-      titre: titre,
+      ...typeTicket,
       description: description,
       // Le statut est géré par la DSI : un USER crée toujours un ticket NOUVEAU
       statut: canImpersonate ? (statut || "NOUVEAU") : "NOUVEAU",
@@ -260,7 +275,6 @@ router.put('/:id/close', requirePermission(PERMISSIONS.TICKETS_CLOSE), asyncHand
 router.put('/:id', requirePermission(PERMISSIONS.TICKETS_WRITE), requireTicketOwnership, asyncHandler(async (req, res) => {
   const { id } = req.params;
   const {
-      titre,
       description,
       statut,
       priorite,
@@ -272,7 +286,7 @@ router.put('/:id', requirePermission(PERMISSIONS.TICKETS_WRITE), requireTicketOw
 
   const isAdmin = isTicketAdmin(req.user?.role);
 
-  // Un USER ne peut modifier que le titre, la description et la priorité de son
+  // Un USER ne peut modifier que le type, la description et la priorité de son
   // ticket : statut, assignation, matériel et demandeur sont gérés par la DSI.
   // La solution passe par PUT /:id/close (TicketFermeture).
   if (!isAdmin) {
@@ -292,9 +306,17 @@ router.put('/:id', requirePermission(PERMISSIONS.TICKETS_WRITE), requireTicketOw
 
   if (!existingTicket) return ticketIntrouvable(res, id);
 
+  // Type (et titre calculé) : inchangé s'il n'est pas envoyé, sinon validé comme
+  // à la création. Un ancien ticket sans type garde son titre libre.
+  let typeTicket = {};
+  if (req.body.type !== undefined || req.body.sous_type !== undefined) {
+    typeTicket = lireTypeOu400(res, req.body);
+    if (!typeTicket) return;
+  }
+
   // Préparer les données de mise à jour
   const updateData = {
-    titre: titre || existingTicket.titre,
+    ...typeTicket,
     description: description || existingTicket.description,
     priorite: priorite || existingTicket.priorite,
   };

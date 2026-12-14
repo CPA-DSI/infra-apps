@@ -202,7 +202,13 @@ model Locaux {
 model Ticket {
   idTicket      Int                     @id @default(autoincrement()) @map("id_ticket")
   numeroTicket  String                  @unique @map("numero_ticket") @db.VarChar(50)
+  // Titre calculé par l'API à partir du type et du sous-type (« Dépannage – Imprimante / Scanner ») ;
+  // les anciens tickets, sans type, gardent leur titre saisi librement.
   titre         String                  @db.VarChar(255)
+  // Type et sous-type de la demande (Dépannage, Installation, Assistance ou Autre),
+  // repris par l'intervention de clôture. Vides pour les anciens tickets.
+  type          InterventionType?
+  sous_type     String?                 @db.VarChar(40)
   description   String
   statut        TicketStatus            @default(NOUVEAU)
   priorite      Priority                @default(MOYENNE)

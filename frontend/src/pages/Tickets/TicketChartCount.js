@@ -533,7 +533,7 @@ ResolutionDelayChart.displayName = 'ResolutionDelayChart';
 // en bureau ; en dessous, le tableau défile dans son cadre.
 const DATATABLE_COLUMNS = [
   { name: 'N° Ticket', selector: (row) => row.numeroTicket, sortable: true, minWidth: '110px', grow: 1 },
-  { name: 'Titre', selector: (row) => row.titre, sortable: true, minWidth: '150px', grow: 2 },
+  { name: 'Type', selector: (row) => row.titre, sortable: true, minWidth: '150px', grow: 2 },
   { name: 'Demandeur', selector: (row) => row.nomDemandeurFormate || row.nomDemandeur || row.demandeur?.utilisateur || row.demandeur?.email_1 || '—', sortable: true, minWidth: '140px', grow: 1.2 },
   {
     name: 'Statut',
