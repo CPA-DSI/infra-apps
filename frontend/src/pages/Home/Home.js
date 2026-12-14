@@ -11,7 +11,6 @@ import DashboardDisques from './DashboardDisques.js';
 import DashboardDocuments from './DashboardDocuments.js';
 import CountEquipe from './CountEquipe.js';
 import MailChartFromAPI from '../MailInfo/MailChartFromAPI.js';
-import HistoriqueArriveesChart from '../HistoriqueArrivees/HistoriqueArriveesChart.js';
 import DashboardHistoriqueChart from '../HistoriqueArrivees/DashboardHistoriqueChart.js';
 import TicketChartCount from '../Tickets/TicketChartCount.js';
 import DashboardInterventions from './DashboardInterventions.js';
@@ -106,14 +105,6 @@ const Home = () => {
         <div className="home-card">
           <div className="home-card-content">
             <DashboardHistoriqueChart />
-          </div>
-        </div>
-      </div>
-
-      <div className="home-grid">
-        <div className="home-card">
-          <div className="home-card-content">
-            <HistoriqueArriveesChart compact />
           </div>
         </div>
       </div>
