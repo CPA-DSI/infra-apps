@@ -12,10 +12,10 @@ import { cssVar } from '../../styles/cssVar';
 import {
     FaArrowDown, FaArrowRight, FaArrowUp, FaCubes, FaExclamationTriangle
 } from 'react-icons/fa';
-import { getHistoriqueArrivees } from '../../services/api';
+import { getHistoriqueArrivees, fetchProduits } from '../../services/api';
 import dayjs from 'dayjs';
 import {
-    normaliserLignes, filtrerParPeriode, agregerParProduit, topProduits,
+    normaliserLignes, normaliserProduits, filtrerParPeriode, agregerParProduit, topProduits,
     calculerKpis, courbeStock, produitsSousSeuil, activiteParIntervalle, calculerCouverture,
 } from './historiqueCalculs';
 import { fmt } from './charts/chartsCommuns';
@@ -68,6 +68,18 @@ const HistoriqueArriveesChart = ({ data, loading: loadingParent = false, compact
     const [period, setPeriod] = useState(30);
     const [topN, setTopN] = useState(20);
     const [produitCourbe, setProduitCourbe] = useState(null);
+    // Liste des produits (état actuel), pour les seuils. null = pas (encore) disponible.
+    const [produitsCharges, setProduitsCharges] = useState(null);
+
+    // Chargé dans les deux modes : la page parente ne fournit que l'historique.
+    // En cas d'échec (pas de droit stock, réseau), on se rabat sur les produits de l'historique.
+    useEffect(() => {
+        let annule = false;
+        fetchProduits()
+            .then(result => { if (!annule) setProduitsCharges(normaliserProduits(result)); })
+            .catch(() => {});
+        return () => { annule = true; };
+    }, []);
 
     useEffect(() => {
         if (fourniParParent) return undefined;
@@ -94,8 +106,10 @@ const HistoriqueArriveesChart = ({ data, loading: loadingParent = false, compact
         [fourniParParent, data, donneesChargees]
     );
 
-    // Tous les produits ayant un historique : état actuel du stock (indépendant de la période)
-    const tousLesProduits = useMemo(() => agregerParProduit(lignes), [lignes]);
+    // Produits ayant un historique, avec leur état actuel (indépendant de la période)
+    const produitsHistorique = useMemo(() => agregerParProduit(lignes), [lignes]);
+    // Seuils : tous les produits du stock, y compris ceux sans historique (ex. jamais réapprovisionnés)
+    const tousLesProduits = produitsCharges ?? produitsHistorique;
 
     const lignesPeriode = useMemo(() => filtrerParPeriode(lignes, period), [lignes, period]);
     const agregatsPeriode = useMemo(() => agregerParProduit(lignesPeriode), [lignesPeriode]);

@@ -31,6 +31,20 @@ export const normaliserLignes = (lignes) =>
             };
         });
 
+/**
+ * Produits de GET /api/produits → état actuel { id_produit, nom_produit, stock_actuel, seuil_alerte }.
+ * Sert au contrôle des seuils : un produit sans aucune ligne d'historique doit aussi être vu.
+ */
+export const normaliserProduits = (produits) =>
+    (Array.isArray(produits) ? produits : [])
+        .filter(p => p && p.id_produit !== null && p.id_produit !== undefined)
+        .map(p => ({
+            id_produit: p.id_produit,
+            nom_produit: p.nom_produit || `Produit #${p.id_produit}`,
+            stock_actuel: p.quantite_en_stock ?? 0,
+            seuil_alerte: p.seuil_alerte ?? null,
+        }));
+
 /** Garde les lignes des `jours` derniers jours (0 = tout l'historique). */
 export const filtrerParPeriode = (lignes, jours, maintenant = dayjs()) => {
     if (!jours) return lignes;
@@ -76,7 +90,10 @@ export const topProduits = (agregats, n) =>
         .sort((a, b) => (b.entrees - a.entrees) || (b.sorties - a.sorties) || a.nom_produit.localeCompare(b.nom_produit))
         .slice(0, n);
 
-/** Indicateurs de la période. `tousLesProduits` sert au compteur « sous le seuil » (état actuel). */
+/**
+ * Indicateurs de la période. `tousLesProduits` (état actuel : stock_actuel, seuil_alerte)
+ * sert au compteur « sous le seuil », indépendant de la période.
+ */
 export const calculerKpis = (lignes, tousLesProduits) => {
     let entrees = 0;
     let sorties = 0;

@@ -21,6 +21,7 @@ import {
     creerInterventionDepuisFermeture, creerCommentaireFermeture, nomTechnicien,
 } from '../services/interventionService.js';
 import { lireTypeTicket } from '../services/ticketTypes.js';
+import { creerStockDemo } from './demoStock.js';
 
 const MOT_DE_PASSE = process.env.DEMO_PASSWORD || 'Demo*2026';
 const EQUIPE_DSI = 'Informatique DSI';
@@ -470,64 +471,15 @@ const peupler = async (tx) => {
     }
 
     // Stock : création des produits, arrivages et sorties vers les utilisateurs
-    const nomSaisie = `${admin.id_n} - Administrateur DSI`;
-    let nbMouvements = 0;
-    for (const [nom, quantiteInitiale, seuil] of PRODUITS) {
-        const dateCreation = ilYA(entre(300, 360));
-        let stock = quantiteInitiale;
-        const produit = await tx.produits.create({
-            data: { nom_produit: nom, quantite_en_stock: stock, seuil_alerte: seuil, last_date: dateCreation },
-        });
-        await tx.mouvement.create({
-            data: {
-                id_produit: produit.id_produit, date_mouvement: dateCreation, type_mouvement: 'ENTREE', quantite: quantiteInitiale,
-                id_local_destination: locaux['Salle serveur'].id_local, motif: 'Stock initial',
-                nom_utilisateur: nomSaisie, saisi_par: admin.id_n, nom_saisi_par: nomSaisie,
-            },
-        });
-        nbMouvements++;
-        // Événements datés : arrivages et sorties, dans l'ordre
-        const evenements = Array.from({ length: entre(4, 9) }, () => ({ date: ilYA(entre(0, 290)), sortie: aleatoire() < 0.7 }))
-            .sort((a, b) => a.date - b.date);
-        for (const ev of evenements) {
-            if (ev.sortie && stock > 0) {
-                const quantite = Math.min(stock, entre(1, 2));
-                const poste = choisir(postesUtilisateurs);
-                stock -= quantite;
-                await tx.mouvement.create({
-                    data: {
-                        id_produit: produit.id_produit, date_mouvement: ev.date, type_mouvement: 'SORTIE', quantite,
-                        id_local_source: locaux['Salle serveur'].id_local, id_local_destination: poste.id_local,
-                        id_materiels: poste.personne.id_n, motif: 'Remise à un utilisateur',
-                        nom_utilisateur: poste.personne.nom, saisi_par: admin.id_n, nom_saisi_par: nomSaisie,
-                    },
-                });
-            } else if (!ev.sortie) {
-                const quantite = entre(3, 8);
-                await tx.historiqueArrive.create({
-                    data: {
-                        id_produit: produit.id_produit, quantite_arrivee: quantite, date_arrivee: ev.date,
-                        ancienne_quantite_stock: stock, remarque: 'Commande fournisseur',
-                    },
-                });
-                await tx.mouvement.create({
-                    data: {
-                        id_produit: produit.id_produit, date_mouvement: ev.date, type_mouvement: 'ENTREE_QUANTITE', quantite,
-                        id_local_destination: locaux['Salle serveur'].id_local, motif: 'Commande fournisseur',
-                        nom_utilisateur: nomSaisie, saisi_par: admin.id_n, nom_saisi_par: nomSaisie,
-                    },
-                });
-                stock += quantite;
-            } else {
-                continue;
-            }
-            nbMouvements++;
-        }
-        await tx.produits.update({
-            where: { id_produit: produit.id_produit },
-            data: { quantite_en_stock: stock, last_date: evenements.at(-1)?.date ?? dateCreation },
-        });
-    }
+    // (via stockService : chaque mouvement est aussi historisé pour le tableau de bord)
+    const nbMouvements = await creerStockDemo(tx, {
+        produits: PRODUITS,
+        idLocalStock: locaux['Salle serveur'].id_local,
+        postes: postesUtilisateurs,
+        saisie: { idN: admin.id_n, nom: `${admin.id_n} - Administrateur DSI` },
+        hasard: { entre, aleatoire, choisir },
+        ilYA,
+    });
 
     // Bilan affiché après la validation de la transaction
     return () => {

@@ -1,6 +1,6 @@
 import dayjs from 'dayjs';
 import {
-    normaliserLignes, filtrerParPeriode, agregerParProduit, topProduits,
+    normaliserLignes, normaliserProduits, filtrerParPeriode, agregerParProduit, topProduits,
     calculerKpis, courbeStock, produitsSousSeuil, estSousSeuil,
     uniteIntervalle, debutIntervalle, activiteParIntervalle, calculerCouverture,
 } from './historiqueCalculs';
@@ -33,6 +33,26 @@ describe('normaliserLignes', () => {
     test('ignore les lignes sans produit et accepte une réponse non tableau', () => {
         expect(normaliserLignes([{ id_arrivage: 1, quantite_arrivee: 3 }])).toEqual([]);
         expect(normaliserLignes(null)).toEqual([]);
+    });
+});
+
+describe('normaliserProduits', () => {
+    test('état actuel des produits, stock et seuil absents gérés', () => {
+        expect(normaliserProduits([
+            { id_produit: 2, nom_produit: 'Toner', quantite_en_stock: 0, seuil_alerte: 2 },
+            { id_produit: 3, nom_produit: '', quantite_en_stock: null, seuil_alerte: null },
+            { nom_produit: 'Sans id' },
+        ])).toEqual([
+            { id_produit: 2, nom_produit: 'Toner', stock_actuel: 0, seuil_alerte: 2 },
+            { id_produit: 3, nom_produit: 'Produit #3', stock_actuel: 0, seuil_alerte: null },
+        ]);
+        expect(normaliserProduits(undefined)).toEqual([]);
+    });
+
+    test('un produit sans historique à 0 sous son seuil est compté', () => {
+        const produits = normaliserProduits([{ id_produit: 2, nom_produit: 'Toner', quantite_en_stock: 0, seuil_alerte: 2 }]);
+        expect(produitsSousSeuil(produits).map(p => p.nom_produit)).toEqual(['Toner']);
+        expect(calculerKpis([], produits).sousSeuil).toBe(1);
     });
 });
 

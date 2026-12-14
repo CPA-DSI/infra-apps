@@ -3,10 +3,10 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import dayjs from 'dayjs';
 import HistoriqueArriveesChart from './HistoriqueArriveesChart';
-import { getHistoriqueArrivees } from '../../services/api';
+import { getHistoriqueArrivees, fetchProduits } from '../../services/api';
 
 vi.mock('react-apexcharts', () => ({ default: () => null }));
-vi.mock('../../services/api', () => ({ getHistoriqueArrivees: vi.fn() }));
+vi.mock('../../services/api', () => ({ getHistoriqueArrivees: vi.fn(), fetchProduits: vi.fn() }));
 
 // Forme renvoyée par GET /api/historique_arrive (ordre : date décroissante)
 const ligne = (id_arrivage, id_produit, quantite_arrivee, date, extra = {}) => ({
@@ -21,7 +21,11 @@ const ligne = (id_arrivage, id_produit, quantite_arrivee, date, extra = {}) => (
     ...extra,
 });
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+    vi.clearAllMocks();
+    // Par défaut : liste des produits refusée (pas de droit stock) → repli sur l'historique
+    fetchProduits.mockRejectedValue(new Error('Accès interdit'));
+});
 
 describe('HistoriqueArriveesChart', () => {
     // Le composant filtre sur la vraie date du jour (période par défaut : 30 jours)
@@ -85,6 +89,23 @@ describe('HistoriqueArriveesChart', () => {
         expect(screen.getByText(
             'Au rythme des sorties des 30 derniers jours - 1 produit(s) sans sortie non affiché(s)'
         )).toBeInTheDocument();
+    });
+
+    test('sous le seuil : compte un produit sans historique, d\'après la liste des produits', async () => {
+        fetchProduits.mockResolvedValue([
+            { id_produit: 1, nom_produit: 'Produit 1', quantite_en_stock: 10, seuil_alerte: 2 },
+            { id_produit: 2, nom_produit: 'Toner sans historique', quantite_en_stock: 0, seuil_alerte: 2 },
+        ]);
+        render(<HistoriqueArriveesChart data={[ligne(1, 1, 7, recent, { quantite_en_stock: 10, seuil_alerte: 2 })]} />);
+        await waitFor(() => expect(screen.getByText('Sous le seuil').previousSibling).toHaveTextContent('1'));
+        expect(screen.queryByText("Aucun produit n'est sous son seuil d'alerte.")).not.toBeInTheDocument();
+        expect(fetchProduits).toHaveBeenCalledTimes(1);
+    });
+
+    test('sous le seuil : sans liste des produits, repli sur les produits de l\'historique', async () => {
+        render(<HistoriqueArriveesChart data={[ligne(1, 1, -3, recent, { quantite_en_stock: 1, seuil_alerte: 2 })]} />);
+        await waitFor(() => expect(fetchProduits).toHaveBeenCalled());
+        expect(screen.getByText('Sous le seuil').previousSibling).toHaveTextContent('1');
     });
 
     test('affiche l\'erreur de chargement', async () => {
