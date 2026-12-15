@@ -1,9 +1,10 @@
 // services/reportService.js - Génération du rapport Excel et envoi par email
 // Partagé par le robot d'envoi (cron-worker.js) et les routes d'envoi manuel/test.
-import nodemailer from 'nodemailer';
 import ExcelJS from 'exceljs';
 import { CRON_TIMEZONE } from '../constants/cron.js';
 import { estSousSeuil } from '../constants/seuilsAlerte.js';
+import { encryptSecret } from './passMailCrypto.js';
+import { creerTransporteurSmtp } from './smtpService.js';
 
 // Toutes les dates du rapport (noms de fichiers, "Généré le", colonnes) sont exprimées
 // dans le fuseau CRON_TIMEZONE et non dans celui du serveur.
@@ -54,9 +55,10 @@ export const toPublicEmailConfig = (config) => {
     return { ...rest, hasPassword: Boolean(email_pass) };
 };
 
-// Mot de passe SMTP envoyé par le client : undefined si vide/absent (=> conserver l'existant)
+// Mot de passe SMTP envoyé par le client, chiffré pour la base : undefined si
+// vide/absent (=> conserver l'existant)
 export const getNewEmailPass = (value) =>
-    typeof value === 'string' && value.trim() !== '' ? value : undefined;
+    typeof value === 'string' && value.trim() !== '' ? encryptSecret(value) : undefined;
 
 // Décalage (ms) entre CRON_TIMEZONE et UTC à l'instant `date`
 const getTimezoneOffsetMs = (date) => {
@@ -214,10 +216,7 @@ export const generateExcelReport = async (prisma, { depuis = null, includeProdui
 };
 // Fonction pour envoyer un email avec le rapport en pièce jointe
 export const sendEmail = async (config, subject, text, buffer, filename, fromName = 'Rapport Automatique') => {
-    const transporter = nodemailer.createTransport({
-        host: "smtp.ionos.fr", port: 465, secure: true,
-        auth: { user: config.email_exp, pass: config.email_pass }
-    });
+    const transporter = creerTransporteurSmtp(config);
 
     await transporter.sendMail({
         from: `"${fromName}" <${config.email_exp}>`,

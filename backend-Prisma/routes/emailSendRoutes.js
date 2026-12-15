@@ -1,9 +1,9 @@
 import express from 'express';
 import prisma from '../prismaClient.js';
-import nodemailer from 'nodemailer';
 import { authenticateToken, ensureActiveUser, requirePermission } from '../middleware/authMiddleware.js';
 import { PERMISSIONS } from '../constants/roles.js';
 import { generateExcelReport, sendEmail, getCurrentDateTime } from '../services/reportService.js';
+import { creerTransporteurSmtp } from '../services/smtpService.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { emailSendLimiter } from '../middleware/rateLimiters.js';
 
@@ -54,10 +54,7 @@ router.post('/send-test-quotidien', asyncHandler(async (req, res) => {
 
     const fullDateTime = getCurrentDateTime();
 
-    const transporter = nodemailer.createTransport({
-        host: "smtp.ionos.fr", port: 465, secure: true,
-        auth: { user: config.email_exp, pass: config.email_pass }
-    });
+    const transporter = creerTransporteurSmtp(config);
 
     await transporter.sendMail({
         from: `"Logistique Test" <${config.email_exp}>`,
@@ -83,10 +80,7 @@ router.post('/send-test-hebdomadaire', asyncHandler(async (req, res) => {
 
     const fullDateTime = getCurrentDateTime();
 
-    const transporter = nodemailer.createTransport({
-        host: "smtp.ionos.fr", port: 465, secure: true,
-        auth: { user: config.email_exp, pass: config.email_pass }
-    });
+    const transporter = creerTransporteurSmtp(config);
 
     await transporter.sendMail({
         from: `"Logistique Test" <${config.email_exp}>`,
@@ -115,15 +109,7 @@ router.post('/send-test-mensuel', asyncHandler(async (req, res) => {
 
     const fullDateTime = getCurrentDateTime();
 
-    const transporter = nodemailer.createTransport({
-        host: "smtp.ionos.fr", 
-        port: 465, 
-        secure: true,
-        auth: { 
-            user: config.email_exp, 
-            pass: config.email_pass 
-        }
-    });
+    const transporter = creerTransporteurSmtp(config);
 
     try {
         await transporter.sendMail({

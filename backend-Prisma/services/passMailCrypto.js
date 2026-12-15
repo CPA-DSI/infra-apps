@@ -28,14 +28,19 @@ export function encryptPassMail(plainText) {
     return [VERSION_PREFIX, iv.toString('hex'), authTag.toString('hex'), encrypted.toString('hex')].join(':');
 }
 
+// Vrai si la valeur a le format produit par encryptPassMail (v1:iv:tag:données)
+export function estChiffre(storedValue) {
+    const parts = String(storedValue ?? '').split(':');
+    return parts.length === 4 && parts[0] === VERSION_PREFIX;
+}
+
 export function decryptPassMail(storedValue) {
     if (!storedValue) return storedValue;
-    const parts = storedValue.split(':');
-    if (parts.length !== 4 || parts[0] !== VERSION_PREFIX) {
+    if (!estChiffre(storedValue)) {
         // Ancienne valeur enregistrée en clair avant la mise en place du chiffrement.
         return storedValue;
     }
-    const [, ivHex, authTagHex, dataHex] = parts;
+    const [, ivHex, authTagHex, dataHex] = storedValue.split(':');
     const decipher = crypto.createDecipheriv(ALGORITHM, getKey(), Buffer.from(ivHex, 'hex'));
     decipher.setAuthTag(Buffer.from(authTagHex, 'hex'));
     const decrypted = Buffer.concat([decipher.update(Buffer.from(dataHex, 'hex')), decipher.final()]);

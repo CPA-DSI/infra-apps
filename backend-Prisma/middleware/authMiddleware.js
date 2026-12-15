@@ -24,6 +24,19 @@ export const getAuthCookieOptions = ({ withMaxAge = true } = {}) => {
   };
 };
 
+// Réémet le cookie de session de la requête avec une nouvelle version, après un
+// changement de mot de passe par l'utilisateur lui-même : sa session continue,
+// toutes les autres sont révoquées. Remplace le cookie posé par ensureActiveUser.
+export const renouvelerSession = (req, res, { token_version, ...modifications }) => {
+  const token = jwt.sign(
+    { ...req.tokenPayload, role: req.user.role, ...modifications, token_version },
+    process.env.JWT_SECRET,
+    { expiresIn: TOKEN_EXPIRES_IN },
+  );
+  res.removeHeader('Set-Cookie');
+  res.cookie('token', token, getAuthCookieOptions());
+};
+
 export const authenticateToken = (req, res, next) => {
   const token = req.cookies?.token;
 
@@ -72,12 +85,18 @@ export const ensureActiveUser = async (req, res, next) => {
 
     const user = await prisma.users.findUnique({
       where: { id_user: userId },
-      select: { is_active: true, role: true },
+      select: { is_active: true, role: true, token_version: true },
     });
 
     if (!user || !user.is_active) {
       res.clearCookie('token', getAuthCookieOptions({ withMaxAge: false }));
       return res.status(403).json({ error: 'Demandez à l\'administrateur d\'activer votre compte' });
+    }
+
+    // Session révoquée par un changement de mot de passe. Le message est celui
+    // d'un jeton invalide : le frontend renvoie alors vers la connexion.
+    if ((req.tokenPayload?.token_version ?? 0) !== user.token_version) {
+      return res.status(403).json({ error: 'Token invalide.' });
     }
 
     // Le rôle fait foi en base, pas dans le token

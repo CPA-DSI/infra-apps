@@ -1,7 +1,7 @@
 import express from 'express';
 import prisma from '../prismaClient.js';
 import bcrypt from 'bcryptjs';
-import { authenticateToken, ensureActiveUser, requirePermission } from '../middleware/authMiddleware.js';
+import { authenticateToken, ensureActiveUser, renouvelerSession, requirePermission } from '../middleware/authMiddleware.js';
 import { PERMISSIONS } from '../constants/roles.js';
 import { encryptPassMail, decryptPassMail, encryptSecret, decryptSecret } from '../services/passMailCrypto.js';
 import { validateIdParam } from '../middleware/validateIdParam.js';
@@ -127,7 +127,12 @@ router.put('/:id', authenticateToken, ensureActiveUser, requirePermission(PERMIS
             updateData.pass_mail = encryptPassMail(pass_mail);
         }
 
+        // Mot de passe réellement changé (le formulaire renvoie l'actuel) : les
+        // sessions ouvertes de l'utilisateur sont révoquées avec la mise à jour.
         if (password && password.trim() !== '') {
+            if (!(await bcrypt.compare(password.trim(), existingEmail.password))) {
+                updateData.user = { update: { token_version: { increment: 1 } } };
+            }
             updateData.password = await bcrypt.hash(password.trim(), 10);
             updateData.password_enc = encryptSecret(password.trim());
         }
@@ -151,6 +156,11 @@ router.put('/:id', authenticateToken, ensureActiveUser, requirePermission(PERMIS
                 data: updateData,
                 include: { user: { include: { materiel: true } } }
             });
+
+        // Sur son propre compte, la session en cours continue
+        if (updateData.user && updated.user_id === req.user?.userId) {
+            renouvelerSession(req, res, { token_version: updated.user.token_version });
+        }
 
         res.json(serializeUserEmail(updated));
     } catch (error) {

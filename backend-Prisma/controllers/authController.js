@@ -2,11 +2,11 @@
 import prisma from '../prismaClient.js';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import nodemailer from 'nodemailer';
 import crypto from 'crypto';
 import { encryptSecret } from '../services/passMailCrypto.js';
 import { TOKEN_EXPIRES_IN } from '../config/authToken.js';
-import { getAuthCookieOptions } from '../middleware/authMiddleware.js';
+import { creerTransporteurSmtp } from '../services/smtpService.js';
+import { getAuthCookieOptions, renouvelerSession } from '../middleware/authMiddleware.js';
 
 const APP_URL = process.env.APP_URL || null;
 
@@ -39,15 +39,7 @@ const buildMailTransporter = async () => {
 
   console.log(`[email] Utilisation de la config email id=${config.id} email_exp=${config.email_exp} host=smtp.ionos.fr port=465`);
 
-  const transporter = nodemailer.createTransport({
-    host: 'smtp.ionos.fr',
-    port: 465,
-    secure: true,
-    auth: {
-      user: config.email_exp,
-      pass: config.email_pass,
-    },
-  });
+  const transporter = creerTransporteurSmtp(config);
 
   try {
     await transporter.verify();
@@ -160,6 +152,7 @@ export const login = async (req, res) => {
         email_2: secondaryEmail,
         role: user.role,
         must_change_password: mustChangePassword,
+        token_version: user.token_version,
       },
       process.env.JWT_SECRET,
       { expiresIn: TOKEN_EXPIRES_IN },
@@ -228,15 +221,20 @@ export const updatePasswords = async (req, res) => {
       return res.status(401).json({ error: 'Mot de passe actuel incorrect.' });
     }
 
-    await prisma.userEmail.update({
-      where: { id_uEmail: primaryEmail.id_uEmail },
-      data: { password: await bcrypt.hash(p1, 12), password_enc: encryptSecret(p1) },
-    });
-
-    await prisma.users.update({
-      where: { id_user: userId },
-      data: { must_change_password: false },
-    });
+    const hash = await bcrypt.hash(p1, 12);
+    const [, compte] = await prisma.$transaction([
+      prisma.userEmail.update({
+        where: { id_uEmail: primaryEmail.id_uEmail },
+        data: { password: hash, password_enc: encryptSecret(p1) },
+      }),
+      // token_version : révoque les autres sessions ouvertes
+      prisma.users.update({
+        where: { id_user: userId },
+        data: { must_change_password: false, token_version: { increment: 1 } },
+        select: { token_version: true },
+      }),
+    ]);
+    renouvelerSession(req, res, { token_version: compte.token_version, must_change_password: false });
 
     return res.status(200).json({
       message: 'Mise à jour réussie',
@@ -394,19 +392,21 @@ export const forceChangePassword = async (req, res) => {
     const modifie = await prisma.$transaction(async (tx) => {
       const { count } = await tx.users.updateMany({
         where: { id_user: userId, must_change_password: true },
-        data: { must_change_password: false },
+        data: { must_change_password: false, token_version: { increment: 1 } },
       });
-      if (count !== 1) return false;
+      if (count !== 1) return null;
 
       await tx.userEmail.updateMany({
         where: { user_id: userId },
         data: { password: hash, password_enc: passwordEnc },
       });
-      return true;
+      return tx.users.findUnique({ where: { id_user: userId }, select: { token_version: true } });
     });
     if (!modifie) {
       return res.status(403).json({ error: CHANGEMENT_NON_IMPOSE });
     }
+    // Les autres sessions sont révoquées, celle-ci continue
+    renouvelerSession(req, res, { token_version: modifie.token_version, must_change_password: false });
 
     return res.status(200).json({ message: 'Mot de passe modifié avec succès.' });
   } catch (error) {
@@ -465,6 +465,11 @@ export const resetPassword = async (req, res) => {
       await tx.userEmail.updateMany({
         where: { email: { equals: resetTokenRecord.email, mode: 'insensitive' } },
         data: { password: hashedPassword, password_enc: passwordEnc },
+      });
+      // Révoque toutes les sessions ouvertes du compte
+      await tx.users.updateMany({
+        where: { emails: { some: { email: { equals: resetTokenRecord.email, mode: 'insensitive' } } } },
+        data: { token_version: { increment: 1 } },
       });
       return true;
     });

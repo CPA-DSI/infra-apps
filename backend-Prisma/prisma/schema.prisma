@@ -25,6 +25,9 @@ model Users {
   createdAt            DateTime?               @default(now())
   updatedAt            DateTime?               @updatedAt
   must_change_password Boolean                 @default(true)
+  // Recopiée dans le jeton de session ; augmentée à chaque changement de mot de
+  // passe, ce qui révoque les sessions ouvertes (cf. ensureActiveUser).
+  token_version        Int                     @default(0)
   documentsUploades    Document[]
   accesDocuments       DocumentAcces[]
   commentaires         HistoriqueCommentaire[]

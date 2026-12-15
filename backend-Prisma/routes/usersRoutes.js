@@ -1,7 +1,7 @@
 import express from 'express';
 import prisma from '../prismaClient.js';
 import bcrypt from 'bcryptjs';
-import { authenticateToken, ensureActiveUser, requirePermission } from '../middleware/authMiddleware.js';
+import { authenticateToken, ensureActiveUser, renouvelerSession, requirePermission } from '../middleware/authMiddleware.js';
 import { PERMISSIONS, UserRole } from '../constants/roles.js';
 import { importLimiter } from '../middleware/rateLimiters.js';
 import { encryptPassMail, decryptPassMail, encryptSecret, decryptSecret } from '../services/passMailCrypto.js';
@@ -463,6 +463,15 @@ router.put('/:id', authenticateToken, ensureActiveUser, requirePermission(PERMIS
             ? currentEmails.filter(e => !desiredEmailValues.includes(e.email))
             : [];
 
+        // Sessions révoquées si un accès change : mot de passe réellement différent
+        // (le formulaire renvoie le mot de passe actuel à chaque enregistrement)
+        // ou adresse retirée du compte.
+        const motsDePasseChanges = await Promise.all(hashedEmails.map(async (e) => {
+            const actuel = currentEmails.find(c => c.email === e.email);
+            return Boolean(actuel && e.password) && !(await bcrypt.compare(e.password, actuel.password));
+        }));
+        const revoquerSessions = toDelete.length > 0 || motsDePasseChanges.some(Boolean);
+
         // Suppression des emails retirés + mise à jour du compte dans une même transaction
         const updated = await prisma.$transaction(async (tx) => {
             if (toDelete.length) {
@@ -475,6 +484,7 @@ router.put('/:id', authenticateToken, ensureActiveUser, requirePermission(PERMIS
                 where: { id_user: parseInt(req.params.id) },
                 data: {
                     ...userDataToUpdate,
+                    ...(revoquerSessions ? { token_version: { increment: 1 } } : {}),
                     ...(hashedEmails.length ? {
                         emails: {
                             upsert: hashedEmails.map(e => {
@@ -506,6 +516,11 @@ router.put('/:id', authenticateToken, ensureActiveUser, requirePermission(PERMIS
                 include: { emails: true }
             });
         });
+
+        // Sur son propre compte, la session en cours continue
+        if (revoquerSessions && isSelf) {
+            renouvelerSession(req, res, { token_version: updated.token_version });
+        }
 
         const sanitizedEmails = sanitizeEmails(updated.emails);
         const flat = mapEmailsToFlatFields(sanitizedEmails);
