@@ -30,8 +30,12 @@ process.on('unhandledRejection', (reason) => {
 const { default: app } = await import('./app.js');
 
 const PORT = process.env.PORT || 4000;
+// Machine locale seulement par défaut : l'API est jointe par le reverse proxy.
+// Exposée en direct, un client pourrait forger X-Forwarded-For (TRUST_PROXY) et
+// contourner les limites de débit.
+const HOST = process.env.HOST || '127.0.0.1';
 
-app.listen(PORT, async () => {
+app.listen(PORT, HOST, async () => {
     try {
         await prisma.$connect();
         // Reprise des mots de passe enregistrés en clair par les anciennes versions
@@ -40,7 +44,7 @@ app.listen(PORT, async () => {
         // Planifier les robots d'envoi selon les configs en base
         await reloadCronTasks(prisma);
         console.log('✅ Base de données connectée.');
-        console.log(`🚀 Serveur actif sur http://localhost:${PORT}`);
+        console.log(`🚀 Serveur actif sur http://${HOST}:${PORT}`);
     } catch (error) {
         console.error('❌ Erreur de démarrage:', error);
         process.exit(1);

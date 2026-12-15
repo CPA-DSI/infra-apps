@@ -4,7 +4,7 @@ import bcrypt from 'bcryptjs';
 import { authenticateToken, ensureActiveUser, renouvelerSession, requirePermission } from '../middleware/authMiddleware.js';
 import { PERMISSIONS } from '../constants/roles.js';
 import { encryptPassMail } from '../services/passMailCrypto.js';
-import { hacherMotDePasse, motDePasseNouvelleAdresse } from '../services/motDePasseService.js';
+import { annulerLiensReinitialisation, hacherMotDePasse, motDePasseNouvelleAdresse } from '../services/motDePasseService.js';
 import { consulterMotDePasse, TYPE_SECRET } from '../services/secretsService.js';
 import { validateIdParam } from '../middleware/validateIdParam.js';
 import { sendError } from '../middleware/errorHandler.js';
@@ -117,7 +117,7 @@ router.put('/:id', authenticateToken, ensureActiveUser, requirePermission(PERMIS
 
         const existingEmail = await prisma.userEmail.findUnique({
             where: { id_uEmail },
-            include: { user: true }
+            include: { user: { include: { emails: true } } }
         });
 
         if (!existingEmail) {
@@ -135,34 +135,42 @@ router.put('/:id', authenticateToken, ensureActiveUser, requirePermission(PERMIS
             updateData.pass_mail = encryptPassMail(pass_mail);
         }
 
-        // Mot de passe réellement changé (l'actuel peut être ressaisi) : les
-        // sessions ouvertes de l'utilisateur sont révoquées avec la mise à jour.
+        // Mot de passe réellement changé (l'actuel peut être ressaisi) : il vaut
+        // pour toutes les adresses du compte, sinon l'ancien resterait valable avec
+        // les autres, et les sessions ouvertes sont révoquées avec la mise à jour.
+        let nouveauHash = null;
         if (password && password.trim() !== '') {
-            if (!(await bcrypt.compare(password.trim(), existingEmail.password))) {
+            const dejaValable = await Promise.all(
+                existingEmail.user.emails.map(e => bcrypt.compare(password.trim(), e.password))
+            );
+            if (dejaValable.includes(false)) {
+                nouveauHash = await hacherMotDePasse(password.trim());
                 updateData.user = { update: { token_version: { increment: 1 } } };
             }
-            updateData.password = await bcrypt.hash(password.trim(), 10);
         }
 
         const becomesPrimary = updateData.is_primary === true && !existingEmail.is_primary;
 
-        const updated = becomesPrimary
-            ? (await prisma.$transaction([
-                prisma.userEmail.updateMany({
+        const updated = await prisma.$transaction(async (tx) => {
+            if (becomesPrimary) {
+                await tx.userEmail.updateMany({
                     where: { user_id: existingEmail.user_id, id_uEmail: { not: id_uEmail } },
                     data: { is_primary: false }
-                }),
-                prisma.userEmail.update({
-                    where: { id_uEmail },
-                    data: updateData,
-                    include: { user: { include: { materiel: true } } }
-                })
-            ]))[1]
-            : await prisma.userEmail.update({
+                });
+            }
+            if (nouveauHash) {
+                await tx.userEmail.updateMany({
+                    where: { user_id: existingEmail.user_id },
+                    data: { password: nouveauHash }
+                });
+                await annulerLiensReinitialisation(tx, existingEmail.user_id);
+            }
+            return tx.userEmail.update({
                 where: { id_uEmail },
                 data: updateData,
                 include: { user: { include: { materiel: true } } }
             });
+        });
 
         // Sur son propre compte, la session en cours continue
         if (updateData.user && updated.user_id === req.user?.userId) {

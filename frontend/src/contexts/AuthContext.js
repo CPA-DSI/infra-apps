@@ -15,6 +15,9 @@ const ACTIVITY_BROADCAST_INTERVAL_MS = 5 * 1000;
 // Pendant une opération longue (import...), la session est maintenue active :
 // un appel léger à /auth/me réémet le cookie bien avant ses 10 min d'expiration.
 const SESSION_KEEPALIVE_INTERVAL_MS = 4 * 60 * 1000;
+// Activité sans requête (longue saisie dans un formulaire) : même appel, au plus
+// une fois par intervalle. Sans lui, le cookie expirerait pendant la saisie.
+const ACTIVITY_REFRESH_INTERVAL_MS = 4 * 60 * 1000;
 // Garde-fou : un maintien de session non libéré expire de lui-même.
 const SESSION_HOLD_MAX_MS = 60 * 60 * 1000;
 
@@ -218,6 +221,9 @@ export const AuthProvider = ({ children }) => {
 
     let idleTimer = null;
     let keepAliveInterval = null;
+    let refreshTimer = null;
+    // La session vient d'être ouverte ou relue par /auth/me
+    let lastRefreshAt = Date.now();
     let disposed = false;
     // Avertissement refermé par un évènement extérieur (autre onglet, maintien de session).
     let resumedElsewhere = false;
@@ -244,6 +250,23 @@ export const AuthProvider = ({ children }) => {
         lastBroadcastAt = now;
         broadcast({ type: 'activity' });
       }
+    };
+
+    const refreshSession = () => {
+      refreshTimer = null;
+      lastRefreshAt = Date.now();
+      // Une session réellement expirée est signalée par l'intercepteur Axios.
+      getCurrentUserProfile().catch(() => {});
+    };
+
+    // Chaque activité est suivie d'une prolongation, immédiate ou différée à la
+    // fin de l'intervalle : le cookie vit ainsi au moins IDLE_TIMEOUT_MS après la
+    // dernière activité, donc jusqu'au bout de l'avertissement d'inactivité.
+    const refreshSessionOnActivity = () => {
+      if (refreshTimer) return;
+      const remaining = lastRefreshAt + ACTIVITY_REFRESH_INTERVAL_MS - Date.now();
+      if (remaining <= 0) refreshSession();
+      else refreshTimer = setTimeout(refreshSession, remaining);
     };
 
     const stopKeepAlive = () => {
@@ -332,6 +355,7 @@ export const AuthProvider = ({ children }) => {
       if (idleWarningOpenRef.current) return;
       scheduleWarning();
       broadcastActivity();
+      refreshSessionOnActivity();
     };
 
     // Activité dans un autre onglet : on repart de zéro, sans rediffuser.
@@ -358,6 +382,7 @@ export const AuthProvider = ({ children }) => {
       remoteActivityRef.current = null;
       holdChangedRef.current = null;
       stopKeepAlive();
+      clearTimeout(refreshTimer);
       activityEvents.forEach((evt) => window.removeEventListener(evt, handleActivity));
       clearIdleTimer();
       if (idleWarningOpenRef.current) {

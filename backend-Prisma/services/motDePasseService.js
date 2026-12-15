@@ -18,6 +18,21 @@ export const genererMotDePasse = () =>
 export const hacherMotDePasse = (motDePasse) => bcrypt.hash(motDePasse, 10);
 
 /**
+ * Annule les liens « mot de passe oublié » encore valables d'un compte. À appeler
+ * dans la transaction de tout changement de mot de passe : un lien déjà envoyé
+ * permettrait sinon de le remplacer.
+ * @param {object} tx Transaction Prisma
+ * @param {number} idUser
+ */
+export const annulerLiensReinitialisation = async (tx, idUser) => {
+    const adresses = await tx.userEmail.findMany({ where: { user_id: idUser }, select: { email: true } });
+    await tx.passwordResetToken.updateMany({
+        where: { email: { in: adresses.map((a) => a.email) }, usedAt: null },
+        data: { usedAt: new Date() },
+    });
+};
+
+/**
  * Mot de passe d'une adresse ajoutée sans mot de passe à un compte existant :
  * celui de l'adresse principale. Seul un compte sans aucune adresse reçoit un
  * mot de passe aléatoire, à changer à la première connexion.

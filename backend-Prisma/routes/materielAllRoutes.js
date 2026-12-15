@@ -370,7 +370,7 @@ router.post('/', requirePermission(PERMISSIONS.MATERIELS_WRITE), asyncHandler(as
                             emails: {
                                 create: [
                                     { email, password, is_primary: true },
-                                    { email: `cpa_${dataToCreate.id_n}@cpa-experts.com`, password, is_primary: false }
+                                    { email: `cpa_${dataToCreate.id_n}@experts-cpa.com`, password, is_primary: false }
                                 ]
                             },
                             role: 'USER'

@@ -274,7 +274,7 @@ router.get('/mail-count', async (req, res) => {
     for (const user of allUsers) {
       for (const e of user.emails || []) {
         if (e.email.endsWith('@rfc-production.com')) rfcUserIds.add(user.id_user);
-        if (e.email.endsWith('@cpa-experts.com')) cpaUserIds.add(user.id_user);
+        if (e.email.endsWith('@experts-cpa.com')) cpaUserIds.add(user.id_user);
       }
     }
 

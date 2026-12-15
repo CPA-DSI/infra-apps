@@ -135,6 +135,46 @@ describe('AuthContext', () => {
       expect(Swal.fire).toHaveBeenCalledTimes(1);
     });
 
+    test("une longue saisie sans requête prolonge la session côté serveur, au plus toutes les 4 min", async () => {
+      getCurrentUserProfile.mockResolvedValue({ role: 'USER' });
+      vi.useFakeTimers();
+      renderWithProvider();
+      await waitFor(() => expect(screen.getByTestId('auth-state')).toHaveTextContent('authentifié'));
+      getCurrentUserProfile.mockClear();
+
+      // 20 min de frappe, une touche toutes les 10 s
+      act(() => {
+        for (let i = 0; i < 120; i += 1) {
+          window.dispatchEvent(new Event('keydown'));
+          vi.advanceTimersByTime(10 * 1000);
+        }
+      });
+      expect(getCurrentUserProfile).toHaveBeenCalledTimes(5);
+      expect(Swal.fire).not.toHaveBeenCalled();
+    });
+
+    test("une activité juste avant la fin de l'intervalle prolonge aussi la session ; l'inactivité, non", async () => {
+      getCurrentUserProfile.mockResolvedValue({ role: 'USER' });
+      Swal.fire.mockImplementation(() => new Promise(() => {}));
+      vi.useFakeTimers();
+      renderWithProvider();
+      await waitFor(() => expect(screen.getByTestId('auth-state')).toHaveTextContent('authentifié'));
+      getCurrentUserProfile.mockClear();
+
+      act(() => {
+        vi.advanceTimersByTime(3 * 60 * 1000);
+        window.dispatchEvent(new Event('keydown'));
+      });
+      expect(getCurrentUserProfile).not.toHaveBeenCalled();
+
+      // Un seul appel différé, puis plus rien jusqu'à l'avertissement
+      act(() => {
+        vi.advanceTimersByTime(9 * 60 * 1000);
+      });
+      expect(getCurrentUserProfile).toHaveBeenCalledTimes(1);
+      expect(Swal.fire).toHaveBeenCalledTimes(1);
+    });
+
     test("cliquer sur \"Rester connecté\" annule la déconnexion", async () => {
       getCurrentUserProfile.mockResolvedValue({ role: 'USER' });
       let resolveWarning;

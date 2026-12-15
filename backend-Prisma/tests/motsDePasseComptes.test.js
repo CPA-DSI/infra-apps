@@ -80,6 +80,75 @@ describe('Un changement de mot de passe vaut pour toutes les adresses du compte'
             expect((await anonymous.post('/api/auth/reset-password').send({ token, password: NOUVEAU })).status).toBe(200);
             await attendreNouveauPartout();
         });
+
+    // Mot de passe changé par un administrateur sur une seule des adresses
+    const parAdmin = {
+        'PUT /api/users/:id (principale)': () => as(admin).put(`/api/users/${alice.id_user}`)
+            .send({ emails: [{ email: alice.email, password: NOUVEAU }, { email: SECONDAIRE }] }),
+        'PUT /api/users/:id (secondaire)': () => as(admin).put(`/api/users/${alice.id_user}`)
+            .send({ emails: [{ email: alice.email }, { email: SECONDAIRE, password: NOUVEAU }] }),
+        'PUT /api/user-emails/:id': async () => {
+            const [, secondaire] = await adressesDe(10);
+            return as(admin).put(`/api/user-emails/${secondaire.id_uEmail}`).send({ email: SECONDAIRE, password: NOUVEAU });
+        },
+    };
+
+    it.each(Object.keys(parAdmin))('%s', async (route) => {
+        expect((await parAdmin[route]()).status).toBe(200);
+        for (const email of [alice.email, SECONDAIRE]) {
+            expect(await accepte(email, NOUVEAU)).toBe(true);
+            expect(await accepte(email, DEFAULT_PASSWORD)).toBe(false);
+        }
+        expect(await accepte(admin.email, DEFAULT_PASSWORD)).toBe(true);
+    });
+
+    it('PUT /api/users/:id : refuse (400) deux mots de passe différents, sans rien changer', async () => {
+        const res = await as(admin).put(`/api/users/${alice.id_user}`)
+            .send({ emails: [{ email: alice.email, password: NOUVEAU }, { email: SECONDAIRE, password: 'Autre-Mdp-2' }] });
+        expect(res.status).toBe(400);
+        expect(await accepte(alice.email, DEFAULT_PASSWORD)).toBe(true);
+        expect(await accepte(SECONDAIRE, DEFAULT_PASSWORD)).toBe(true);
+    });
+
+    describe('et annule les liens « mot de passe oublié » déjà envoyés', () => {
+        const creerLien = (token, email) => prisma.passwordResetToken.create({
+            data: {
+                email,
+                token: crypto.createHash('sha256').update(token).digest('hex'),
+                expiresAt: new Date(Date.now() + 60_000),
+            },
+        });
+        const utiliser = async (token, password) =>
+            (await anonymous.post('/api/auth/reset-password').send({ token, password })).status;
+
+        const changements = {
+            ...parAdmin,
+            'reset-password avec un autre lien': async () => {
+                await creerLien('lien-utilise', alice.email);
+                return anonymous.post('/api/auth/reset-password').send({ token: 'lien-utilise', password: NOUVEAU });
+            },
+            'update-passwords': () => as(alice).post('/api/auth/update-passwords')
+                .send({ oldPassword: DEFAULT_PASSWORD, p1: NOUVEAU }),
+            'force-change-password': async () => {
+                await prisma.users.update({ where: { id_user: alice.id_user }, data: { must_change_password: true } });
+                return as(alice).post('/api/auth/force-change-password').send({ password: NOUVEAU });
+            },
+            'reinitialiser-mot-de-passe': () => as(admin).post(`/api/users/${alice.id_user}/reinitialiser-mot-de-passe`),
+        };
+
+        it.each(Object.keys(changements))('%s', async (route) => {
+            await creerLien('lien-principal', alice.email);
+            await creerLien('lien-secondaire', SECONDAIRE);
+            await creerLien('lien-autre-compte', admin.email);
+
+            expect((await changements[route]()).status).toBe(200);
+
+            expect(await utiliser('lien-principal', 'Pirate-Mdp-3')).toBe(400);
+            expect(await utiliser('lien-secondaire', 'Pirate-Mdp-3')).toBe(400);
+            expect(await accepte(alice.email, 'Pirate-Mdp-3')).toBe(false);
+            expect(await utiliser('lien-autre-compte', NOUVEAU)).toBe(200);
+        });
+    });
 });
 
 describe('Nouveau compte : mot de passe aléatoire, à changer à la première connexion', () => {

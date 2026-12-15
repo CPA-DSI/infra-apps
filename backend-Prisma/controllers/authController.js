@@ -5,6 +5,7 @@ import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import { TOKEN_EXPIRES_IN } from '../config/authToken.js';
 import { creerTransporteurSmtp } from '../services/smtpService.js';
+import { annulerLiensReinitialisation } from '../services/motDePasseService.js';
 import { getAuthCookieOptions, renouvelerSession } from '../middleware/authMiddleware.js';
 
 const APP_URL = process.env.APP_URL || null;
@@ -221,20 +222,21 @@ export const updatePasswords = async (req, res) => {
     }
 
     const hash = await bcrypt.hash(p1, 12);
-    const [, compte] = await prisma.$transaction([
+    const compte = await prisma.$transaction(async (tx) => {
       // Toutes les adresses du compte : sinon l'ancien mot de passe resterait
       // valable avec l'adresse secondaire
-      prisma.userEmail.updateMany({
+      await tx.userEmail.updateMany({
         where: { user_id: userId },
         data: { password: hash },
-      }),
+      });
+      await annulerLiensReinitialisation(tx, userId);
       // token_version : révoque les autres sessions ouvertes
-      prisma.users.update({
+      return tx.users.update({
         where: { id_user: userId },
         data: { must_change_password: false, token_version: { increment: 1 } },
         select: { token_version: true },
-      }),
-    ]);
+      });
+    });
     renouvelerSession(req, res, { token_version: compte.token_version, must_change_password: false });
 
     return res.status(200).json({
@@ -400,6 +402,7 @@ export const forceChangePassword = async (req, res) => {
         where: { user_id: userId },
         data: { password: hash },
       });
+      await annulerLiensReinitialisation(tx, userId);
       return tx.users.findUnique({ where: { id_user: userId }, select: { token_version: true } });
     });
     if (!modifie) {
@@ -472,6 +475,9 @@ export const resetPassword = async (req, res) => {
         where: compteVise,
         data: { token_version: { increment: 1 } },
       });
+      // Les autres liens déjà envoyés ne doivent plus servir
+      const compte = await tx.users.findFirst({ where: compteVise, select: { id_user: true } });
+      if (compte) await annulerLiensReinitialisation(tx, compte.id_user);
       return true;
     });
 

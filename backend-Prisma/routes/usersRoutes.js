@@ -5,7 +5,7 @@ import { authenticateToken, ensureActiveUser, renouvelerSession, requirePermissi
 import { PERMISSIONS, UserRole } from '../constants/roles.js';
 import { importLimiter } from '../middleware/rateLimiters.js';
 import { encryptPassMail } from '../services/passMailCrypto.js';
-import { genererMotDePasse, hacherMotDePasse, motDePasseNouvelleAdresse } from '../services/motDePasseService.js';
+import { annulerLiensReinitialisation, genererMotDePasse, hacherMotDePasse, motDePasseNouvelleAdresse } from '../services/motDePasseService.js';
 import { listerConsultations } from '../services/secretsService.js';
 import { validateIdParam } from '../middleware/validateIdParam.js';
 import { sendError, describeRowError } from '../middleware/errorHandler.js';
@@ -450,12 +450,20 @@ router.put('/:id', authenticateToken, ensureActiveUser, requirePermission(PERMIS
             }
         }
 
-        const hashedEmails = await Promise.all(desiredEmails.map(async (e) => ({
+        // Un compte n'a qu'un mot de passe : saisi pour une adresse, il vaut pour
+        // toutes. Sinon l'ancien resterait valable avec les autres.
+        const motsDePasseSaisis = [...new Set(desiredEmails.map(e => e.password).filter(Boolean))];
+        if (motsDePasseSaisis.length > 1) {
+            return res.status(400).json({ error: "Le mot de passe doit être le même pour toutes les adresses du compte." });
+        }
+        const nouveauMotDePasse = motsDePasseSaisis[0] ?? null;
+        const nouveauHash = nouveauMotDePasse ? await hacherMotDePasse(nouveauMotDePasse) : null;
+
+        const hashedEmails = desiredEmails.map((e) => ({
             ...e,
             // Absent ou vide = inchangé (le formulaire ne connaît pas l'actuel), null = supprimé
-            pass_mail: e.pass_mail === '' ? undefined : encryptPassMail(e.pass_mail),
-            hashedPassword: e.password ? await hacherMotDePasse(e.password) : null
-        })));
+            pass_mail: e.pass_mail === '' ? undefined : encryptPassMail(e.pass_mail)
+        }));
 
         const currentEmails = currentUser.emails || [];
 
@@ -466,9 +474,8 @@ router.put('/:id', authenticateToken, ensureActiveUser, requirePermission(PERMIS
 
         // Adresse ajoutée sans mot de passe : celui de l'adresse principale, tel
         // qu'il sera après cette mise à jour.
-        const principale = hashedEmails.find(e => e.is_primary);
-        const nouvelleAdresse = principale?.hashedPassword
-            ? { hash: principale.hashedPassword, motDePasseGenere: null }
+        const nouvelleAdresse = nouveauHash
+            ? { hash: nouveauHash, motDePasseGenere: null }
             : await motDePasseNouvelleAdresse(currentEmails);
 
         const desiredEmailValues = hashedEmails.map(e => e.email);
@@ -478,14 +485,16 @@ router.put('/:id', authenticateToken, ensureActiveUser, requirePermission(PERMIS
 
         // Sessions révoquées si un accès change : mot de passe réellement différent
         // ou adresse retirée du compte.
-        const motsDePasseChanges = await Promise.all(hashedEmails.map(async (e) => {
-            const actuel = currentEmails.find(c => c.email === e.email);
-            return Boolean(actuel && e.password) && !(await bcrypt.compare(e.password, actuel.password));
-        }));
-        const revoquerSessions = toDelete.length > 0 || motsDePasseChanges.some(Boolean);
+        const dejaValable = nouveauMotDePasse
+            ? await Promise.all(currentEmails.map(c => bcrypt.compare(nouveauMotDePasse, c.password)))
+            : [];
+        const revoquerSessions = toDelete.length > 0 || dejaValable.includes(false);
 
         // Suppression des emails retirés + mise à jour du compte dans une même transaction
         const updated = await prisma.$transaction(async (tx) => {
+            // Avant la suppression : vise aussi les liens des adresses retirées
+            if (revoquerSessions) await annulerLiensReinitialisation(tx, currentUser.id_user);
+
             if (toDelete.length) {
                 await tx.userEmail.deleteMany({
                     where: { id_uEmail: { in: toDelete.map(e => e.id_uEmail) } }
@@ -509,15 +518,15 @@ router.put('/:id', authenticateToken, ensureActiveUser, requirePermission(PERMIS
                                     is_primary: e.is_primary,
                                     is_verified: e.is_verified
                                 };
-                                if (e.hashedPassword) {
-                                    updateData.password = e.hashedPassword;
+                                if (nouveauHash) {
+                                    updateData.password = nouveauHash;
                                 }
                                 return {
                                     where: { email: e.email },
                                     update: updateData,
                                     create: {
                                         email: e.email,
-                                        password: e.hashedPassword ?? remplacee?.password ?? nouvelleAdresse.hash,
+                                        password: nouveauHash ?? remplacee?.password ?? nouvelleAdresse.hash,
                                         pass_mail: e.pass_mail === undefined ? remplacee?.pass_mail : e.pass_mail,
                                         is_primary: e.is_primary,
                                         is_verified: e.is_verified
@@ -566,6 +575,7 @@ router.post('/:id/reinitialiser-mot-de-passe', authenticateToken, ensureActiveUs
         const count = await prisma.$transaction(async (tx) => {
             const adresses = await tx.userEmail.updateMany({ where: { user_id: id_user }, data: { password } });
             if (adresses.count > 0) {
+                await annulerLiensReinitialisation(tx, id_user);
                 // token_version : ferme les sessions ouvertes du compte
                 await tx.users.update({
                     where: { id_user },

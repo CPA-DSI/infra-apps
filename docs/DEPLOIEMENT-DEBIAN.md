@@ -238,6 +238,7 @@ DATABASE_URL="postgresql://itinfra:MOT_DE_PASSE_BDD@localhost:5432/itinfra_bdd?s
 JWT_SECRET="valeur générée (96 caractères)"
 PASS_MAIL_ENCRYPTION_KEY="valeur générée (64 caractères)"
 PORT=4000
+HOST=127.0.0.1
 NODE_ENV=production
 
 # Origine exacte du site : https, sans / final. Plusieurs origines : séparées par des virgules.
