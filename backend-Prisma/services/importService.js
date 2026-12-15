@@ -39,17 +39,39 @@ const cleCodePC = (code) => code.trim().toLowerCase();
 
 // Génère un id_n via la séquence PostgreSQL dédiée (users_id_n_auto_seq),
 // ce qui garantit l'atomicité entre imports concurrents contrairement à un
-// calcul applicatif MAX(id_n)+1.
-const generateIdN = async () => {
-    try {
+// calcul applicatif MAX(id_n)+1. La séquence ignore les matricules saisis à la
+// main ou lus dans un fichier : un numéro déjà pris est passé, sinon la ligne
+// écraserait la fiche de son titulaire.
+const generateIdN = async (estReserve) => {
+    for (;;) {
         const [{ next_id }] = await prisma.$queryRaw`SELECT nextval('users_id_n_auto_seq') AS next_id`;
-        const nextId = Number(next_id);
-        return nextId;
-
-    } catch (error) {
-        console.error(`[ERREUR] Génération id_n:`, error.message);
-        return Math.floor(Date.now() / 1000) % 100000;
+        const id_n = Number(next_id);
+        if (estReserve(id_n)) continue;
+        // Compte créé depuis le début de l'import
+        if (await prisma.users.findUnique({ where: { id_n }, select: { id_n: true } })) continue;
+        return id_n;
     }
+};
+
+// Matricule d'une ligne, uniquement depuis une colonne matricule. Pas de repli
+// sur « la première valeur numérique de la ligne » (id_local, année... pouvaient
+// être pris pour un matricule et écraser la fiche d'un autre utilisateur).
+// brut : valeur lue, pour signaler un matricule invalide (id_n null ou incorrect).
+const CLES_MATRICULE = ['n° matricule', 'n°matricule', 'matricule', 'id_n', 'idn'];
+const lireMatricule = (item) => {
+    let brut = null;
+    for (const key of Object.keys(item)) {
+        if (!CLES_MATRICULE.includes(key.toLowerCase())) continue;
+        const value = item[key];
+        if (value === undefined || value === null || value === '') continue;
+        brut = value;
+        if (typeof value === 'number') return { id_n: value, brut };
+        if (typeof value === 'string') {
+            const parsed = parseInt(value.trim(), 10);
+            if (!isNaN(parsed) && parsed > 0) return { id_n: parsed, brut };
+        }
+    }
+    return { id_n: null, brut };
 };
 
 // Récupérer ou créer l'ID de la marque
@@ -323,6 +345,11 @@ export async function importMateriels(items, idNAuteur) {
         fichesParCode.set(cle, [...(fichesParCode.get(cle) || []), fiche]);
     }
 
+    // Matricules présents dans le fichier, y compris plus bas que la ligne en cours :
+    // ils ne doivent pas être attribués à une ligne sans matricule.
+    const idNsDuFichier = new Set(items.filter(Boolean).map(item => lireMatricule(item).id_n));
+    const matriculeReserve = (id) => userCache.has(id) || idNsDuFichier.has(id);
+
     for (let i = 0; i < items.length; i++) {
         const item = items[i];
         try {
@@ -346,31 +373,19 @@ export async function importMateriels(items, idNAuteur) {
 
             // --- Utilisateur / équipe ---
             const ligneUtilisateur = item['Utilisateur'] || item.utilisateur || 'unknown';
-            const nomUtilisateur = cleanString(findFieldValue(item, allKeys, ['Utilisateur', 'utilisateur', 'USER', 'User'])) || 'Utilisateur inconnu';
-            const equipe = cleanString(findFieldValue(item, allKeys, ['Équipe', 'equipe', 'TEAM', 'Team'])) || 'Autres';
+            const nomLu = cleanString(findFieldValue(item, allKeys, ['Utilisateur', 'utilisateur', 'USER', 'User']));
+            const nomUtilisateur = nomLu || 'Utilisateur inconnu';
+            const equipeLue = cleanString(findFieldValue(item, allKeys, ['Équipe', 'equipe', 'TEAM', 'Team']));
+            const equipe = equipeLue || 'Autres';
             const code_pc = cleanString(findFieldValue(item, allKeys, ['Code PC', 'Code_PC', 'code_pc', 'CodePc']));
             // PC en stock : ni matricule (celui du fichier, 9000…, est fictif) ni
             // compte utilisateur. La fiche est identifiée par son seul code PC.
             const enStock = estLibelleStock(equipe) || estLibelleStock(nomUtilisateur);
 
-            // --- Matricule (id_n) : uniquement depuis une colonne matricule.
-            // Plus de repli sur « la première valeur numérique de la ligne »
-            // (id_local, année... pouvaient être pris pour un matricule et
-            // écraser la fiche d'un autre utilisateur).
-            let id_n = null;
-            let matriculeBrut = null;
-            const matriculeKeys = ['N° Matricule', 'N°Matricule', 'Matricule', 'matricule', 'id_n', 'idN', 'Id_n', 'ID_N'];
-            for (const key of enStock ? [] : allKeys) {
-                if (!matriculeKeys.some(k => k.toLowerCase() === key.toLowerCase())) continue;
-                const value = item[key];
-                if (value === undefined || value === null || value === '') continue;
-                matriculeBrut = value;
-                if (typeof value === 'number') { id_n = value; break; }
-                if (typeof value === 'string') {
-                    const parsed = parseInt(value.trim());
-                    if (!isNaN(parsed) && parsed > 0) { id_n = parsed; break; }
-                }
-            }
+            // --- Matricule (id_n) ---
+            const matricule = enStock ? { id_n: null, brut: null } : lireMatricule(item);
+            let { id_n } = matricule;
+            const matriculeBrut = matricule.brut;
             if (matriculeBrut !== null && !(Number.isInteger(id_n) && id_n > 0)) {
                 ignorer(i, ligneUtilisateur, `Matricule invalide : « ${matriculeBrut} ».`);
                 continue;
@@ -422,6 +437,13 @@ export async function importMateriels(items, idNAuteur) {
                 const ficheActuelle = ficheParIdN.get(id_n);
                 if (sansPoste && ficheActuelle && !ficheActuelle.est_vide) {
                     ignorer(i, ligneUtilisateur, `Ligne sans code PC ni caractéristiques, mais ${id_n} - ${ficheActuelle.utilisateur} a déjà ${ficheActuelle.code_pc ? `le PC ${ficheActuelle.code_pc}` : 'un PC'} : rien n'a été modifié. Pour libérer ce PC, utilisez « Réaffecter le PC » > « Mettre en stock ».`);
+                    continue;
+                }
+
+                // Un autre PC que celui de la personne : écrire ce code sur sa fiche
+                // ferait disparaître son PC actuel de l'inventaire.
+                if (cleCode && ficheActuelle?.code_pc && !ficheActuelle.est_vide && cleCodePC(ficheActuelle.code_pc) !== cleCode) {
+                    ignorer(i, ligneUtilisateur, `${id_n} - ${ficheActuelle.utilisateur} a déjà le PC ${ficheActuelle.code_pc}, le fichier indique ${code_pc} : rien n'a été modifié. Pour changer de PC, utilisez « Réaffecter le PC » (ou « Mettre en stock » puis relancez l'import) ; pour corriger le code, modifiez la fiche.`);
                     continue;
                 }
 
@@ -486,7 +508,7 @@ export async function importMateriels(items, idNAuteur) {
                     id_n = posteRapproche.id_n;
                 } else {
                     // Nouvelle fiche : matricule tiré de la séquence.
-                    id_n = await generateIdN();
+                    id_n = await generateIdN(matriculeReserve);
                 }
             }
 
@@ -536,10 +558,10 @@ export async function importMateriels(items, idNAuteur) {
             // --- Autres champs ---
             const ecran = cleanString(findFieldValue(item, allKeys, ['Marque Écran', 'Marque_Ecran', 'marque_ecran', 'Ecran']));
             const code_ecran = cleanString(findFieldValue(item, allKeys, ['Code Écran', 'Code_Ecran', 'code_ecran', 'CodeEcran']));
-            const hdmi = convertBoolean(findFieldValue(item, allKeys, ['HDMI', 'hdmi']));
-            const clavier = convertBoolean(findFieldValue(item, allKeys, ['Clavier', 'clavier', 'Keyboard']));
-            const lan = convertBoolean(findFieldValue(item, allKeys, ['LAN', 'lan', 'Ethernet']));
-            const usb = convertBoolean(findFieldValue(item, allKeys, ['USB', 'usb']));
+            const hdmi = findFieldValue(item, allKeys, ['HDMI', 'hdmi']);
+            const clavier = findFieldValue(item, allKeys, ['Clavier', 'clavier', 'Keyboard']);
+            const lan = findFieldValue(item, allKeys, ['LAN', 'lan', 'Ethernet']);
+            const usb = findFieldValue(item, allKeys, ['USB', 'usb']);
             // Colonne absente ou vide => undefined : une mise à jour garde l'état
             // en base, une création prend ETAT_PAR_DEFAUT (cf. createMany).
             // « Stock », « Sans poste », « Disponible » sont des statuts, pas des
@@ -575,10 +597,10 @@ export async function importMateriels(items, idNAuteur) {
                 id_n: id_n_valide,
                 date_pc: convertedDatePC,
                 code_pc: truncate(code_pc, 200),
-                hdmi,
-                clavier,
-                lan,
-                usb,
+                hdmi: convertBoolean(hdmi),
+                clavier: convertBoolean(clavier),
+                lan: convertBoolean(lan),
+                usb: convertBoolean(usb),
                 etat_pc: etat_pc === undefined ? undefined : truncate(etat_pc, 200),
                 salle: truncate(salle, 200),
                 mdp_pc: encryptSecret(mdp_pc) ?? undefined,
@@ -590,6 +612,13 @@ export async function importMateriels(items, idNAuteur) {
                 id_local: idLocal,
                 est_actif: enStock ? false : est_actif
             };
+            // Colonne absente ou cellule vide : data porte la valeur par défaut d'une
+            // création, mais une mise à jour garde la valeur en base (cf. donneesMaj).
+            const champsVides = Object.entries({
+                utilisateur: nomLu, equipe: equipeLue, caracteristiques: caracteristiquesLues,
+                date_pc: convertedDatePC, code_pc, hdmi, clavier, lan, usb, salle, etat_batterie,
+                commentaire, id_marque: idMarque, id_local: idLocal,
+            }).filter(([, valeur]) => valeur === null).map(([champ]) => champ);
             if (sansPoste) {
                 // Pas de PC : aucun champ qui le décrit (mêmes valeurs que la
                 // fiche vide laissée par une mise en stock, cf. creerPosteVide).
@@ -615,6 +644,7 @@ export async function importMateriels(items, idNAuteur) {
                 enStock,
                 sansPoste,
                 data,
+                champsVides,
                 ecran: {
                     code_ecran: truncate(code_ecran, 200),
                     modele: truncate(ecran, 200),
@@ -723,12 +753,19 @@ export async function importMateriels(items, idNAuteur) {
         }
     }
 
+    // Données d'une mise à jour : sans les champs vides dans le fichier.
+    const donneesMaj = (row) => Object.fromEntries(
+        Object.entries(row.data).filter(([champ]) => !row.champsVides.includes(champ))
+    );
+    const devientPC = (row) => !row.sansPoste && Boolean(ficheParIdN.get(row.data.id_n)?.est_vide);
+
     for (const row of rowsAMettreAJour) {
         try {
             // Une ligne qui décrit un PC : un poste vide redevient un poste normal,
             // actif et avec un état physique, comme une fiche créée.
-            const maj = { est_vide: false, ...row.data };
-            if (!row.sansPoste && ficheParIdN.get(row.data.id_n)?.est_vide) {
+            const maj = { est_vide: false, ...donneesMaj(row) };
+            if (devientPC(row)) {
+                maj.caracteristiques ??= row.data.caracteristiques;
                 maj.est_actif ??= true;
                 maj.etat_pc ??= ETAT_PAR_DEFAUT;
             }
@@ -746,7 +783,7 @@ export async function importMateriels(items, idNAuteur) {
     // garde aussi son équipe et son statut.
     for (const row of rowsRapprochees) {
         try {
-            const maj = { ...row.data };
+            const maj = donneesMaj(row);
             delete maj.id_n;
             delete maj.utilisateur;
             if (row.posteRapproche.id_n === null) {
@@ -770,6 +807,8 @@ export async function importMateriels(items, idNAuteur) {
     // saisie n'est jamais écrasée (systeme: null dans le where).
     for (const row of [...rowsAMettreAJour, ...rowsRapprochees]) {
         if (row.data.systeme !== undefined) continue;
+        // Sans caractéristiques dans le fichier, il n'y a pas de processeur à analyser
+        if (row.champsVides.includes('caracteristiques') && !devientPC(row)) continue;
         const where = row.posteRapproche
             ? { id_materiels: row.posteRapproche.id_materiels }
             : { id_n: row.data.id_n };
