@@ -12,6 +12,7 @@ import {
     annulerEffetMouvement, modifierEffetMouvement, verrouillerMouvement
 } from '../services/stockService.js';
 import { toDateOnly, todayDateOnly } from '../services/dateOnly.js';
+import { parseAnnee, statsProduitsAnnee, historiqueProduit } from '../services/mouvementsStatsService.js';
 import { validateIdParam } from '../middleware/validateIdParam.js';
 import { sendError } from '../middleware/errorHandler.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -172,6 +173,36 @@ router.get('/stats/:year', requirePermission(PERMISSIONS.STOCKS_READ), async (re
     res.json(statsMensuelles);
   } catch (error) {
     sendError(res, error, 'GET /api/mouvements/stats/:year', 'Erreur serveur lors du calcul des stats');
+  }
+});
+
+// ----------------------------------------------------
+// STATS PAR PRODUIT (GET /produits/stats/:year)
+// Entrées, entrées ajustement et sorties, par produit et par mois.
+// ----------------------------------------------------
+router.get('/produits/stats/:year', requirePermission(PERMISSIONS.STOCKS_READ), async (req, res) => {
+  const annee = parseAnnee(req.params.year);
+  if (annee === null) return res.status(400).json({ error: 'Année invalide.' });
+  try {
+    res.json(await statsProduitsAnnee(prisma, annee));
+  } catch (error) {
+    sendError(res, error, 'GET /api/mouvements/produits/stats/:year', 'Erreur serveur lors du calcul des stats par produit');
+  }
+});
+
+// ----------------------------------------------------
+// HISTORIQUE D'UN PRODUIT (GET /produit/:id/historique?annee=AAAA)
+// Totaux, mois et liste des mouvements de l'année, avec le stock après chacun.
+// ----------------------------------------------------
+router.get('/produit/:id/historique', requirePermission(PERMISSIONS.STOCKS_READ), async (req, res) => {
+  const annee = req.query.annee === undefined ? new Date().getFullYear() : parseAnnee(req.query.annee);
+  if (annee === null) return res.status(400).json({ error: 'Année invalide.' });
+  try {
+    const historique = await historiqueProduit(prisma, Number(req.params.id), annee);
+    if (!historique) return res.status(404).json({ error: 'Produit introuvable.' });
+    res.json(historique);
+  } catch (error) {
+    sendError(res, error, 'GET /api/mouvements/produit/:id/historique', "Erreur serveur lors du chargement de l'historique du produit");
   }
 });
 

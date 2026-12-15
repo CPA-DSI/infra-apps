@@ -1,0 +1,39 @@
+/* HistoriqueProduitModal.css - Historique d'un produit */
+
+.hpm-root { display: flex; flex-direction: column; gap: 16px; font-family: var(--font-sans); }
+
+.hpm-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; border-bottom: 1px solid var(--color-border); }
+.hpm-onglets { display: flex; flex-wrap: wrap; gap: 2px; }
+.hpm-onglet {
+    display: inline-flex; align-items: center; gap: 8px; min-height: 44px;
+    padding: 8px 14px; border: 0; border-bottom: 3px solid transparent; background: transparent;
+    color: var(--color-text-sub); font: 600 0.85rem var(--font-sans); cursor: pointer;
+}
+.hpm-onglet:hover { color: var(--color-text-main); }
+.hpm-onglet.active { color: var(--color-text-main); border-bottom-color: var(--color-text-main); }
+.hpm-onglet-entrees.active { border-bottom-color: var(--color-primary-dark); }
+.hpm-onglet-ajustements.active { border-bottom-color: var(--color-sky); }
+.hpm-onglet-sorties.active { border-bottom-color: var(--color-rose); }
+.hpm-onglet:focus-visible, .hpm-annee select:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.hpm-compte { font-size: 0.72rem; padding: 1px 8px; border-radius: 999px; background: var(--color-bg-alt); color: var(--color-text-secondary); }
+.hpm-onglet.active .hpm-compte { background: var(--color-primary-soft); color: var(--color-primary-fg); }
+
+.hpm-annee { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 0.8rem; font-weight: 600; color: var(--color-text-sub); }
+.hpm-annee select {
+    min-height: 36px; padding: 4px 10px; border: 1px solid var(--color-border); border-radius: 8px;
+    background: var(--color-bg); color: var(--color-text-main); font: 600 0.85rem var(--font-sans);
+}
+
+.hpm-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.hpm-kpi { display: flex; flex-direction: column; padding: 10px 14px; border-radius: 12px; background: var(--color-bg-alt); }
+.hpm-kpi-label { font-size: 0.72rem; color: var(--color-text-sub); }
+.hpm-kpi-valeur { font-size: 1.3rem; font-weight: 700; color: var(--color-text-main); font-variant-numeric: tabular-nums; }
+.hpm-kpi-entrees { background: var(--color-primary-soft); }
+.hpm-kpi-entrees .hpm-kpi-valeur, .hpm-kpi-entrees .hpm-kpi-label { color: var(--color-primary-fg); }
+.hpm-kpi-ajustements { background: var(--color-sky-soft); }
+.hpm-kpi-ajustements .hpm-kpi-valeur, .hpm-kpi-ajustements .hpm-kpi-label { color: var(--color-sky-fg); }
+.hpm-kpi-sorties { background: var(--color-rose-soft); }
+.hpm-kpi-sorties .hpm-kpi-valeur, .hpm-kpi-sorties .hpm-kpi-label { color: var(--color-rose-fg); }
+
+.hpm-chart { min-height: 120px; }
+.hpm-message { padding: 28px 12px; text-align: center; color: var(--color-text-sub); font-size: 0.9rem; }

@@ -28,6 +28,30 @@ export const fetchAnneesDisponibles = async (signal) => {
   }
 };
 
+// Entrées, entrées ajustement et sorties par produit et par mois pour une année.
+// Renvoie null si la requête est annulée.
+export const fetchStatsMouvementsProduits = async (year, signal) => {
+  try {
+    const response = await apiClient.get(`/mouvements/produits/stats/${year}`, { signal });
+    return response.data; // { annee, produits: [{ id_produit, nom_produit, totaux, mois }] }
+  } catch (error) {
+    if (axios.isCancel(error) || error.name === 'CanceledError') return null;
+    throw new Error(getErrorMessage(error));
+  }
+};
+
+// Historique d'un produit sur une année : totaux, mois et mouvements (avec le
+// stock après chacun). Renvoie null si la requête est annulée.
+export const fetchHistoriqueProduit = async (idProduit, annee, signal) => {
+  try {
+    const response = await apiClient.get(`/mouvements/produit/${idProduit}/historique`, { params: { annee }, signal });
+    return response.data;
+  } catch (error) {
+    if (axios.isCancel(error) || error.name === 'CanceledError') return null;
+    throw new Error(getErrorMessage(error));
+  }
+};
+
 export const fetchAllMouvementsChart = async () => {
   try {
     const response = await apiClient.get('/mouvements');

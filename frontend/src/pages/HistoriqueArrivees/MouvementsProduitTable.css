@@ -1,0 +1,82 @@
+/* MouvementsProduitTable.css - Liste des mouvements d'un produit */
+
+.mpt-wrapper {
+    --mpt-text: var(--color-text-main);
+    --mpt-sub: var(--color-text-sub);
+    --mpt-line: var(--color-border);
+    --mpt-head: var(--color-bg-alt);
+    --mpt-entrees: var(--color-primary-darker);
+    --mpt-entrees-bg: var(--color-primary-soft);
+    --mpt-ajustements: var(--color-sky-fg);
+    --mpt-ajustements-bg: var(--color-sky-soft);
+    --mpt-sorties: var(--color-rose-fg);
+    --mpt-sorties-bg: var(--color-rose-soft);
+
+    overflow-x: auto;
+    border: 1px solid var(--mpt-line);
+    border-radius: 12px;
+}
+
+.mpt-sombre {
+    --mpt-text: var(--dash-text);
+    --mpt-sub: var(--dash-text-sub);
+    --mpt-line: rgba(100, 116, 139, 0.25);
+    --mpt-head: rgba(15, 23, 42, 0.6);
+    --mpt-entrees: var(--color-primary-lighter);
+    --mpt-entrees-bg: rgba(99, 102, 241, 0.18);
+    --mpt-ajustements: var(--color-sky-light);
+    --mpt-ajustements-bg: rgba(56, 189, 248, 0.15);
+    --mpt-sorties: var(--color-rose-border);
+    --mpt-sorties-bg: rgba(244, 63, 94, 0.18);
+}
+
+.mpt-table {
+    width: 100%;
+    min-width: 720px;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-family: var(--font-sans);
+    font-size: 0.85rem;
+    color: var(--mpt-text);
+}
+
+.mpt-table th,
+.mpt-table td {
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--mpt-line);
+    text-align: left;
+    vertical-align: middle;
+}
+
+.mpt-table thead th {
+    background: var(--mpt-head);
+    color: var(--mpt-sub);
+    font-size: 0.75rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.mpt-table tbody tr:last-child td { border-bottom: 0; }
+
+.mpt-num { text-align: right !important; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mpt-date { white-space: nowrap; }
+.mpt-sub { color: var(--mpt-sub); }
+.mpt-motif { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mpt-vide { text-align: center !important; color: var(--mpt-sub); padding: 24px 12px !important; }
+
+.mpt-qte { font-weight: 700; }
+.mpt-qte-entrees { color: var(--mpt-entrees); }
+.mpt-qte-ajustements { color: var(--mpt-ajustements); }
+.mpt-qte-sorties { color: var(--mpt-sorties); }
+
+.mpt-badge {
+    display: inline-block;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+.mpt-badge-entrees { background: var(--mpt-entrees-bg); color: var(--mpt-entrees); }
+.mpt-badge-ajustements { background: var(--mpt-ajustements-bg); color: var(--mpt-ajustements); }
+.mpt-badge-sorties { background: var(--mpt-sorties-bg); color: var(--mpt-sorties); }

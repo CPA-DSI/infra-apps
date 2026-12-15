@@ -12,6 +12,7 @@ import DashboardDocuments from './DashboardDocuments.js';
 import CountEquipe from './CountEquipe.js';
 import MailChartFromAPI from '../MailInfo/MailChartFromAPI.js';
 import DashboardHistoriqueChart from '../HistoriqueArrivees/DashboardHistoriqueChart.js';
+import DashboardMouvementsProduits from './DashboardMouvementsProduits.js';
 import TicketChartCount from '../Tickets/TicketChartCount.js';
 import DashboardInterventions from './DashboardInterventions.js';
 
@@ -100,11 +101,19 @@ const Home = () => {
         </div>
       </div>
 
-      {/* 4. Stock : bilan des arrivées et sorties, puis détail des mouvements */}
+      {/* 4. Stock : bilan des arrivées et sorties, puis mouvements par produit */}
       <div className="home-grid">
         <div className="home-card">
           <div className="home-card-content">
             <DashboardHistoriqueChart />
+          </div>
+        </div>
+      </div>
+
+      <div className="home-grid">
+        <div className="home-card">
+          <div className="home-card-content">
+            <DashboardMouvementsProduits />
           </div>
         </div>
       </div>

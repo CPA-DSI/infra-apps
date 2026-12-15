@@ -5,12 +5,13 @@ import DataTable from 'react-data-table-component';
 import { Button, Form, Badge } from 'react-bootstrap';
 import { MySwal, swalButtons } from '../../utils/swal';
 import { dateDuJour } from '../../utils/dateDuJour';
-import { FaEdit, FaSync, FaFileExcel, FaWarehouse, FaTrash, FaSearch, FaBox, FaMapMarkerAlt, FaPlus } from 'react-icons/fa';
+import { FaEdit, FaSync, FaFileExcel, FaWarehouse, FaTrash, FaSearch, FaBox, FaMapMarkerAlt, FaPlus, FaHistory } from 'react-icons/fa';
 import { fetchProduits, fetchLocaux, addProduct, updateProduct, deleteProduct, addLocation, updateLocation, deleteLocation } from '../../services/api';
 import ProductModal from './ProductModal';
 import PageHeader from '../../components/PageHeader/PageHeader';
 import { tableStyles, paginationOptions } from '../../styles/dataTableTheme';
 import LocationModal from './LocationModal';
+import HistoriqueProduitModal from './HistoriqueProduitModal';
 
 // Thème commun + spécificités de la page (lignes plus hautes, en-têtes non capitalisés)
 const tableCustomStyles = tableStyles({
@@ -31,6 +32,8 @@ const ProduitLocaux = () => {
   const [editingProduct, setEditingProduct] = useState(null); 
   const [showLocationModal, setShowLocationModal] = useState(false);
   const [editingLocation, setEditingLocation] = useState(null); 
+  // Produit dont l'historique des mouvements est affiché
+  const [historiqueProduit, setHistoriqueProduit] = useState(null);
 
   // États pour la recherche
   const [searchProducts, setSearchProducts] = useState('');
@@ -238,6 +241,9 @@ const ProduitLocaux = () => {
           name: 'Actions',
           cell: row => (
               <div className="d-flex gap-2" role="group" aria-label="Actions Produits">
+                  <button type="button" onClick={() => setHistoriqueProduit(row)} title="Historique des mouvements" aria-label={`Historique des mouvements de ${row.nom_produit}`} className="btn-icon btn-icon--info">
+                      <FaHistory size={14} aria-hidden="true" />
+                  </button>
                   <button type="button" onClick={() => handleEditProduct(row)} title="Modifier" aria-label="Modifier" className="btn-icon btn-icon--warning">
                       <FaEdit size={14} aria-hidden="true" />
                   </button>
@@ -246,7 +252,7 @@ const ProduitLocaux = () => {
                   </button>
               </div>
           ),
-          ignoreRowClick: true, allowOverflow: true, button: true, width: '110px', grow: 1,
+          ignoreRowClick: true, allowOverflow: true, button: true, width: '150px', grow: 1,
       },
   ], [handleEditProduct, confirmDeleteProduct]);
 
@@ -438,6 +444,9 @@ const ProduitLocaux = () => {
       
       <ProductModal
         show={showProductModal} handleClose={handleCloseProductModal} handleSave={handleSaveProduct} initialData={editingProduct}
+      />
+      <HistoriqueProduitModal
+        show={historiqueProduit !== null} onClose={() => setHistoriqueProduit(null)} produit={historiqueProduit}
       />
       <LocationModal 
         show={showLocationModal} handleClose={() => setShowLocationModal(false)} onSaveSuccess={handleSaveLocation} initialData={editingLocation} existingLocations={locations}

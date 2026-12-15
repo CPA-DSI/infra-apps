@@ -1,0 +1,103 @@
+/* DashboardMouvementsProduits.css - Accueil : mouvements par produit
+   (même habillage sombre que le bilan des arrivées / sorties) */
+
+.dmp-root {
+    --dmp-entrees: var(--color-primary-light);
+    --dmp-ajustements: var(--color-sky-light);
+    --dmp-sorties: var(--color-rose);
+    --dmp-surface: rgba(30, 41, 59, 0.55);
+    --dmp-line: rgba(100, 116, 139, 0.22);
+
+    padding: 24px;
+    background-color: var(--dash-bg-deep);
+    color: var(--dash-text);
+    font-family: var(--font-sans);
+    border-radius: 16px;
+}
+
+/* ── En-tête ── */
+.dmp-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
+.dmp-header-left { display: flex; align-items: center; gap: 16px; }
+.dmp-icon-box {
+    width: 48px; height: 48px; border-radius: 14px; flex: none;
+    display: flex; align-items: center; justify-content: center;
+    background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-sky) 100%);
+    color: #fff; font-size: 1.2rem;
+}
+.dmp-title { margin: 0; font-size: 1.35rem; font-weight: 700; color: var(--dash-text); }
+.dmp-subtitle { margin: 2px 0 0; font-size: 0.85rem; color: var(--dash-text-sub); }
+
+.dmp-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.dmp-types { display: flex; flex-wrap: wrap; gap: 6px; }
+.dmp-type {
+    display: inline-flex; align-items: center; gap: 8px; min-height: 36px;
+    padding: 6px 12px; border-radius: 999px; cursor: pointer;
+    border: 1px solid var(--dmp-line); background: transparent;
+    color: var(--dash-text-sub); font: 600 0.78rem var(--font-sans);
+    text-decoration: line-through; transition: background 0.2s ease, color 0.2s ease;
+}
+.dmp-type.active { background: var(--dmp-surface); color: var(--dash-text); text-decoration: none; }
+.dmp-type:focus-visible, .dmp-produit:focus-visible, .dmp-annee select:focus-visible, .dmp-lien:focus-visible {
+    outline: 2px solid var(--color-primary-light); outline-offset: 2px;
+}
+.dmp-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--dash-text-sub); }
+.dmp-type.active .dmp-dot-entrees { background: var(--dmp-entrees); }
+.dmp-type.active .dmp-dot-ajustements { background: var(--dmp-ajustements); }
+.dmp-type.active .dmp-dot-sorties { background: var(--dmp-sorties); }
+
+.dmp-annee { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 0.78rem; font-weight: 600; color: var(--dash-text-sub); }
+.dmp-annee select {
+    background: rgba(99, 102, 241, 0.12); border: 1px solid rgba(99, 102, 241, 0.3); border-radius: 7px;
+    color: var(--color-primary-lighter); font: 700 0.8rem var(--font-sans); padding: 5px 10px; cursor: pointer;
+}
+.dmp-annee option { background: var(--dash-bg-deep); color: var(--dash-text); }
+
+/* ── Grille ── */
+.dmp-grid { display: flex; flex-wrap: wrap; gap: 16px; align-items: stretch; }
+.dmp-panel { background: var(--dmp-surface); border: 1px solid var(--dmp-line); border-radius: 14px; padding: 18px; min-width: 0; }
+.dmp-classement { flex: 1 1 300px; }
+.dmp-detail { flex: 999 1 560px; display: flex; flex-direction: column; gap: 18px; }
+.dmp-panel-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+.dmp-panel-title { margin: 0; font-size: 0.95rem; font-weight: 600; color: var(--dash-text); }
+.dmp-panel-sub { margin: 0; font-size: 0.75rem; color: var(--dash-text-sub); }
+
+/* ── Classement ── */
+.dmp-liste { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.dmp-produit {
+    width: 100%; display: flex; flex-direction: column; gap: 6px; min-height: 44px;
+    padding: 9px 10px; border: 1px solid transparent; border-radius: 10px;
+    background: transparent; color: inherit; text-align: left; cursor: pointer; font-family: var(--font-sans);
+}
+.dmp-produit:hover { background: rgba(99, 102, 241, 0.08); }
+.dmp-produit.active { background: rgba(99, 102, 241, 0.16); border-color: rgba(99, 102, 241, 0.35); }
+.dmp-produit-ligne { display: flex; justify-content: space-between; gap: 10px; font-size: 0.85rem; }
+.dmp-produit-nom { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dmp-produit-resume { flex: none; color: var(--dash-text-sub); font-size: 0.78rem; font-variant-numeric: tabular-nums; }
+.dmp-barre { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: rgba(100, 116, 139, 0.18); }
+.dmp-segment { display: block; height: 100%; }
+.dmp-segment-entrees { background: var(--dmp-entrees); }
+.dmp-segment-ajustements { background: var(--dmp-ajustements); }
+.dmp-segment-sorties { background: var(--dmp-sorties); }
+
+/* ── Détail ── */
+.dmp-detail-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.dmp-produit-titre { margin: 2px 0 0; font-size: 1.2rem; font-weight: 700; color: var(--dash-text); }
+.dmp-kpis { display: flex; flex-wrap: wrap; gap: 8px; }
+.dmp-kpi { display: flex; flex-direction: column; padding: 8px 12px; border-radius: 10px; background: rgba(15, 23, 42, 0.6); min-width: 92px; }
+.dmp-kpi-label { font-size: 0.7rem; color: var(--dash-text-sub); }
+.dmp-kpi-valeur { font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.dmp-kpi-entrees .dmp-kpi-valeur { color: var(--color-primary-lighter); }
+.dmp-kpi-ajustements .dmp-kpi-valeur { color: var(--dmp-ajustements); }
+.dmp-kpi-sorties .dmp-kpi-valeur { color: var(--color-rose-border); }
+
+.dmp-chart { min-height: 120px; }
+.dmp-chart-legende { margin: 0 0 4px; font-size: 0.75rem; color: var(--dash-text-sub); }
+
+.dmp-lien { display: inline-flex; align-items: center; gap: 6px; font-size: 0.78rem; font-weight: 600; color: var(--color-primary-lighter); text-decoration: none; }
+.dmp-lien:hover { text-decoration: underline; color: var(--color-primary-lighter); }
+
+.dmp-message { padding: 32px 12px; text-align: center; color: var(--dash-text-sub); font-size: 0.9rem; }
+
+@media (prefers-reduced-motion: reduce) {
+    .dmp-type { transition: none; }
+}

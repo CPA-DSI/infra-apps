@@ -1,0 +1,159 @@
+// backend-Prisma/services/mouvementsStatsService.js
+//
+// Statistiques des mouvements de stock par produit, en distinguant les trois
+// types : ENTREE (création / stock initial), ENTREE_QUANTITE (entrée
+// ajustement) et SORTIE.
+
+import { sensMouvement } from './stockService.js';
+
+// Type de mouvement → clé des totaux. Un type inconnu n'est pas compté.
+export function categorieMouvement(typeMouvement) {
+    const type = typeMouvement ? String(typeMouvement).trim().toUpperCase() : '';
+    if (type === 'ENTREE') return 'entrees';
+    if (type === 'ENTREE_QUANTITE') return 'ajustements';
+    if (type === 'SORTIE') return 'sorties';
+    return null;
+}
+
+const totauxVides = () => ({ entrees: 0, ajustements: 0, sorties: 0 });
+const moisVides = () => Array.from({ length: 12 }, (_, i) => ({ mois: i + 1, ...totauxVides() }));
+
+/** Année "AAAA" entre 1900 et 2100, sinon null. */
+export function parseAnnee(valeur) {
+    const annee = /^\d{4}$/.test(String(valeur ?? '')) ? Number(valeur) : NaN;
+    return annee >= 1900 && annee <= 2100 ? annee : null;
+}
+
+const bornesAnnee = (annee) => ({
+    gte: new Date(Date.UTC(annee, 0, 1)),
+    // borne haute exclusive : le 1er janvier N+1 n'appartient pas à l'année N
+    lt: new Date(Date.UTC(annee + 1, 0, 1)),
+});
+
+const versDateIso = (date) => new Date(date).toISOString().slice(0, 10);
+
+/**
+ * Ajoute un mouvement aux totaux et au mois correspondant.
+ */
+function cumuler(cible, mouvement) {
+    const categorie = categorieMouvement(mouvement.type_mouvement);
+    if (!categorie) return;
+    const quantite = Number(mouvement.quantite) || 0;
+    cible.totaux[categorie] += quantite;
+    cible.mois[new Date(mouvement.date_mouvement).getUTCMonth()][categorie] += quantite;
+}
+
+/**
+ * Regroupe les mouvements d'une année par produit. Résultat trié du produit le
+ * plus mouvementé au moins mouvementé (puis par nom).
+ */
+export function agregerMouvementsParProduit(mouvements) {
+    const parProduit = new Map();
+    for (const m of mouvements) {
+        if (!categorieMouvement(m.type_mouvement)) continue;
+        let ligne = parProduit.get(m.id_produit);
+        if (!ligne) {
+            ligne = {
+                id_produit: m.id_produit,
+                nom_produit: m.produits?.nom_produit || `Produit #${m.id_produit}`,
+                quantite_en_stock: m.produits?.quantite_en_stock ?? 0,
+                seuil_alerte: m.produits?.seuil_alerte ?? null,
+                totaux: totauxVides(),
+                mois: moisVides(),
+            };
+            parProduit.set(m.id_produit, ligne);
+        }
+        cumuler(ligne, m);
+    }
+    const volume = ({ totaux: t }) => t.entrees + t.ajustements + t.sorties;
+    return [...parProduit.values()]
+        .sort((a, b) => (volume(b) - volume(a)) || a.nom_produit.localeCompare(b.nom_produit));
+}
+
+/**
+ * Stock après chaque mouvement, en remontant depuis le stock actuel.
+ * `mouvements` : tous les mouvements du produit, du plus ancien au plus récent.
+ * Renvoie une Map id_mouvement → stock juste après ce mouvement.
+ *
+ * Une correction manuelle du stock (fiche produit) n'est pas un mouvement :
+ * les valeurs antérieures à une telle correction sont alors approximatives.
+ */
+export function calculerStockApres(mouvements, stockActuel) {
+    const resultat = new Map();
+    let stock = Number(stockActuel) || 0;
+    for (let i = mouvements.length - 1; i >= 0; i--) {
+        const m = mouvements[i];
+        resultat.set(m.id_mouvement, stock);
+        stock -= sensMouvement(m.type_mouvement) * (Number(m.quantite) || 0);
+    }
+    return resultat;
+}
+
+/** GET /mouvements/produits/stats/:year */
+export async function statsProduitsAnnee(prisma, annee) {
+    const mouvements = await prisma.mouvement.findMany({
+        where: { date_mouvement: bornesAnnee(annee) },
+        select: {
+            id_produit: true, date_mouvement: true, type_mouvement: true, quantite: true,
+            produits: { select: { nom_produit: true, quantite_en_stock: true, seuil_alerte: true } },
+        },
+    });
+    return { annee, produits: agregerMouvementsParProduit(mouvements) };
+}
+
+/**
+ * GET /mouvements/produit/:id/historique?annee=AAAA
+ * Renvoie null si le produit n'existe pas.
+ */
+export async function historiqueProduit(prisma, idProduit, annee) {
+    const produit = await prisma.produits.findUnique({
+        where: { id_produit: idProduit },
+        select: { id_produit: true, nom_produit: true, quantite_en_stock: true, seuil_alerte: true },
+    });
+    if (!produit) return null;
+
+    // Tous les mouvements du produit : le stock après un mouvement dépend aussi
+    // de ceux des années suivantes.
+    const tous = await prisma.mouvement.findMany({
+        where: { id_produit: idProduit },
+        orderBy: [{ date_mouvement: 'asc' }, { id_mouvement: 'asc' }],
+        select: {
+            id_mouvement: true, date_mouvement: true, type_mouvement: true, quantite: true,
+            nom_utilisateur: true, nom_saisi_par: true, motif: true, remarque: true,
+            localSource: { select: { nom_local: true } },
+            localDestination: { select: { nom_local: true } },
+        },
+    });
+    const stockApres = calculerStockApres(tous, produit.quantite_en_stock);
+
+    const cible = { totaux: totauxVides(), mois: moisVides() };
+    const mouvements = [];
+    for (const m of tous) {
+        if (new Date(m.date_mouvement).getUTCFullYear() !== annee) continue;
+        const categorie = categorieMouvement(m.type_mouvement);
+        if (!categorie) continue;
+        cumuler(cible, m);
+        mouvements.push({
+            id_mouvement: m.id_mouvement,
+            date_mouvement: versDateIso(m.date_mouvement),
+            type_mouvement: m.type_mouvement,
+            categorie,
+            quantite: Number(m.quantite) || 0,
+            stock_apres: stockApres.get(m.id_mouvement),
+            nom_utilisateur: m.nom_utilisateur || null,
+            local: (categorie === 'sorties' ? m.localSource : m.localDestination)?.nom_local ?? null,
+            motif: m.motif || m.remarque || null,
+            nom_saisi_par: m.nom_saisi_par || null,
+        });
+    }
+    mouvements.reverse(); // du plus récent au plus ancien
+
+    const { entrees, ajustements, sorties } = cible.totaux;
+    return {
+        produit: { ...produit, quantite_en_stock: produit.quantite_en_stock ?? 0 },
+        annee,
+        totaux: { ...cible.totaux, solde: entrees + ajustements - sorties },
+        mois: cible.mois,
+        mouvements,
+    };
+}
