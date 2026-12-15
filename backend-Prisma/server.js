@@ -5,6 +5,7 @@ import prisma from './prismaClient.js';
 import { reloadCronTasks } from './cron-worker.js';
 import { assertPassMailEncryptionKeyConfigured } from './services/passMailCrypto.js';
 import { chiffrerMotsDePasseSmtp } from './services/smtpService.js';
+import { chiffrerMotsDePasseEnClair } from './services/secretsService.js';
 
 // Échoue immédiatement au démarrage si PASS_MAIL_ENCRYPTION_KEY est absente/invalide,
 // plutôt que de laisser le serveur démarrer et planter plus tard (login, gestion des
@@ -33,8 +34,9 @@ const PORT = process.env.PORT || 4000;
 app.listen(PORT, async () => {
     try {
         await prisma.$connect();
-        // Reprise des mots de passe SMTP enregistrés en clair par les anciennes versions
+        // Reprise des mots de passe enregistrés en clair par les anciennes versions
         await chiffrerMotsDePasseSmtp(prisma);
+        await chiffrerMotsDePasseEnClair();
         // Planifier les robots d'envoi selon les configs en base
         await reloadCronTasks(prisma);
         console.log('✅ Base de données connectée.');

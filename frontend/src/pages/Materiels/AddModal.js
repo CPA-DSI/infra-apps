@@ -13,6 +13,7 @@ import FormItem from '../../components/FormItem/FormItem';
 import { getMaterielFieldIcon } from './materielFieldIcons';
 import { etatPhysiqueOptions, systemeOptions } from './materielsTableConfig';
 import AppModal from '../../components/AppModal/AppModal';
+import { afficherMotDePasseGenere } from '../../utils/motsDePasseGeneres';
 import './MaterielsModals.css';
 
 /**
@@ -200,7 +201,7 @@ const AddModal = ({ onClose, onMaterialAdded }) => {
         };
 
         try {
-            await addMateriel(dataToSend); 
+            const { compteCree } = await addMateriel(dataToSend);
             showNotification("Matériel ajouté avec succès !", 'success');
             setError(null);
             
@@ -208,6 +209,11 @@ const AddModal = ({ onClose, onMaterialAdded }) => {
                 onMaterialAdded(); 
             }
             onClose();
+
+            // Matricule sans compte : il vient d'être créé avec un mot de passe provisoire
+            if (compteCree) {
+                afficherMotDePasseGenere({ titre: 'Compte utilisateur créé', email: compteCree.email, motDePasse: compteCree.motDePasse });
+            }
 
         } catch (err) {
             // Pas de setError ici : `error` remplace tout le formulaire (erreurs de

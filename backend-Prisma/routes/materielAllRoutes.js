@@ -3,10 +3,11 @@ import express from 'express'; // Utilisez 'import' au lieu de 'require'
 //const { prisma } = require('../server.js'); // Le chemin relatif vers server.js
 import prisma from '../prismaClient.js';
 
-import bcrypt from 'bcryptjs';
 import { authenticateToken, ensureActiveUser, requireRole, requirePermission } from '../middleware/authMiddleware.js';
 import { UserRole, PERMISSIONS, canViewAllMateriels, omitMotsDePassePC } from '../constants/roles.js';
-import { encryptPassMail } from '../services/passMailCrypto.js';
+import { encryptSecret } from '../services/passMailCrypto.js';
+import { genererMotDePasse, hacherMotDePasse } from '../services/motDePasseService.js';
+import { consulterMotDePasse, TYPE_SECRET } from '../services/secretsService.js';
 import {
     affecterPC,
     ETATS_STATUT_RETIRES,
@@ -41,6 +42,19 @@ const erreurDatesInvalides = (champs) => ({ error: `Date invalide (${champs.join
 const systemeInvalide = (rawData) =>
     ![undefined, null, ''].includes(rawData.systeme) && !SYSTEMES.includes(rawData.systeme);
 const erreurSysteme = () => ({ error: `Système invalide. Valeurs possibles : ${SYSTEMES.join(', ')}.` });
+
+// Mots de passe du PC : chiffrés en base et absents des réponses, qui indiquent
+// seulement s'ils existent. Ils se lisent un par un (POST /:id/mot-de-passe).
+const TYPE_PAR_CHAMP_MDP = { mdp_pc: TYPE_SECRET.PC_LOCAL, mdp_admin: TYPE_SECRET.PC_ADMIN };
+const CHAMPS_MDP = Object.keys(TYPE_PAR_CHAMP_MDP);
+const signalerMotsDePassePC = ({ mdp_pc, mdp_admin, ...materiel }, role) => (canViewAllMateriels(role)
+    ? { ...materiel, a_mdp_pc: Boolean(mdp_pc), a_mdp_admin: Boolean(mdp_admin) }
+    : materiel);
+// Saisie : absent ou vide = inchangé (le formulaire ne connaît pas l'actuel), null = supprimé.
+const lireMotDePassePC = (value) => {
+    if (value === '' || value === undefined) return undefined;
+    return value === null ? null : encryptSecret(String(value));
+};
 router.param('id', validateIdParam);
 
 router.use(authenticateToken, ensureActiveUser);
@@ -73,7 +87,7 @@ router.get('/', requirePermission(PERMISSIONS.MATERIELS_READ), asyncHandler(asyn
     // 1. On récupère les données avec les relations incluses
     const materielsAvecRelations = await prisma.Materiels.findMany({
         where,
-        // Fiche, modification et export de la page Matériels (gestion du parc)
+        // Lus pour indiquer s'ils existent (signalerMotsDePassePC), jamais renvoyés
         omit: omitMotsDePassePC(req.user?.role),
         include: {
             local: true,  
@@ -94,7 +108,7 @@ router.get('/', requirePermission(PERMISSIONS.MATERIELS_READ), asyncHandler(asyn
     // 2. On reformate le tableau de résultats pour "aplatir" les données
     const materielsReformates = materielsAvecRelations.map(materiel => {
         return {
-            ...materiel,
+            ...signalerMotsDePassePC(materiel, req.user?.role),
             // Utilisation d'un fallback 'Non assigné' si la relation est nulle
             nom_local: materiel.local ? materiel.local.nom_local : 'Non assigné',
             nom_marque: materiel.marque ? materiel.marque.nom_marque : 'Non assigné',
@@ -210,9 +224,36 @@ router.get('/:id', requirePermission(PERMISSIONS.MATERIELS_READ), asyncHandler(a
     }
     
     // 5. Renvoyer le résultat si tout va bien
-    res.json(materiel);
+    res.json(signalerMotsDePassePC(materiel, req.user?.role));
     
     // --- FIN DE LA CORRECTION ---
+}));
+
+// 2bis. POST mot de passe d'un PC en clair (body : { champ: 'mdp_pc' | 'mdp_admin' }).
+// POST et non GET : chaque consultation est enregistrée dans le journal.
+router.post('/:id/mot-de-passe', requirePermission(PERMISSIONS.MATERIELS_WRITE), asyncHandler(async (req, res) => {
+    const { champ } = req.body;
+    if (!CHAMPS_MDP.includes(champ)) {
+        return res.status(400).json({ error: `Champ invalide. Valeurs possibles : ${CHAMPS_MDP.join(', ')}.` });
+    }
+    const materiel = await prisma.materiels.findUnique({
+        where: { id_materiels: parseInt(req.params.id, 10), date_suppression: null },
+        select: { id_materiels: true, code_pc: true, utilisateur: true, [champ]: true },
+    });
+    if (!materiel) {
+        return res.status(404).json({ error: 'Matériel non trouvé.' });
+    }
+    if (!materiel[champ]) {
+        return res.status(404).json({ error: 'Aucun mot de passe enregistré.' });
+    }
+    const motDePasse = await consulterMotDePasse({
+        valeur: materiel[champ],
+        type: TYPE_PAR_CHAMP_MDP[champ],
+        cible: [materiel.code_pc, materiel.utilisateur].filter(Boolean).join(' - ') || `Fiche ${materiel.id_materiels}`,
+        idCible: materiel.id_materiels,
+        idNAuteur: req.user?.id_n,
+    });
+    res.json({ motDePasse });
 }));
 
 // 3. POST create new materiel (URL complète: /api/materiels_all/)
@@ -255,7 +296,9 @@ router.post('/', requirePermission(PERMISSIONS.MATERIELS_WRITE), asyncHandler(as
     fields.forEach(field => {
         if (rawData[field] !== undefined) {
             let value = rawData[field];
-            if (['id_n', 'id_marque', 'id_local'].includes(field)) {
+            if (CHAMPS_MDP.includes(field)) {
+                dataToCreate[field] = lireMotDePassePC(value);
+            } else if (['id_n', 'id_marque', 'id_local'].includes(field)) {
                 dataToCreate[field] = (value !== null && value !== "") ? parseInt(value, 10) : null;
             } else if (CHAMPS_DATE.includes(field)) {
                 dataToCreate[field] = lireDate(value);
@@ -300,6 +343,9 @@ router.post('/', requirePermission(PERMISSIONS.MATERIELS_WRITE), asyncHandler(as
     // rattacherEcranParCode remplit ensuite les colonnes de transition.
     const { ecran, code_ecran, date_ecran, ...dataMateriel } = dataToCreate;
 
+    // Compte créé avec le matériel : son mot de passe n'est lisible que dans cette réponse
+    let compteCree = null;
+
     try {
         const createdMateriel = await prisma.$transaction(async (tx) => {
             // SYNCHRONISATION : création de l'utilisateur si id_n est fourni,
@@ -313,21 +359,24 @@ router.post('/', requirePermission(PERMISSIONS.MATERIELS_WRITE), asyncHandler(as
                 if (!userExists) {
                     console.log(`🛠️ Création du parent Users ${dataToCreate.id_n} pour l'ajout du matériel.`);
                     
-                    // Hachage du mot de passe par défaut
-                    const hashedPass = await bcrypt.hash('123456789', 12);
+                    // Mot de passe aléatoire, à changer à la première connexion
+                    const motDePasse = genererMotDePasse();
+                    const password = await hacherMotDePasse(motDePasse);
+                    const email = `rfc_${dataToCreate.id_n}@rfc-production.com`;
                     
                     await tx.users.create({
                         data: {
                             id_n: dataToCreate.id_n,
                             emails: {
                                 create: [
-                                    { email: `rfc_${dataToCreate.id_n}@rfc-production.com`, password: hashedPass, pass_mail: encryptPassMail('default_pass'), is_primary: true },
-                                    { email: `cpa_${dataToCreate.id_n}@cpa-experts.com`, password: hashedPass, pass_mail: encryptPassMail('default_pass'), is_primary: false }
+                                    { email, password, is_primary: true },
+                                    { email: `cpa_${dataToCreate.id_n}@cpa-experts.com`, password, is_primary: false }
                                 ]
                             },
                             role: 'USER'
                         }
                     });
+                    compteCree = { id_n: dataToCreate.id_n, email, motDePasse };
                     console.log("✅ Parent Users créé.");
                 }
             }
@@ -338,7 +387,7 @@ router.post('/', requirePermission(PERMISSIONS.MATERIELS_WRITE), asyncHandler(as
             return tx.materiels.findUnique({ where: { id_materiels: materiel.id_materiels } });
         });
 
-        res.status(201).json({ message: 'Matériel ajouté avec succès', materiel: createdMateriel });
+        res.status(201).json({ message: 'Matériel ajouté avec succès', materiel: createdMateriel, compteCree });
     } catch (error) {
         // Un conflit sur l'écran (pris entre-temps par un autre poste) est
         // traité par repondreErreurAffectation (409).
@@ -503,7 +552,9 @@ router.put('/:id', requirePermission(PERMISSIONS.MATERIELS_WRITE), asyncHandler(
     fields.forEach(field => {
         if (rawData[field] !== undefined) {
             let value = rawData[field];
-            if (['id_n', 'id_marque', 'id_local'].includes(field)) {
+            if (CHAMPS_MDP.includes(field)) {
+                dataToUpdate[field] = lireMotDePassePC(value);
+            } else if (['id_n', 'id_marque', 'id_local'].includes(field)) {
                 const parsed = (value !== null && value !== "") ? parseInt(value, 10) : null;
                 dataToUpdate[field] = isNaN(parsed) ? null : parsed;
             } else if (CHAMPS_DATE.includes(field)) {

@@ -10,8 +10,8 @@
 // (ils resteraient dans l'historique du shell et la liste des processus) :
 //   ADMIN_PASSWORD   mot de passe de connexion choisi (sinon : généré et affiché)
 //   ADMIN_PASS_MAIL  mot de passe de la boîte mail de l'utilisateur (facultatif)
-// Le mot de passe de connexion est enregistré haché (bcrypt) et chiffré
-// (AES-256-GCM, PASS_MAIL_ENCRYPTION_KEY) ; le mot de passe mail, en clair.
+// Le mot de passe de connexion est enregistré haché (bcrypt), donc illisible ;
+// le mot de passe mail, chiffré (AES-256-GCM, PASS_MAIL_ENCRYPTION_KEY).
 import 'dotenv/config';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
@@ -68,9 +68,7 @@ if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
                         create: {
                             email,
                             password: await bcrypt.hash(motDePasse, 12),
-                            password_enc: encryptSecret(motDePasse),
-                            // Enregistré en clair (choix de la DSI) ; l'application le lit tel quel
-                            pass_mail: passMail || null,
+                            pass_mail: encryptSecret(passMail) || null,
                             is_primary: true,
                             is_verified: true,
                         },
@@ -81,7 +79,7 @@ if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
             if (!motDePasseChoisi) {
                 console.log(`   Mot de passe temporaire : ${motDePasse}`);
             }
-            if (passMail) console.log('   Mot de passe de la boîte mail enregistré (en clair).');
+            if (passMail) console.log('   Mot de passe de la boîte mail enregistré (chiffré).');
             console.log(sansChangement
                 ? '   Changement de mot de passe non imposé à la première connexion.'
                 : '   Le mot de passe devra être changé à la première connexion.');

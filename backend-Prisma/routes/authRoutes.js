@@ -5,7 +5,7 @@ const router = express.Router();
 
 // Importation nommée car le contrôleur utilise "export const login"
 import { login, logout, getMe, updatePasswords, forgotPassword, resetPassword, forceChangePassword } from '../controllers/authController.js';
-import { authenticateToken, ensureActiveUser } from '../middleware/authMiddleware.js'; // <-- Importez votre middleware de sécurité
+import { authenticateToken, ensureActiveUserMemeSansChangement } from '../middleware/authMiddleware.js'; // <-- Importez votre middleware de sécurité
 import { authIpLimiter, credentialLimiter, passwordChangeLimiter } from '../middleware/rateLimiters.js';
 
 // Limites de débit : voir middleware/rateLimiters.js
@@ -13,7 +13,7 @@ const anonymousAuthLimiters = [authIpLimiter, credentialLimiter];
 
 router.post('/login', anonymousAuthLimiters, login);
 
-router.get('/me', authenticateToken, ensureActiveUser, getMe);
+router.get('/me', authenticateToken, ensureActiveUserMemeSansChangement, getMe);
 
 router.post('/logout', logout);
 
@@ -22,7 +22,7 @@ router.post('/forgot-password', anonymousAuthLimiters, forgotPassword);
 router.post('/reset-password', anonymousAuthLimiters, resetPassword);
 
 // Nouvelle route : nécessite d'être connecté (token valide)
-router.post('/update-passwords', authenticateToken, ensureActiveUser, passwordChangeLimiter, updatePasswords);
-router.post('/force-change-password', authenticateToken, ensureActiveUser, passwordChangeLimiter, forceChangePassword);
+router.post('/update-passwords', authenticateToken, ensureActiveUserMemeSansChangement, passwordChangeLimiter, updatePasswords);
+router.post('/force-change-password', authenticateToken, ensureActiveUserMemeSansChangement, passwordChangeLimiter, forceChangePassword);
 
 export default router;

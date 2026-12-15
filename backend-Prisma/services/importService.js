@@ -4,7 +4,8 @@
 // puis ouverture des affectations et rattachement des écrans.
 import prisma from '../prismaClient.js';
 import { describeRowError } from '../middleware/errorHandler.js';
-import bcrypt from 'bcryptjs';
+import { genererMotDePasse, hacherMotDePasse } from './motDePasseService.js';
+import { encryptSecret } from './passMailCrypto.js';
 import { ETAT_PAR_DEFAUT, ETATS_STATUT_RETIRES, ouvrirAffectationInitiale, rattacherEcranParCode } from './affectationService.js';
 import { analyserCaracteristiques, deduireSysteme, normaliserSysteme } from './etatParcService.js';
 import {
@@ -25,15 +26,8 @@ export class ImportError extends Error {
     }
 }
 
-const BCRYPT_ROUNDS = 10;
-
 // Système d'une fiche importée sans colonne Système, déduit de son processeur.
 const systemeDeduit = (data) => deduireSysteme(analyserCaracteristiques(data.caracteristiques));
-
-// Mot de passe par défaut attribué à tous les utilisateurs créés par import (cf. usersRoutes.js
-// qui applique la même convention pour la création manuelle). L'utilisateur doit le changer à la
-// première connexion (users.must_change_password vaut true par défaut).
-const DEFAULT_PASSWORD = 'User123456';
 
 // Génère un id_n via la séquence PostgreSQL dédiée (users_id_n_auto_seq),
 // ce qui garantit l'atomicité entre imports concurrents contrairement à un
@@ -179,25 +173,16 @@ async function findOrCreateUser(id_n, nomUtilisateur, equipe, localName, firstEm
         const primaryEmail = isExpertSite ? expertEmail : rfcEmail;
         const primaryVerified = isFirstEmail ? true : false;
 
-        // Mot de passe de connexion (authentification) : identique pour tous les
-        // utilisateurs créés (DEFAULT_PASSWORD), haché pour password et recopié en
-        // clair dans password_enc pour affichage sur la fiche utilisateur. Pas
-        // d'appel à encryptSecret ici : ne pas dépendre de PASS_MAIL_ENCRYPTION_KEY
-        // à l'import (cf. ac023f7) ; decryptSecret sait déjà lire une valeur en
-        // clair (branche "ancienne valeur non chiffrée"). L'utilisateur doit
-        // changer ce mot de passe à sa première connexion (must_change_password).
-        //
-        // Mot de passe de la boîte mail (pass_mail) : propre à chaque utilisateur,
-        // dérivé de son adresse (Rfc_/Cpa_ selon le domaine) plutôt qu'une valeur
-        // partagée par tous.
-        const primaryPlainPassword = DEFAULT_PASSWORD;
-        const primaryPassMail = isExpertSite ? `Cpa_${baseEmail}1*` : `Rfc_${baseEmail}1*`;
+        // Mot de passe de connexion : aléatoire et propre à chaque utilisateur,
+        // renvoyé une seule fois, dans le rapport d'import. À changer à la
+        // première connexion (must_change_password).
+        // Celui de la boîte mail (pass_mail) n'est pas dans ce fichier : il reste
+        // vide, à saisir sur la fiche de l'utilisateur.
+        const primaryPlainPassword = genererMotDePasse();
         const emailsCreate = [
             {
                 email: primaryEmail,
-                password: await bcrypt.hash(primaryPlainPassword, BCRYPT_ROUNDS),
-                pass_mail: primaryPassMail,
-                password_enc: primaryPlainPassword,
+                password: await hacherMotDePasse(primaryPlainPassword),
                 is_primary: true,
                 is_verified: primaryVerified
             }
@@ -478,6 +463,8 @@ export async function importMateriels(items, idNAuteur) {
             const etatLu = cleanString(findFieldValue(item, allKeys, ['État PC', 'Etat PC', 'etat_pc', 'EtatPc', 'Statut']));
             const etat_pc = etatLu && !ETATS_STATUT_RETIRES.includes(etatLu) ? etatLu : undefined;
             const salle = cleanString(findFieldValue(item, allKeys, ['salle', 'Salle', 'SALL', 'Room']));
+            // Colonne absente ou vide => undefined : le mot de passe en base est gardé
+            // (les exports n'en contiennent pas, les réimporter ne doit rien effacer).
             const mdp_pc = cleanString(findFieldValue(item, allKeys, ['Password_Local', 'Password Local', 'password_local', 'mdp_pc', 'MdpLocal']));
             const mdp_admin = cleanString(findFieldValue(item, allKeys, ['Password_Admin', 'Password Admin', 'password_admin', 'mdp_admin', 'MdpAdmin']));
             const etat_batterie = cleanString(findFieldValue(item, allKeys, ['Etat de la batterie', 'État de la batterie', 'etat_batterie', 'EtatBatterie', 'Battery', 'Etat de la battérie']));
@@ -510,8 +497,8 @@ export async function importMateriels(items, idNAuteur) {
                 usb,
                 etat_pc: etat_pc === undefined ? undefined : truncate(etat_pc, 200),
                 salle: truncate(salle, 200),
-                mdp_pc: truncate(mdp_pc, 200),
-                mdp_admin: truncate(mdp_admin, 200),
+                mdp_pc: encryptSecret(mdp_pc) ?? undefined,
+                mdp_admin: encryptSecret(mdp_admin) ?? undefined,
                 etat_batterie: truncate(etat_batterie, 200),
                 systeme,
                 commentaire,

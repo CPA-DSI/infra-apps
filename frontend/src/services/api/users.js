@@ -66,6 +66,35 @@ export const updateUserEmail = async (id, emailData) => {
   }
 };
 
+// Mot de passe provisoire de connexion : renvoyé une seule fois.
+export const resetUserPassword = async (id) => {
+  try {
+    const response = await apiClient.post(`/users/${id}/reinitialiser-mot-de-passe`);
+    return response.data.motDePasse;
+  } catch (error) {
+    throw new Error(getErrorMessage(error));
+  }
+};
+
+// Mot de passe d'une boîte mail : chaque appel est enregistré dans le journal.
+export const fetchMailPassword = async (idUEmail) => {
+  try {
+    const response = await apiClient.post(`/user-emails/${idUEmail}/mot-de-passe-mail`);
+    return response.data.motDePasse;
+  } catch (error) {
+    throw new Error(getErrorMessage(error));
+  }
+};
+
+export const fetchConsultationsMotsDePasse = async () => {
+  try {
+    const response = await apiClient.get('/users/consultations-mots-de-passe');
+    return response.data;
+  } catch (error) {
+    throw new Error(getErrorMessage(error));
+  }
+};
+
 export const deleteUser = async (id) => {
   try {
     const response = await apiClient.delete(`/users/${id}`);

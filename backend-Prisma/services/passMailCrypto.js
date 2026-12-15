@@ -47,8 +47,7 @@ export function decryptPassMail(storedValue) {
     return decrypted.toString('utf8');
 }
 
-// Alias génériques : même algorithme AES-256-GCM, réutilisés pour chiffrer/déchiffrer
-// le mot de passe de connexion (UserEmail.password_enc) afin de pouvoir le communiquer
-// à l'utilisateur, en plus du hash bcrypt (UserEmail.password) qui sert à l'authentification.
+// Alias génériques : même algorithme AES-256-GCM, pour les mots de passe SMTP et
+// ceux des PC (Materiels.mdp_pc, mdp_admin).
 export const encryptSecret = encryptPassMail;
 export const decryptSecret = decryptPassMail;

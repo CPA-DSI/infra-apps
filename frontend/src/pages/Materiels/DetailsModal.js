@@ -2,11 +2,12 @@
 
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FaExchangeAlt, FaHistory, FaLaptopCode, FaBarcode, FaDesktop, FaCheckCircle, FaTimesCircle, FaVideo, FaNetworkWired, FaUsb, FaKeyboard as FaKeyboardIcon, FaBatteryFull, FaMicrochip, FaCommentAlt, FaQrcode, FaBuilding, FaHeart, FaUserCircle, FaTerminal, FaPlug, FaShieldAlt, FaHdd, FaTimes, FaCalendarAlt, FaUserFriends, FaKey, FaLocationArrow, FaEye, FaEyeSlash, FaTools, FaWindows } from 'react-icons/fa';
+import { FaExchangeAlt, FaHistory, FaLaptopCode, FaBarcode, FaDesktop, FaCheckCircle, FaTimesCircle, FaVideo, FaNetworkWired, FaUsb, FaKeyboard as FaKeyboardIcon, FaBatteryFull, FaMicrochip, FaCommentAlt, FaQrcode, FaBuilding, FaHeart, FaUserCircle, FaTerminal, FaPlug, FaShieldAlt, FaHdd, FaTimes, FaCalendarAlt, FaUserFriends, FaKey, FaLocationArrow, FaTools, FaWindows } from 'react-icons/fa';
 import { MdMonitor, MdComputer, MdSecurity, MdComment } from 'react-icons/md';
-import { fetchAffectationsMateriel } from '../../services/api';
+import { fetchAffectationsMateriel, fetchMaterielPassword } from '../../services/api';
 import AffectationModal from './AffectationModal';
 import AppModal from '../../components/AppModal/AppModal';
+import MotDePasseMasque from '../../components/MotDePasse/MotDePasseMasque';
 import { useAuth } from '../../contexts/AuthContext';
 import { hasPermission, PERMISSIONS } from '../../config/api';
 import '../../styles/DetailsSection.css';
@@ -74,7 +75,7 @@ function AffectationsHistorique({ idMateriels }) {
     );
 }
 
-function PasswordField({ label, value, name, visible, onToggle, toggleKey }) {
+function PasswordField({ label, name, data }) {
     return (
         <div className="add-modal-info-card">
             <div className="add-modal-info-icon" aria-hidden="true">
@@ -83,20 +84,14 @@ function PasswordField({ label, value, name, visible, onToggle, toggleKey }) {
             <div className="add-modal-info-content">
                 <span className="add-modal-info-label">{label}</span>
                 <span className="add-modal-info-value">
-                    <span className="mat-password-value">
-                        {value ? (visible ? value : '••••••••') : 'N/A'}
-                    </span>
-                    {value && (
-                        <button
-                            type="button"
-                            className="mat-password-toggle"
-                            onClick={() => onToggle(toggleKey)}
-                            title={visible ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
-                            aria-label={visible ? `Masquer : ${label}` : `Afficher : ${label}`}
-                        >
-                            {visible ? <FaEyeSlash /> : <FaEye />}
-                        </button>
-                    )}
+                    <MotDePasseMasque
+                        key={data.id_materiels}
+                        label={label}
+                        existe={data[`a_${name}`]}
+                        charger={() => fetchMaterielPassword(data.id_materiels, name)}
+                        valueClassName="mat-password-value"
+                        toggleClassName="mat-password-toggle"
+                    />
                 </span>
             </div>
         </div>
@@ -104,7 +99,6 @@ function PasswordField({ label, value, name, visible, onToggle, toggleKey }) {
 }
 
 const DetailsModal = ({ isOpen, onClose, data, canManage = false }) => {
-    const [visiblePasswords, setVisiblePasswords] = useState({});
     const [affectationMode, setAffectationMode] = useState(null); // 'pc' | 'ecran' | null
     const navigate = useNavigate();
     const { user } = useAuth();
@@ -115,13 +109,6 @@ const DetailsModal = ({ isOpen, onClose, data, canManage = false }) => {
         navigate('/HistoriqueInterventions', {
             state: { nouvelleIntervention: { id_materiels: String(data.id_materiels) } },
         });
-    };
-
-    const togglePassword = (key) => {
-        setVisiblePasswords(prev => ({
-            ...prev,
-            [key]: !prev[key]
-        }));
     };
 
     if (!isOpen || !data) return null;
@@ -345,11 +332,11 @@ const DetailsModal = ({ isOpen, onClose, data, canManage = false }) => {
                 <div className="details-section mat-details-section">
                     <SectionHeader section={sections[3]} />
                     <div className="add-modal-form-grid mat-info-grid">
-                        {/* Mots de passe du PC : l'API ne les envoie qu'à la gestion du parc */}
+                        {/* Mots de passe du PC : réservés à la gestion du parc, lus un par un */}
                         {canManage && (
                             <>
-                                <PasswordField label="Mot de passe local" value={data.mdp_pc} name="mdp_pc" visible={visiblePasswords.mdp_pc || false} onToggle={togglePassword} toggleKey="mdp_pc" />
-                                <PasswordField label="Mot de passe Admin" value={data.mdp_admin} name="mdp_admin" visible={visiblePasswords.mdp_admin || false} onToggle={togglePassword} toggleKey="mdp_admin" />
+                                <PasswordField label="Mot de passe local" name="mdp_pc" data={data} />
+                                <PasswordField label="Mot de passe Admin" name="mdp_admin" data={data} />
                             </>
                         )}
                         <InfoCard label="salle" value={data.salle} name="salle" />

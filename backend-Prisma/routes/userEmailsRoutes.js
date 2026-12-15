@@ -3,18 +3,18 @@ import prisma from '../prismaClient.js';
 import bcrypt from 'bcryptjs';
 import { authenticateToken, ensureActiveUser, renouvelerSession, requirePermission } from '../middleware/authMiddleware.js';
 import { PERMISSIONS } from '../constants/roles.js';
-import { encryptPassMail, decryptPassMail, encryptSecret, decryptSecret } from '../services/passMailCrypto.js';
+import { encryptPassMail } from '../services/passMailCrypto.js';
+import { hacherMotDePasse, motDePasseNouvelleAdresse } from '../services/motDePasseService.js';
+import { consulterMotDePasse, TYPE_SECRET } from '../services/secretsService.js';
 import { validateIdParam } from '../middleware/validateIdParam.js';
 import { sendError } from '../middleware/errorHandler.js';
 
 const router = express.Router();
 router.param('id', validateIdParam);
 
-const serializeUserEmail = (userEmail) => {
-    if (!userEmail) return userEmail;
-    const { password, ...rest } = userEmail;
-    return { ...rest, pass_mail: decryptPassMail(rest.pass_mail), password_enc: decryptSecret(rest.password_enc) };
-};
+// Aucun mot de passe dans les réponses : seulement si celui de la boîte existe
+// (il se lit par POST /:id/mot-de-passe-mail).
+const serializeUserEmail = ({ password, pass_mail, ...email }) => ({ ...email, a_pass_mail: Boolean(pass_mail) });
 
 router.get('/stats', authenticateToken, ensureActiveUser, requirePermission(PERMISSIONS.USERS_READ), async (req, res) => {
     try {
@@ -66,34 +66,41 @@ router.post('/', authenticateToken, ensureActiveUser, requirePermission(PERMISSI
             return res.status(400).json({ error: "Cet email est déjà associé à cet utilisateur." });
         }
 
-        const plainPassword = password && password.trim() !== '' ? password.trim() : '123456';
-        const hashedPassword = await bcrypt.hash(plainPassword, 10);
+        // Sans mot de passe saisi : celui du compte (adresse principale)
+        const { hash, motDePasseGenere } = password && password.trim() !== ''
+            ? { hash: await hacherMotDePasse(password.trim()), motDePasseGenere: null }
+            : await motDePasseNouvelleAdresse(existingUser.emails);
         const willBePrimary = (is_primary ?? false) || existingUser.emails.length === 0;
 
-        const createEmail = () => prisma.userEmail.create({
+        const operations = [];
+        if (willBePrimary && existingUser.emails.length > 0) {
+            operations.push(prisma.userEmail.updateMany({
+                where: { user_id: existingUser.id_user },
+                data: { is_primary: false }
+            }));
+        }
+        // Compte sans adresse : mot de passe aléatoire, à changer à la première connexion
+        if (motDePasseGenere) {
+            operations.push(prisma.users.update({
+                where: { id_user: existingUser.id_user },
+                data: { must_change_password: true }
+            }));
+        }
+        operations.push(prisma.userEmail.create({
             data: {
                 email: trimmedEmail,
-                password: hashedPassword,
-                password_enc: encryptSecret(plainPassword),
+                password: hash,
                 pass_mail: encryptPassMail(pass_mail || ''),
                 is_primary: willBePrimary,
                 is_verified: is_verified ?? false,
-                user_id: parseInt(user_id)
+                user_id: existingUser.id_user
             },
             include: { user: { include: { materiel: true } } }
-        });
+        }));
+        const newEmail = (await prisma.$transaction(operations)).at(-1);
 
-        const newEmail = willBePrimary && existingUser.emails.length > 0
-            ? (await prisma.$transaction([
-                prisma.userEmail.updateMany({
-                    where: { user_id: parseInt(user_id) },
-                    data: { is_primary: false }
-                }),
-                createEmail()
-            ]))[1]
-            : await createEmail();
-
-        res.status(201).json(serializeUserEmail(newEmail));
+        // motDePasseGenere : lisible uniquement dans cette réponse
+        res.status(201).json({ ...serializeUserEmail(newEmail), motDePasseGenere });
     } catch (error) {
         sendError(res, error, 'POST /api/user-emails', "Erreur lors de la création de l'email.");
     }
@@ -123,18 +130,18 @@ router.put('/:id', authenticateToken, ensureActiveUser, requirePermission(PERMIS
             is_verified: is_verified ?? existingEmail.is_verified,
         };
 
-        if (pass_mail !== undefined) {
+        // Absent ou vide = inchangé (le formulaire ne connaît pas l'actuel), null = supprimé
+        if (pass_mail !== undefined && pass_mail !== '') {
             updateData.pass_mail = encryptPassMail(pass_mail);
         }
 
-        // Mot de passe réellement changé (le formulaire renvoie l'actuel) : les
+        // Mot de passe réellement changé (l'actuel peut être ressaisi) : les
         // sessions ouvertes de l'utilisateur sont révoquées avec la mise à jour.
         if (password && password.trim() !== '') {
             if (!(await bcrypt.compare(password.trim(), existingEmail.password))) {
                 updateData.user = { update: { token_version: { increment: 1 } } };
             }
             updateData.password = await bcrypt.hash(password.trim(), 10);
-            updateData.password_enc = encryptSecret(password.trim());
         }
 
         const becomesPrimary = updateData.is_primary === true && !existingEmail.is_primary;
@@ -165,6 +172,33 @@ router.put('/:id', authenticateToken, ensureActiveUser, requirePermission(PERMIS
         res.json(serializeUserEmail(updated));
     } catch (error) {
         sendError(res, error, 'PUT /api/user-emails/:id', "Erreur lors de la mise à jour de l'email.");
+    }
+});
+
+// POST /api/user-emails/:id/mot-de-passe-mail : mot de passe de la boîte en clair.
+// POST et non GET : chaque consultation est enregistrée dans le journal.
+router.post('/:id/mot-de-passe-mail', authenticateToken, ensureActiveUser, requirePermission(PERMISSIONS.USERS_WRITE), async (req, res) => {
+    try {
+        const adresse = await prisma.userEmail.findUnique({
+            where: { id_uEmail: parseInt(req.params.id) },
+            select: { id_uEmail: true, email: true, pass_mail: true }
+        });
+        if (!adresse) {
+            return res.status(404).json({ error: "Email non trouvé." });
+        }
+        if (!adresse.pass_mail) {
+            return res.status(404).json({ error: "Aucun mot de passe enregistré." });
+        }
+        const motDePasse = await consulterMotDePasse({
+            valeur: adresse.pass_mail,
+            type: TYPE_SECRET.BOITE_MAIL,
+            cible: adresse.email,
+            idCible: adresse.id_uEmail,
+            idNAuteur: req.user?.id_n
+        });
+        res.json({ motDePasse });
+    } catch (error) {
+        sendError(res, error, 'POST /api/user-emails/:id/mot-de-passe-mail', "Erreur lors de la lecture du mot de passe.");
     }
 });
 

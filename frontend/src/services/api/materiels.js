@@ -160,6 +160,16 @@ export const updateMateriel = async (id, materielData) => {
   }
 };
 
+// champ : 'mdp_pc' (session locale) ou 'mdp_admin'. Chaque appel est enregistré dans le journal.
+export const fetchMaterielPassword = async (id, champ) => {
+  try {
+    const response = await apiClient.post(`/materiels_all/${id}/mot-de-passe`, { champ });
+    return response.data.motDePasse;
+  } catch (error) {
+    throw new Error(getErrorMessage(error));
+  }
+};
+
 // --- Affectations ---
 
 export const fetchBeneficiaires = async () => {

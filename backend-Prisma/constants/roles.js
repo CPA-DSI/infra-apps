@@ -73,7 +73,8 @@ export const canViewAllMateriels = (role) => hasPermission(role, PERMISSIONS.MAT
 
 // Option Prisma « omit » d'une requête sur materiels : mots de passe du PC lus
 // seulement pour un rôle qui gère le parc (ils sont exclus par défaut, voir
-// prismaClient.js).
+// prismaClient.js). Ils ne sont pas renvoyés au navigateur pour autant : la route
+// indique seulement s'ils existent (signalerMotsDePassePC, materielAllRoutes.js).
 export const omitMotsDePassePC = (role) => {
   const exclus = !canViewAllMateriels(role);
   return { mdp_pc: exclus, mdp_admin: exclus };

@@ -3,10 +3,12 @@ import Swal from 'sweetalert2';
 import { FaEnvelope, FaLock, FaPlus, FaEdit, FaShieldAlt, FaCheck } from 'react-icons/fa';
 import { addUserEmail, updateUserEmail } from '../../services/api';
 import AppModal from '../../components/AppModal/AppModal';
+import ChampMotDePasse from '../../components/MotDePasse/ChampMotDePasse';
+import { afficherMotDePasseGenere } from '../../utils/motsDePasseGeneres';
 import '../../styles/DetailsSection.css';
 import './MailModals.css';
 
-function EmailFormFields({ formData, handleChange, disabled, mode }) {
+function EmailFormFields({ formData, handleChange, onPassMailChange, aPassMail, disabled }) {
     return (
         <>
             <div className="add-modal-form-group">
@@ -25,36 +27,15 @@ function EmailFormFields({ formData, handleChange, disabled, mode }) {
                 />
             </div>
 
-            <div className="add-modal-form-group">
-                <label className="add-modal-label">
-                    <FaLock className="mail-modal-accent-icon" aria-hidden="true" /> Mot de passe compte
-                </label>
-                <input
-                    type="text"
-                    className="add-modal-input"
-                    name="password"
-                    value={formData.password}
-                    onChange={handleChange}
-                    placeholder="Mot de passe du compte"
-                    disabled={disabled}
-                    autoComplete="off"
-                />
-            </div>
-
-            <div className="add-modal-form-group">
-                <label className="add-modal-label">
-                    <FaLock className="mail-modal-accent-icon" aria-hidden="true" /> Mot de passe messagerie
-                </label>
-                <input
-                    type="text"
-                    className="add-modal-input"
-                    name="pass_mail"
-                    value={formData.pass_mail}
-                    onChange={handleChange}
-                    placeholder="Mot de passe messagerie"
-                    disabled={disabled}
-                />
-            </div>
+            <ChampMotDePasse
+                label="Mot de passe messagerie"
+                name="pass_mail"
+                icon={<FaLock className="mail-modal-accent-icon" aria-hidden="true" />}
+                value={formData.pass_mail}
+                existe={aPassMail}
+                onChange={onPassMailChange}
+                disabled={disabled}
+            />
 
             <div className="add-modal-form-group">
                 <label className="add-modal-label">
@@ -92,7 +73,6 @@ function EditEmailModal({ show, handleClose, userData, emailData, onSaved }) {
     const [formData, setFormData] = useState({
         user_id: '',
         email: '',
-        password: '',
         pass_mail: '',
         is_primary: false,
         is_verified: false
@@ -109,8 +89,8 @@ function EditEmailModal({ show, handleClose, userData, emailData, onSaved }) {
             setFormData({
                 user_id: emailData.user_id || userData?.id_user || '',
                 email: emailData.email || '',
-                password: emailData.password_enc || '',
-                pass_mail: emailData.pass_mail || '',
+                // Valeur actuelle inconnue du formulaire : vide = inchangé
+                pass_mail: '',
                 is_primary: emailData.is_primary || false,
                 is_verified: emailData.is_verified || false
             });
@@ -118,7 +98,6 @@ function EditEmailModal({ show, handleClose, userData, emailData, onSaved }) {
             setFormData({
                 user_id: userData?.id_user || '',
                 email: '',
-                password: '',
                 pass_mail: '',
                 is_primary: false,
                 is_verified: false
@@ -147,16 +126,16 @@ function EditEmailModal({ show, handleClose, userData, emailData, onSaved }) {
             const payload = {
                 user_id: parseInt(formData.user_id),
                 email: formData.email.trim().toLowerCase(),
-                password: formData.password,
                 pass_mail: formData.pass_mail,
                 is_primary: formData.is_primary,
                 is_verified: formData.is_verified
             };
 
+            let resultat;
             if (isEdit && emailData?.id_uEmail) {
                 await updateUserEmail(emailData.id_uEmail, payload);
             } else {
-                await addUserEmail(payload);
+                resultat = await addUserEmail(payload);
             }
 
             setSuccess(true);
@@ -164,6 +143,10 @@ function EditEmailModal({ show, handleClose, userData, emailData, onSaved }) {
                 handleClose();
                 if (onSaved) {
                     onSaved();
+                }
+                // Compte qui n'avait aucune adresse : mot de passe de connexion généré
+                if (resultat?.motDePasseGenere) {
+                    afficherMotDePasseGenere({ email: resultat.email, motDePasse: resultat.motDePasseGenere });
                 }
             }, 1500);
         } catch (err) {
@@ -184,7 +167,6 @@ function EditEmailModal({ show, handleClose, userData, emailData, onSaved }) {
         setFormData({
             user_id: userData?.id_user || '',
             email: '',
-            password: '',
             pass_mail: '',
             is_primary: false,
             is_verified: false
@@ -270,7 +252,8 @@ function EditEmailModal({ show, handleClose, userData, emailData, onSaved }) {
                     formData={formData}
                     handleChange={handleChange}
                     disabled={loading}
-                    mode={isEdit ? 'edit' : 'add'}
+                    onPassMailChange={valeur => setFormData(prev => ({ ...prev, pass_mail: valeur }))}
+                    aPassMail={Boolean(emailData?.a_pass_mail)}
                 />
             </div>
         </AppModal>

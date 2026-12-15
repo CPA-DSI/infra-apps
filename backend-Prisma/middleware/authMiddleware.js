@@ -75,7 +75,10 @@ export const authenticateToken = (req, res, next) => {
   });
 };
 
-export const ensureActiveUser = async (req, res, next) => {
+// Vérifie le compte en base et prolonge la session. Tant qu'un changement de mot
+// de passe est imposé (première connexion), seules les routes qui l'autorisent
+// explicitement répondent.
+const verifierCompte = ({ autoriserChangementImpose }) => async (req, res, next) => {
   try {
     const userId = req.user?.userId;
 
@@ -85,7 +88,7 @@ export const ensureActiveUser = async (req, res, next) => {
 
     const user = await prisma.users.findUnique({
       where: { id_user: userId },
-      select: { is_active: true, role: true, token_version: true },
+      select: { is_active: true, role: true, token_version: true, must_change_password: true },
     });
 
     if (!user || !user.is_active) {
@@ -97,6 +100,15 @@ export const ensureActiveUser = async (req, res, next) => {
     // d'un jeton invalide : le frontend renvoie alors vers la connexion.
     if ((req.tokenPayload?.token_version ?? 0) !== user.token_version) {
       return res.status(403).json({ error: 'Token invalide.' });
+    }
+
+    // Lu en base, pas dans le jeton. Le message ne doit pas ressembler à une fin
+    // de session (services/api/client.js côté frontend).
+    if (user.must_change_password && !autoriserChangementImpose) {
+      return res.status(403).json({
+        error: 'Vous devez changer votre mot de passe avant de continuer.',
+        code: 'PASSWORD_CHANGE_REQUIRED',
+      });
     }
 
     // Le rôle fait foi en base, pas dans le token
@@ -120,6 +132,11 @@ export const ensureActiveUser = async (req, res, next) => {
     return res.status(500).json({ error: 'Une erreur est survenue côté serveur.' });
   }
 };
+
+export const ensureActiveUser = verifierCompte({ autoriserChangementImpose: false });
+
+// Réservé aux routes nécessaires au changement imposé : profil et mot de passe.
+export const ensureActiveUserMemeSansChangement = verifierCompte({ autoriserChangementImpose: true });
 
 export const requirePermission = (permission) => {
   return (req, res, next) => {

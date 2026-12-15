@@ -9,6 +9,13 @@ const fichierExcel = (lignes) => {
   return { arrayBuffer: async () => contenu };
 };
 
+describe('Export matériels : mots de passe du PC', () => {
+  test("l'export n'en contient pas", () => {
+    const ligne = toExportRow({ id_n: 4, mdp_pc: 'x', mdp_admin: 'y', a_mdp_pc: true });
+    expect(Object.keys(ligne).filter((c) => /password|mdp/i.test(c))).toEqual([]);
+  });
+});
+
 describe('Import / export matériels : colonne « Système »', () => {
   test("l'export contient la colonne Système, juste avant Commentaire", () => {
     const ligne = toExportRow({ systeme: 'Windows 10', commentaire: 'RAS' });

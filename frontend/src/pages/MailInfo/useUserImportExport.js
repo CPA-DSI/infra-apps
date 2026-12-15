@@ -2,6 +2,7 @@ import { useState, useCallback, useRef } from 'react';
 import * as XLSX from 'xlsx';
 import { apiClient } from '../../services/api';
 import { MySwal } from '../../utils/swal';
+import { proposerListeMotsDePasse } from '../../utils/motsDePasseGeneres';
 
 const ROLE_LABEL_TO_ENUM = { 'Admin IT': 'IT_ADMIN', 'Direction': 'DIRECTION', 'Utilisateur': 'USER' };
 
@@ -322,6 +323,8 @@ export const useUserImportExport = ({ onImported }) => {
                 text: successText,
                 confirmButtonText: 'OK'
             });
+
+            await proposerListeMotsDePasse(response.data.comptes);
 
             // On ne referme/réinitialise automatiquement que si tout s'est bien passé :
             // sinon on garde le panneau ouvert pour que le détail des échecs (importErrors)

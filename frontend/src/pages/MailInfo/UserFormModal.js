@@ -7,6 +7,8 @@ import {
 import { addUser, updateUser } from '../../services/api';
 import { ROLES } from '../../config/api';
 import AppModal from '../../components/AppModal/AppModal';
+import ChampMotDePasse from '../../components/MotDePasse/ChampMotDePasse';
+import { afficherMotDePasseGenere } from '../../utils/motsDePasseGeneres';
 import '../../styles/DetailsSection.css';
 import './MailModals.css';
 
@@ -51,32 +53,14 @@ function EmailSection({ title, subtitle, color, gradient, icon, index, emails, u
                         placeholder={index === 0 ? 'Entrez l\'email principal' : 'Entrez l\'email secondaire'}
                     />
                 </div>
-                <div className="add-modal-form-group">
-                    <label className="add-modal-label">
-                        <FaLock className="mail-modal-accent-icon" aria-hidden="true" /> Mot de passe compte
-                    </label>
-                    <input
-                        type="text"
-                        className="add-modal-input"
-                        value={email?.password || ''}
-                        onChange={e => updateEmail(index, 'password', e.target.value)}
-                        disabled={isDisabled}
-                        placeholder="Mot de passe compte"
-                    />
-                </div>
-                <div className="add-modal-form-group">
-                    <label className="add-modal-label">
-                        <FaLock className="mail-modal-accent-icon" aria-hidden="true" /> Mot de passe messagerie
-                    </label>
-                    <input
-                        type="text"
-                        className="add-modal-input"
-                        value={email?.pass_mail || ''}
-                        onChange={e => updateEmail(index, 'pass_mail', e.target.value)}
-                        disabled={isDisabled}
-                        placeholder="Mot de passe messagerie"
-                    />
-                </div>
+                <ChampMotDePasse
+                    label="Mot de passe messagerie"
+                    icon={<FaLock className="mail-modal-accent-icon" aria-hidden="true" />}
+                    value={email?.pass_mail}
+                    existe={Boolean(email?.a_pass_mail)}
+                    onChange={valeur => updateEmail(index, 'pass_mail', valeur)}
+                    disabled={isDisabled}
+                />
                 <div className="add-modal-form-group d-flex align-items-end">
                     <label className="add-modal-label d-flex align-items-center gap-2 mail-modal-verified-toggle">
                         <input
@@ -100,8 +84,8 @@ function UserFormModal({ show, handleClose, mode, userData, availableMateriels, 
         role: 'USER',
         is_active: true,
         emails: [
-            { email: '', pass_mail: '', password: '', is_primary: true, is_verified: false },
-            { email: '', pass_mail: '', password: '', is_primary: false, is_verified: false }
+            { email: '', pass_mail: '', is_primary: true, is_verified: false },
+            { email: '', pass_mail: '', is_primary: false, is_verified: false }
         ],
         materiel: { utilisateur: '', equipe: '' }
     });
@@ -116,15 +100,17 @@ function UserFormModal({ show, handleClose, mode, userData, availableMateriels, 
             const normalizedEmails = Array.isArray(userData.emails) ? userData.emails : [];
             const emails = normalizedEmails.length > 0
                 ? normalizedEmails.map(e => ({
+                    id_uEmail: e.id_uEmail,
                     email: e.email || '',
-                    pass_mail: e.pass_mail || '',
-                    password: e.password_enc || '',
+                    // Valeur actuelle inconnue du formulaire : vide = inchangé
+                    pass_mail: '',
+                    a_pass_mail: e.a_pass_mail,
                     is_primary: e.is_primary || false,
                     is_verified: e.is_verified || false
                 }))
                 : [
-                    { email: '', pass_mail: '', password: '', is_primary: true, is_verified: false },
-                    { email: '', pass_mail: '', password: '', is_primary: false, is_verified: false }
+                    { email: '', pass_mail: '', is_primary: true, is_verified: false },
+                    { email: '', pass_mail: '', is_primary: false, is_verified: false }
                 ];
             setForm({
                 id_user: userData.id_user || null,
@@ -147,8 +133,8 @@ function UserFormModal({ show, handleClose, mode, userData, availableMateriels, 
             role: 'USER',
             is_active: true,
             emails: [
-                { email: '', pass_mail: '', password: '', is_primary: true, is_verified: false },
-                { email: '', pass_mail: '', password: '', is_primary: false, is_verified: false }
+                { email: '', pass_mail: '', is_primary: true, is_verified: false },
+                { email: '', pass_mail: '', is_primary: false, is_verified: false }
             ],
             materiel: { utilisateur: '', equipe: '' }
         });
@@ -184,7 +170,7 @@ function UserFormModal({ show, handleClose, mode, userData, availableMateriels, 
     const addEmail = () => {
         setForm(prev => ({
             ...prev,
-            emails: [...prev.emails, { email: '', pass_mail: '', password: '', is_primary: false, is_verified: false }]
+            emails: [...prev.emails, { email: '', pass_mail: '', is_primary: false, is_verified: false }]
         }));
     };
 
@@ -212,7 +198,7 @@ function UserFormModal({ show, handleClose, mode, userData, availableMateriels, 
                 throw new Error('Veuillez ajouter au moins un email.');
             }
 
-            const primaryEmail = emails.find(e => e.is_primary) || emails[0];
+            let resultat;
 
             if (isEdit) {
                 const payload = {
@@ -221,19 +207,15 @@ function UserFormModal({ show, handleClose, mode, userData, availableMateriels, 
                     role: form.role,
                     is_active: form.is_active,
                     emails: emails.map(e => ({
+                        id_uEmail: e.id_uEmail,
                         email: e.email.trim(),
-                        pass_mail: e.pass_mail || '',
-                        password: e.password || '',
+                        pass_mail: e.pass_mail,
                         is_primary: e.is_primary,
                         is_verified: e.is_verified
                     }))
                 };
 
-                if (primaryEmail?.password && primaryEmail.password.trim() !== '' && !primaryEmail.password.trim().startsWith('$2b$')) {
-                    payload.password_1 = primaryEmail.password.trim();
-                }
-
-                await updateUser(form.id_user, payload);
+                resultat = await updateUser(form.id_user, payload);
 
                 Swal.fire({
                     icon: 'success',
@@ -247,8 +229,7 @@ function UserFormModal({ show, handleClose, mode, userData, availableMateriels, 
                     id_n: Number(dataToSend.id_n),
                     emails: emails.map(e => ({
                         email: e.email.trim(),
-                        pass_mail: e.pass_mail || '',
-                        password: e.password || ''
+                        pass_mail: e.pass_mail || ''
                     }))
                 };
 
@@ -256,7 +237,7 @@ function UserFormModal({ show, handleClose, mode, userData, availableMateriels, 
                     throw new Error('Veuillez sélectionner un matériel valide');
                 }
 
-                await addUser(cleanData);
+                resultat = await addUser(cleanData);
 
                 Swal.fire({
                     icon: 'success',
@@ -268,6 +249,9 @@ function UserFormModal({ show, handleClose, mode, userData, availableMateriels, 
 
             if (onSaved) onSaved();
             handleClose();
+            if (resultat?.motDePasseGenere) {
+                afficherMotDePasseGenere({ titre: 'Compte enregistré', email: resultat.email_1, motDePasse: resultat.motDePasseGenere });
+            }
         } catch (error) {
             console.error(error);
             setErrorMessage(error.message || 'Une erreur est survenue.');
@@ -421,6 +405,12 @@ function UserFormModal({ show, handleClose, mode, userData, availableMateriels, 
                     }
                 />
             ))}
+
+            {!isEdit && (
+                <p className="form-text mail-modal-hint">
+                    Un mot de passe de connexion provisoire sera généré et affiché une seule fois après l'ajout.
+                </p>
+            )}
 
             {!isEdit && (
                 <button

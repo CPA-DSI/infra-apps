@@ -39,7 +39,7 @@ Le frontend et l'API partagent le domaine : un seul certificat, pas de problème
 - **Une seule instance de l'API.** Les robots d'envoi et les limites de tentatives de connexion sont en mémoire. Deux instances (PM2 en mode cluster, deux serveurs) enverraient chaque rapport en double.
 - **Node.js 22.12 ou plus récent.** Le build du frontend (Vite 8, Vitest 5) l'exige. Debian fournit une version trop ancienne : on installe Node 22 depuis NodeSource.
 - **`npm ci` complet sur le serveur** (sans `--omit=dev`). Prisma (`prisma generate`, `prisma migrate deploy`) et Vite sont des dépendances de développement. Ne copiez pas un `node_modules` venu de Windows : le moteur Prisma est propre à chaque système.
-- **La clé `PASS_MAIL_ENCRYPTION_KEY` ne doit jamais changer** une fois des comptes créés : elle chiffre les mots de passe SMTP et les mots de passe de connexion communicables. La perdre rend ces données illisibles. Sauvegardez-la hors du serveur.
+- **La clé `PASS_MAIL_ENCRYPTION_KEY` ne doit jamais changer** une fois des comptes créés : elle chiffre les mots de passe SMTP, ceux des boîtes mail et ceux des PC. La perdre rend ces données illisibles. Sauvegardez-la hors du serveur.
 - **Accès Internet sortant** pendant l'installation : `registry.npmjs.org`, `cdn.sheetjs.com` (paquet `xlsx`), `binaries.prisma.sh` (moteur Prisma), `deb.nodesource.com`. En fonctionnement : `smtp.ionos.fr:465`.
 
 ### Fichiers fournis dans le dépôt
@@ -339,7 +339,7 @@ unset ADMIN_PASSWORD ADMIN_PASS_MAIL
 sudo -u infraapps npm run admin:creer -- --email dsi@experts-cpa.com --id-n 1
 ```
 
-Le script enregistre le mot de passe de connexion haché (bcrypt) et chiffré avec la clé `PASS_MAIL_ENCRYPTION_KEY` du `.env`, comme le fait l'application. Le mot de passe de la boîte mail est enregistré **en clair** (choix de la DSI) : il est lisible par quiconque accède à la base ou aux sauvegardes, qu'il faut donc protéger en conséquence. Si ce compte est modifié plus tard depuis l'application, elle rechiffrera ce mot de passe. **N'insérez pas le compte en SQL avec le mot de passe de connexion en clair** dans `password_enc`.
+Le script enregistre le mot de passe de connexion haché (bcrypt) : personne ne peut le relire, il se réinitialise depuis la fiche de l'utilisateur. Le mot de passe de la boîte mail est chiffré avec la clé `PASS_MAIL_ENCRYPTION_KEY` du `.env` ; il se consulte dans l'application, qui enregistre chaque consultation (bouton « Journal » de la page Gestion des Utilisateurs).
 
 Connectez-vous ensuite sur `https://infra.example.com`. Les autres utilisateurs se créent depuis l'application (page Gestion des Utilisateurs).
 

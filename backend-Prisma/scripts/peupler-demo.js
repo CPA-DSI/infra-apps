@@ -16,7 +16,6 @@
 import 'dotenv/config';
 import bcrypt from 'bcryptjs';
 import prisma from '../prismaClient.js';
-import { assertPassMailEncryptionKeyConfigured, encryptSecret } from '../services/passMailCrypto.js';
 import {
     creerInterventionDepuisFermeture, creerCommentaireFermeture, nomTechnicien,
 } from '../services/interventionService.js';
@@ -215,7 +214,6 @@ const peupler = async (tx) => {
     if (!admin) throw new Error("Aucun compte IT_ADMIN : créez-le d'abord avec npm run admin:creer.");
 
     const hash = await bcrypt.hash(MOT_DE_PASSE, 12);
-    const motDePasseChiffre = encryptSecret(MOT_DE_PASSE);
 
     // Référentiels
     const locaux = {};
@@ -254,7 +252,7 @@ const peupler = async (tx) => {
                 emails: {
                     create: {
                         email: `${normaliser(p.nom)}@demo.local`,
-                        password: hash, password_enc: motDePasseChiffre,
+                        password: hash,
                         is_primary: true, is_verified: true,
                     },
                 },
@@ -495,7 +493,6 @@ const peupler = async (tx) => {
 
 // Tout ou rien : une erreur en cours de route ne laisse pas une base à moitié remplie.
 const main = async () => {
-    assertPassMailEncryptionKeyConfigured();
     await verifierBaseVide();
     const afficherBilan = await prisma.$transaction(peupler, { timeout: 600_000, maxWait: 10_000 });
     afficherBilan();

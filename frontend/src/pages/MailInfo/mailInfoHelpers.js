@@ -47,19 +47,6 @@ export const getSecondaryEmail = (user) => {
     return secondary ? (secondary.email || '') : '';
 };
 
-export const getPrimaryPassword = (user) => {
-    if (!user?.emails || user.emails.length === 0) return '';
-    const primary = user.emails.find(e => e.is_primary) || user.emails[0];
-    return primary.pass_mail || primary.password_enc || '';
-};
-
-export const getSecondaryPassword = (user) => {
-    if (!user?.emails || user.emails.length === 0) return '';
-    const primary = user.emails.find(e => e.is_primary) || user.emails[0];
-    const secondary = user.emails.find(e => e !== primary);
-    return secondary ? (secondary.pass_mail || secondary.password_enc || '') : '';
-};
-
 export const formatUserStatus = (isActive) => {
     const statusKey = isActive !== false ? 'active' : 'inactive';
     return STATUS_CONFIG[statusKey];

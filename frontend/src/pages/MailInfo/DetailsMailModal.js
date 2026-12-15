@@ -1,8 +1,13 @@
 // DetailsMailModal.js
 import React, { useState } from 'react';
-import { FaUser, FaUsers, FaMapMarkerAlt, FaCalendarAlt, FaHashtag, FaShieldAlt, FaEnvelope, FaLock, FaEye, FaEyeSlash, FaEnvelopeOpenText, FaChevronDown, FaChevronUp, FaPlus, FaEdit } from 'react-icons/fa';
+import { FaUser, FaUsers, FaMapMarkerAlt, FaCalendarAlt, FaHashtag, FaShieldAlt, FaEnvelope, FaLock, FaKey, FaEnvelopeOpenText, FaChevronDown, FaChevronUp, FaPlus, FaEdit } from 'react-icons/fa';
 import { ROLES } from '../../config/api';
+import { fetchMailPassword, resetUserPassword } from '../../services/api';
+import { useAuth } from '../../contexts/AuthContext';
+import { MySwal, notify, swalButtons } from '../../utils/swal';
+import { afficherMotDePasseGenere } from '../../utils/motsDePasseGeneres';
 import AppModal from '../../components/AppModal/AppModal';
+import MotDePasseMasque from '../../components/MotDePasse/MotDePasseMasque';
 import '../../styles/DetailsSection.css';
 import './MailModals.css';
 import EditEmailModal from './EditEmailModal';
@@ -43,19 +48,7 @@ const roleLabels = Object.fromEntries(
     Object.entries(ROLES).map(([value, { label }]) => [value, label])
 );
 
-const getMailPassword = (email) => {
-    if (!email) return null;
-    return email.pass_mail || null;
-};
-
-const getLoginPassword = (email) => {
-    if (!email) return null;
-    return email.password_enc || null;
-};
-
-function PasswordField({ label, value, visible, onToggle, toggleKey, badge }) {
-    if (!value) return null;
-    const toggleLabel = visible ? 'Masquer le mot de passe' : 'Afficher le mot de passe';
+function MailPasswordField({ label, email }) {
     return (
         <div className="add-modal-info-card">
             <div className="add-modal-info-icon" aria-hidden="true">
@@ -64,31 +57,18 @@ function PasswordField({ label, value, visible, onToggle, toggleKey, badge }) {
             <div className="add-modal-info-content">
                 <span className="add-modal-info-label">{label}</span>
                 <span className="add-modal-info-value">
-                    <span className="mail-modal-password">
-                        {visible ? value : '••••••••'}
-                    </span>
-                    <button
-                        type="button"
-                        className="mail-modal-password-toggle"
-                        onClick={() => onToggle(toggleKey)}
-                        title={toggleLabel}
-                        aria-label={toggleLabel}
-                    >
-                        {visible ? <FaEyeSlash aria-hidden="true" /> : <FaEye aria-hidden="true" />}
-                    </button>
-                    {badge && (
-                        <span className={`badge rounded-pill mail-modal-badge ${badge.className || ''}`}>
-                            {badge.text}
-                        </span>
-                    )}
+                    <MotDePasseMasque
+                        label={label}
+                        existe={email.a_pass_mail}
+                        charger={() => fetchMailPassword(email.id_uEmail)}
+                        valueClassName="mail-modal-password"
+                        toggleClassName="mail-modal-password-toggle"
+                    />
                 </span>
             </div>
         </div>
     );
 }
-
-const PASSWORD_BADGE = { text: 'password', className: 'mail-modal-badge--success' };
-const PASS_MAIL_BADGE = { text: 'pass_mail', className: 'mail-modal-badge--info' };
 
 function InfoCard({ icon: Icon, label, value, badge }) {
     return (
@@ -174,17 +154,35 @@ function VerifiedPill({ verified }) {
 }
 
 function DetailsMailModal({ show, handleClose, mailData, onEmailAdded }) {
-    const [visiblePasswords, setVisiblePasswords] = useState({});
+    const { user } = useAuth();
+    const [resetEnCours, setResetEnCours] = useState(false);
     const [expandedEmails, setExpandedEmails] = useState(false);
     const [expandedPasswords, setExpandedPasswords] = useState(false);
     const [showAddEmailModal, setShowAddEmailModal] = useState(false);
     const [editingEmail, setEditingEmail] = useState(null);
 
-    const togglePassword = (key) => {
-        setVisiblePasswords(prev => ({
-            ...prev,
-            [key]: !prev[key]
-        }));
+    const reinitialiserMotDePasse = async () => {
+        const email = getPrimaryEmail(mailData)?.email;
+        const { isConfirmed } = await MySwal.fire({
+            ...swalButtons('danger'),
+            icon: 'warning',
+            title: 'Réinitialiser le mot de passe ?',
+            text: `Le mot de passe de connexion de ${mailData.materiel?.utilisateur || email} sera remplacé et ses sessions fermées. Le nouveau sera affiché une seule fois.`,
+            showCancelButton: true,
+            confirmButtonText: 'Oui, réinitialiser',
+            cancelButtonText: 'Annuler',
+        });
+        if (!isConfirmed) return;
+
+        setResetEnCours(true);
+        try {
+            const motDePasse = await resetUserPassword(mailData.id_user);
+            await afficherMotDePasseGenere({ titre: 'Mot de passe réinitialisé', email, motDePasse });
+        } catch (error) {
+            notify(error.message, 'error');
+        } finally {
+            setResetEnCours(false);
+        }
     };
 
     const handleEmailAdded = () => {
@@ -201,7 +199,8 @@ function DetailsMailModal({ show, handleClose, mailData, onEmailAdded }) {
     const primaryEmail = getPrimaryEmail(mailData);
     const otherEmails = getOtherEmails(mailData);
     const verifiedCount = getVerifiedCount(mailData);
-    const otherEmailsWithPasswords = otherEmails.filter(e => getMailPassword(e) || getLoginPassword(e));
+    const otherEmailsWithPasswords = otherEmails.filter(e => e.a_pass_mail);
+    const estSonCompte = Number(user?.id_n) === mailData.id_n;
 
     const footer = (
         <>
@@ -317,30 +316,23 @@ function DetailsMailModal({ show, handleClose, mailData, onEmailAdded }) {
                     </div>
                 )}
 
-                {(getMailPassword(primaryEmail) || getLoginPassword(primaryEmail) || otherEmailsWithPasswords.length > 0) && (
+                {primaryEmail && (
                     <div className="details-section mail-modal-section">
                         <SectionHeader section={SECTIONS.security} />
                         <div className="mail-modal-stack">
-                            {primaryEmail && getLoginPassword(primaryEmail) && (
-                                <PasswordField
-                                    label="Mot de passe de Connexion"
-                                    value={getLoginPassword(primaryEmail)}
-                                    visible={visiblePasswords['primary-password_enc'] || false}
-                                    onToggle={togglePassword}
-                                    toggleKey="primary-password_enc"
-                                    badge={PASSWORD_BADGE}
-                                />
+                            {estSonCompte ? (
+                                <p className="form-text mail-modal-hint">Votre mot de passe de connexion se change depuis votre profil.</p>
+                            ) : (
+                                <div>
+                                    <button type="button" className="add-modal-submit-btn" onClick={reinitialiserMotDePasse} disabled={resetEnCours}>
+                                        <FaKey aria-hidden="true" /> Réinitialiser le mot de passe
+                                    </button>
+                                    <p className="form-text mail-modal-hint">
+                                        Le mot de passe de connexion n'est pas consultable : s'il est oublié, donnez-en un nouveau.
+                                    </p>
+                                </div>
                             )}
-                            {primaryEmail && getMailPassword(primaryEmail) && (
-                                <PasswordField
-                                    label="Mot de passe Principal Mail"
-                                    value={getMailPassword(primaryEmail)}
-                                    visible={visiblePasswords['primary-pass_mail'] || false}
-                                    onToggle={togglePassword}
-                                    toggleKey="primary-pass_mail"
-                                    badge={PASS_MAIL_BADGE}
-                                />
-                            )}
+                            <MailPasswordField key={primaryEmail.id_uEmail} label="Mot de passe Principal Mail" email={primaryEmail} />
                             {otherEmailsWithPasswords.length > 0 && (
                                 <div className="mail-modal-collapse">
                                     <button
@@ -356,29 +348,12 @@ function DetailsMailModal({ show, handleClose, mailData, onEmailAdded }) {
                                     </button>
                                     {expandedPasswords && (
                                         <div className="mail-modal-collapse-body mail-modal-stack">
-                                            {otherEmails.map((email, index) => (
-                                                <div key={email.id_uEmail || index} className="mail-modal-stack">
-                                                    {getLoginPassword(email) && (
-                                                        <PasswordField
-                                                            label={`Mot de passe de Connexion ${index + 1}`}
-                                                            value={getLoginPassword(email)}
-                                                            visible={visiblePasswords[`secondary-${index}-password_enc`] || false}
-                                                            onToggle={togglePassword}
-                                                            toggleKey={`secondary-${index}-password_enc`}
-                                                            badge={PASSWORD_BADGE}
-                                                        />
-                                                    )}
-                                                    {getMailPassword(email) && (
-                                                        <PasswordField
-                                                            label={`Mot de passe Secondaire Mail ${index + 1}`}
-                                                            value={getMailPassword(email)}
-                                                            visible={visiblePasswords[`secondary-${index}-pass_mail`] || false}
-                                                            onToggle={togglePassword}
-                                                            toggleKey={`secondary-${index}-pass_mail`}
-                                                            badge={PASS_MAIL_BADGE}
-                                                        />
-                                                    )}
-                                                </div>
+                                            {otherEmailsWithPasswords.map((email, index) => (
+                                                <MailPasswordField
+                                                    key={email.id_uEmail}
+                                                    label={`Mot de passe Secondaire Mail ${index + 1}`}
+                                                    email={email}
+                                                />
                                             ))}
                                         </div>
                                     )}

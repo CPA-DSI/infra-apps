@@ -3,7 +3,6 @@ import prisma from '../prismaClient.js';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
-import { encryptSecret } from '../services/passMailCrypto.js';
 import { TOKEN_EXPIRES_IN } from '../config/authToken.js';
 import { creerTransporteurSmtp } from '../services/smtpService.js';
 import { getAuthCookieOptions, renouvelerSession } from '../middleware/authMiddleware.js';
@@ -223,9 +222,11 @@ export const updatePasswords = async (req, res) => {
 
     const hash = await bcrypt.hash(p1, 12);
     const [, compte] = await prisma.$transaction([
-      prisma.userEmail.update({
-        where: { id_uEmail: primaryEmail.id_uEmail },
-        data: { password: hash, password_enc: encryptSecret(p1) },
+      // Toutes les adresses du compte : sinon l'ancien mot de passe resterait
+      // valable avec l'adresse secondaire
+      prisma.userEmail.updateMany({
+        where: { user_id: userId },
+        data: { password: hash },
       }),
       // token_version : révoque les autres sessions ouvertes
       prisma.users.update({
@@ -385,7 +386,6 @@ export const forceChangePassword = async (req, res) => {
     }
 
     const hash = await bcrypt.hash(password, 12);
-    const passwordEnc = encryptSecret(password);
 
     // Consommation atomique de l'obligation : de deux requêtes simultanées,
     // seule la première change le mot de passe.
@@ -398,7 +398,7 @@ export const forceChangePassword = async (req, res) => {
 
       await tx.userEmail.updateMany({
         where: { user_id: userId },
-        data: { password: hash, password_enc: passwordEnc },
+        data: { password: hash },
       });
       return tx.users.findUnique({ where: { id_user: userId }, select: { token_version: true } });
     });
@@ -451,10 +451,11 @@ export const resetPassword = async (req, res) => {
     }
 
     const hashedPassword = await bcrypt.hash(password, 12);
-    const passwordEnc = encryptSecret(password);
 
     // Consommation atomique du jeton : seule la première requête concurrente
     // obtient count === 1 ; les autres n'appliquent aucune modification.
+    // Le nouveau mot de passe vaut pour toutes les adresses du compte.
+    const compteVise = { emails: { some: { email: { equals: resetTokenRecord.email, mode: 'insensitive' } } } };
     const consumed = await prisma.$transaction(async (tx) => {
       const { count } = await tx.passwordResetToken.updateMany({
         where: { id: resetTokenRecord.id, usedAt: null, expiresAt: { gt: new Date() } },
@@ -463,12 +464,12 @@ export const resetPassword = async (req, res) => {
       if (count !== 1) return false;
 
       await tx.userEmail.updateMany({
-        where: { email: { equals: resetTokenRecord.email, mode: 'insensitive' } },
-        data: { password: hashedPassword, password_enc: passwordEnc },
+        where: { user: compteVise },
+        data: { password: hashedPassword },
       });
       // Révoque toutes les sessions ouvertes du compte
       await tx.users.updateMany({
-        where: { emails: { some: { email: { equals: resetTokenRecord.email, mode: 'insensitive' } } } },
+        where: compteVise,
         data: { token_version: { increment: 1 } },
       });
       return true;

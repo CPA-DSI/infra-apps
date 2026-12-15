@@ -4,12 +4,13 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { fetchALocaux, fetchAMarques, updateMateriel } from '../../services/api';
 import { MySwal, notify } from '../../utils/swal';
 import { escapeHtml } from '../../utils/escapeHtml';
-import { FaVideo, FaNetworkWired, FaUsb, FaPlug, FaTimes, FaEdit, FaSave, FaInfoCircle, FaKeyboard as FaKeyboardIcon } from 'react-icons/fa';
+import { FaVideo, FaNetworkWired, FaUsb, FaPlug, FaTimes, FaEdit, FaSave, FaInfoCircle, FaKey, FaShieldAlt, FaKeyboard as FaKeyboardIcon } from 'react-icons/fa';
 import FormItem from '../../components/FormItem/FormItem';
 import { getMaterielFieldIcon } from './materielFieldIcons';
 import { ETATS_PHYSIQUES, etatPhysiqueOptions, systemeOptions } from './materielsTableConfig';
 import AffectationModal from './AffectationModal';
 import AppModal from '../../components/AppModal/AppModal';
+import ChampMotDePasse from '../../components/MotDePasse/ChampMotDePasse';
 import './MaterielsModals.css';
 
 
@@ -113,6 +114,9 @@ const EditModal = ({ isOpen, onClose, data, onUpdateSuccess }) => {
 
             setFormData({
                 ...data,
+                // Valeurs actuelles inconnues du formulaire : vide = inchangé
+                mdp_pc: '',
+                mdp_admin: '',
                 id_marque: data.id_marque?.toString() || '',
                 id_local: data.id_local?.toString() || '',
                 date_pc: formatDate(data.date_pc),
@@ -419,14 +423,18 @@ const EditModal = ({ isOpen, onClose, data, onUpdateSuccess }) => {
                     <FormItem label="Date Écran" name="date_ecran" type="date" formData={formData} handleChange={handleChange} disabled icon={getMaterielFieldIcon("date_ecran")} />
                 </div>
                 <div>
-                    <FormItem label="Mot de passe local" name="mdp_pc" formData={formData} handleChange={handleChange} icon={getMaterielFieldIcon("mdp_pc")} />
+                    <ChampMotDePasse label="Mot de passe local" name="mdp_pc" icon={<FaKey aria-hidden="true" />}
+                        value={formData.mdp_pc} existe={Boolean(data?.a_mdp_pc)}
+                        onChange={(valeur) => setFormData(prev => ({ ...prev, mdp_pc: valeur }))} />
                 </div>
 
                 <div>
                     <FormItem label="salle" name="salle" formData={formData} handleChange={handleChange} icon={getMaterielFieldIcon("salle")} />
                 </div>
                 <div>
-                    <FormItem label="Mot de passe Admin" name="mdp_admin" formData={formData} handleChange={handleChange} icon={getMaterielFieldIcon("mdp_admin")} />
+                    <ChampMotDePasse label="Mot de passe Admin" name="mdp_admin" icon={<FaShieldAlt aria-hidden="true" />}
+                        value={formData.mdp_admin} existe={Boolean(data?.a_mdp_admin)}
+                        onChange={(valeur) => setFormData(prev => ({ ...prev, mdp_admin: valeur }))} />
                 </div>
 
                 <div>

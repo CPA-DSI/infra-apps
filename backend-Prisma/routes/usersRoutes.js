@@ -4,7 +4,9 @@ import bcrypt from 'bcryptjs';
 import { authenticateToken, ensureActiveUser, renouvelerSession, requirePermission } from '../middleware/authMiddleware.js';
 import { PERMISSIONS, UserRole } from '../constants/roles.js';
 import { importLimiter } from '../middleware/rateLimiters.js';
-import { encryptPassMail, decryptPassMail, encryptSecret, decryptSecret } from '../services/passMailCrypto.js';
+import { encryptPassMail } from '../services/passMailCrypto.js';
+import { genererMotDePasse, hacherMotDePasse, motDePasseNouvelleAdresse } from '../services/motDePasseService.js';
+import { listerConsultations } from '../services/secretsService.js';
 import { validateIdParam } from '../middleware/validateIdParam.js';
 import { sendError, describeRowError } from '../middleware/errorHandler.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -41,21 +43,22 @@ router.get('/', authenticateToken, ensureActiveUser, requirePermission(PERMISSIO
     }
 });
 
+// Aucun mot de passe dans les réponses : seulement si celui de la boîte existe
+// (il se lit par POST /api/user-emails/:id/mot-de-passe-mail).
 function sanitizeEmails(emails = []) {
-    return emails.map(({ password, pass_mail, password_enc, ...email }) => ({
-        ...email,
-        pass_mail: decryptPassMail(pass_mail),
-        password_enc: decryptSecret(password_enc)
-    }));
+    return emails.map(({ password, pass_mail, ...email }) => ({ ...email, a_pass_mail: Boolean(pass_mail) }));
 }
+
+// GET /api/users/consultations-mots-de-passe : journal, du plus récent au plus ancien
+router.get('/consultations-mots-de-passe', authenticateToken, ensureActiveUser, requirePermission(PERMISSIONS.USERS_WRITE), asyncHandler(async (req, res) => {
+    res.json(await listerConsultations());
+}));
 
 function mapEmailsToFlatFields(emails = []) {
     const sorted = [...emails].sort((a, b) => (b.is_primary ? 1 : 0) - (a.is_primary ? 1 : 0) || a.id_uEmail - b.id_uEmail);
     return {
         email_1: sorted[0]?.email || null,
-        pass_mail_1: sorted[0]?.pass_mail || null,
         email_2: sorted[1]?.email || null,
-        pass_mail_2: sorted[1]?.pass_mail || null,
     };
 }
 
@@ -74,9 +77,18 @@ router.post('/', authenticateToken, ensureActiveUser, requirePermission(PERMISSI
             });
         }
 
-        const salt = await bcrypt.genSalt(10);
-        const autoPassword = "123456";
-        const hashedPassword = await bcrypt.hash(autoPassword, salt);
+        // Adresse sans mot de passe saisi : celui de l'adresse principale, sinon un
+        // mot de passe aléatoire, lisible uniquement dans la réponse.
+        let motDePasseGenere = null;
+        const avecMotDePasse = async (adresses) => {
+            const principale = adresses.find(e => e.is_primary) ?? adresses[0];
+            if (principale && !principale.rawPassword) motDePasseGenere = genererMotDePasse();
+            return Promise.all(adresses.map(async ({ rawPassword, pass_mail, ...e }) => ({
+                ...e,
+                password: await hacherMotDePasse(rawPassword || principale.rawPassword || motDePasseGenere),
+                pass_mail: encryptPassMail(pass_mail),
+            })));
+        };
 
         let emailsToCreate = [];
 
@@ -95,31 +107,17 @@ router.post('/', authenticateToken, ensureActiveUser, requirePermission(PERMISSI
                 mapped[0].is_primary = true;
             }
 
-            emailsToCreate = await Promise.all(mapped.map(async (e) => ({
-                email: e.email,
-                password: e.rawPassword ? await bcrypt.hash(e.rawPassword, 10) : hashedPassword,
-                password_enc: encryptSecret(e.rawPassword || autoPassword),
-                pass_mail: encryptPassMail(e.pass_mail),
-                is_primary: e.is_primary,
-                is_verified: e.is_verified
-            })));
+            emailsToCreate = await avecMotDePasse(mapped);
         } else {
             const simple = [];
             if (email_1 && email_1.trim()) {
-                simple.push({ email: email_1.trim().toLowerCase(), pass_mail: pass_mail_1, rawPassword: password_1, is_primary: true });
+                simple.push({ email: email_1.trim().toLowerCase(), pass_mail: pass_mail_1, rawPassword: password_1, is_primary: true, is_verified: false });
             }
             if (email_2 && email_2.trim()) {
-                simple.push({ email: email_2.trim().toLowerCase(), pass_mail: pass_mail_2, rawPassword: password_2, is_primary: false });
+                simple.push({ email: email_2.trim().toLowerCase(), pass_mail: pass_mail_2, rawPassword: password_2, is_primary: false, is_verified: false });
             }
 
-            emailsToCreate = await Promise.all(simple.map(async (e) => ({
-                email: e.email,
-                password: e.rawPassword ? await bcrypt.hash(e.rawPassword, 10) : hashedPassword,
-                password_enc: encryptSecret(e.rawPassword || autoPassword),
-                pass_mail: encryptPassMail(e.pass_mail),
-                is_primary: e.is_primary,
-                is_verified: false
-            })));
+            emailsToCreate = await avecMotDePasse(simple);
         }
 
         const newUser = await prisma.Users.create({
@@ -134,7 +132,7 @@ router.post('/', authenticateToken, ensureActiveUser, requirePermission(PERMISSI
 
         const sanitizedEmails = sanitizeEmails(newUser.emails);
         const flat = mapEmailsToFlatFields(sanitizedEmails);
-        res.status(201).json({ ...newUser, emails: sanitizedEmails, ...flat });
+        res.status(201).json({ ...newUser, emails: sanitizedEmails, ...flat, motDePasseGenere });
     } catch (error) {
         sendError(res, error, 'POST /api/users', "Erreur lors de la création de l'utilisateur.");
     }
@@ -167,11 +165,10 @@ router.post('/import', authenticateToken, ensureActiveUser, requirePermission(PE
         return !['désactivé', 'desactive', 'désactive', 'inactif', 'false', '0', 'non', 'no'].includes(v);
     };
 
-    const defaultPasswordHash = await bcrypt.hash('123456', 10);
-    const defaultPasswordEnc = encryptSecret('123456');
-
     const stats = { success: 0, failed: 0, warnings: 0 };
     const errors = [];
+    // Mots de passe générés, lisibles uniquement dans cette réponse
+    const comptes = [];
 
     // --- Détection des doublons avant toute écriture ---
     // Deux cas rejetés sans arbitrage (aucune ligne "gagnante" choisie, l'utilisateur
@@ -264,6 +261,10 @@ router.post('/import', authenticateToken, ensureActiveUser, requirePermission(PE
 
             const existingUser = await prisma.Users.findUnique({ where: { id_n }, include: { emails: true } });
 
+            // Mot de passe des adresses créées par cette ligne : celui du compte,
+            // ou un mot de passe aléatoire pour un nouveau compte.
+            const nouvelleAdresse = await motDePasseNouvelleAdresse(existingUser?.emails);
+
             // Seul l'email secondaire est fourni : il devient principal si le compte
             // n'en garde aucun autre (sinon l'utilisateur n'aurait pas d'email principal).
             const secondaireSeul = desiredEmails.length === 1 && !desiredEmails[0].is_primary ? desiredEmails[0] : null;
@@ -308,6 +309,7 @@ router.post('/import', authenticateToken, ensureActiveUser, requirePermission(PE
                         data: {
                             role,
                             is_active,
+                            ...(desiredEmails.length && nouvelleAdresse.motDePasseGenere ? { must_change_password: true } : {}),
                             ...(desiredEmails.length ? {
                                 emails: {
                                     upsert: desiredEmails.map(e => ({
@@ -318,9 +320,11 @@ router.post('/import', authenticateToken, ensureActiveUser, requirePermission(PE
                                         },
                                         create: {
                                             email: e.email,
-                                            password: defaultPasswordHash,
-                                            password_enc: defaultPasswordEnc,
-                                            pass_mail: encryptPassMail(e.pass_mail || ''),
+                                            password: nouvelleAdresse.hash,
+                                            // Sans mot de passe dans le fichier : celui de l'adresse remplacée
+                                            pass_mail: e.pass_mail
+                                                ? encryptPassMail(e.pass_mail)
+                                                : toDelete.find(c => c.is_primary === e.is_primary)?.pass_mail ?? '',
                                             is_primary: e.is_primary,
                                             is_verified: false
                                         }
@@ -339,8 +343,7 @@ router.post('/import', authenticateToken, ensureActiveUser, requirePermission(PE
                         emails: {
                             create: desiredEmails.map(e => ({
                                 email: e.email,
-                                password: defaultPasswordHash,
-                                password_enc: defaultPasswordEnc,
+                                password: nouvelleAdresse.hash,
                                 pass_mail: encryptPassMail(e.pass_mail || ''),
                                 is_primary: e.is_primary,
                                 is_verified: false
@@ -351,6 +354,10 @@ router.post('/import', authenticateToken, ensureActiveUser, requirePermission(PE
             }
 
             stats.success++;
+            if (desiredEmails.length && nouvelleAdresse.motDePasseGenere) {
+                const { email } = desiredEmails.find(e => e.is_primary) ?? desiredEmails[0];
+                comptes.push({ id_n, email, motDePasse: nouvelleAdresse.motDePasseGenere });
+            }
         } catch (error) {
             // Détail technique (Prisma…) dans les logs ; message lisible dans le rapport
             console.error(`Erreur import utilisateur (${rowLabel}):`, error);
@@ -359,7 +366,7 @@ router.post('/import', authenticateToken, ensureActiveUser, requirePermission(PE
         }
     }
 
-    res.json({ message: 'Import terminé.', stats, errors });
+    res.json({ message: 'Import terminé.', stats, errors, comptes });
 }));
 
 // PUT /api/users/:id
@@ -422,8 +429,9 @@ router.put('/:id', authenticateToken, ensureActiveUser, requirePermission(PERMIS
             desiredEmails = emails
                 .filter(e => e.email && e.email.trim())
                 .map((e, idx) => ({
+                    id_uEmail: Number(e.id_uEmail) || null,
                     email: e.email.trim().toLowerCase(),
-                    pass_mail: e.pass_mail || '',
+                    pass_mail: e.pass_mail,
                     password: e.password || '',
                     is_primary: idx === 0 ? true : (e.is_primary ?? false),
                     is_verified: e.is_verified ?? false
@@ -444,12 +452,10 @@ router.put('/:id', authenticateToken, ensureActiveUser, requirePermission(PERMIS
 
         const hashedEmails = await Promise.all(desiredEmails.map(async (e) => ({
             ...e,
-            pass_mail: encryptPassMail(e.pass_mail),
-            hashedPassword: e.password ? await bcrypt.hash(e.password, 10) : null,
-            passwordEnc: e.password ? encryptSecret(e.password) : null
+            // Absent ou vide = inchangé (le formulaire ne connaît pas l'actuel), null = supprimé
+            pass_mail: e.pass_mail === '' ? undefined : encryptPassMail(e.pass_mail),
+            hashedPassword: e.password ? await hacherMotDePasse(e.password) : null
         })));
-        const defaultPasswordHash = await bcrypt.hash('123456', 10);
-        const defaultPasswordEnc = encryptSecret('123456');
 
         const currentEmails = currentUser.emails || [];
 
@@ -458,13 +464,19 @@ router.put('/:id', authenticateToken, ensureActiveUser, requirePermission(PERMIS
             return res.status(400).json({ error: "L'utilisateur doit garder au moins une adresse e-mail." });
         }
 
+        // Adresse ajoutée sans mot de passe : celui de l'adresse principale, tel
+        // qu'il sera après cette mise à jour.
+        const principale = hashedEmails.find(e => e.is_primary);
+        const nouvelleAdresse = principale?.hashedPassword
+            ? { hash: principale.hashedPassword, motDePasseGenere: null }
+            : await motDePasseNouvelleAdresse(currentEmails);
+
         const desiredEmailValues = hashedEmails.map(e => e.email);
         const toDelete = emailsProvided
             ? currentEmails.filter(e => !desiredEmailValues.includes(e.email))
             : [];
 
         // Sessions révoquées si un accès change : mot de passe réellement différent
-        // (le formulaire renvoie le mot de passe actuel à chaque enregistrement)
         // ou adresse retirée du compte.
         const motsDePasseChanges = await Promise.all(hashedEmails.map(async (e) => {
             const actuel = currentEmails.find(c => c.email === e.email);
@@ -485,9 +497,13 @@ router.put('/:id', authenticateToken, ensureActiveUser, requirePermission(PERMIS
                 data: {
                     ...userDataToUpdate,
                     ...(revoquerSessions ? { token_version: { increment: 1 } } : {}),
+                    ...(hashedEmails.length && nouvelleAdresse.motDePasseGenere ? { must_change_password: true } : {}),
                     ...(hashedEmails.length ? {
                         emails: {
                             upsert: hashedEmails.map(e => {
+                                // Adresse corrigée (même id_uEmail) : garde les mots de passe de
+                                // l'ancienne, que le formulaire ne connaît pas
+                                const remplacee = toDelete.find(c => c.id_uEmail === e.id_uEmail);
                                 const updateData = {
                                     pass_mail: e.pass_mail,
                                     is_primary: e.is_primary,
@@ -495,16 +511,14 @@ router.put('/:id', authenticateToken, ensureActiveUser, requirePermission(PERMIS
                                 };
                                 if (e.hashedPassword) {
                                     updateData.password = e.hashedPassword;
-                                    updateData.password_enc = e.passwordEnc;
                                 }
                                 return {
                                     where: { email: e.email },
                                     update: updateData,
                                     create: {
                                         email: e.email,
-                                        password: e.hashedPassword || defaultPasswordHash,
-                                        password_enc: e.passwordEnc || defaultPasswordEnc,
-                                        pass_mail: e.pass_mail,
+                                        password: e.hashedPassword ?? remplacee?.password ?? nouvelleAdresse.hash,
+                                        pass_mail: e.pass_mail === undefined ? remplacee?.pass_mail : e.pass_mail,
                                         is_primary: e.is_primary,
                                         is_verified: e.is_verified
                                     }
@@ -524,9 +538,49 @@ router.put('/:id', authenticateToken, ensureActiveUser, requirePermission(PERMIS
 
         const sanitizedEmails = sanitizeEmails(updated.emails);
         const flat = mapEmailsToFlatFields(sanitizedEmails);
-        res.json({ ...updated, emails: sanitizedEmails, ...flat });
+        res.json({
+            ...updated,
+            emails: sanitizedEmails,
+            ...flat,
+            motDePasseGenere: hashedEmails.length ? nouvelleAdresse.motDePasseGenere : null,
+        });
     } catch (error) {
         sendError(res, error, 'PUT /api/users/:id', "Erreur lors de la mise à jour de l'utilisateur.");
+    }
+});
+
+// POST /api/users/:id/reinitialiser-mot-de-passe
+// Mot de passe provisoire pour toutes les adresses du compte, à changer à la
+// prochaine connexion. Il n'est lisible que dans cette réponse.
+router.post('/:id/reinitialiser-mot-de-passe', authenticateToken, ensureActiveUser, requirePermission(PERMISSIONS.USERS_WRITE), async (req, res) => {
+    try {
+        const id_user = parseInt(req.params.id);
+
+        // Son propre mot de passe se change depuis le profil, avec l'actuel.
+        if (id_user === req.user?.userId) {
+            return res.status(403).json({ error: "Changez votre propre mot de passe depuis votre profil." });
+        }
+
+        const motDePasse = genererMotDePasse();
+        const password = await hacherMotDePasse(motDePasse);
+        const count = await prisma.$transaction(async (tx) => {
+            const adresses = await tx.userEmail.updateMany({ where: { user_id: id_user }, data: { password } });
+            if (adresses.count > 0) {
+                // token_version : ferme les sessions ouvertes du compte
+                await tx.users.update({
+                    where: { id_user },
+                    data: { must_change_password: true, token_version: { increment: 1 } }
+                });
+            }
+            return adresses.count;
+        });
+        if (count === 0) {
+            return res.status(404).json({ error: "Utilisateur introuvable ou sans adresse e-mail." });
+        }
+
+        res.json({ motDePasse });
+    } catch (error) {
+        sendError(res, error, 'POST /api/users/:id/reinitialiser-mot-de-passe', "Erreur lors de la réinitialisation du mot de passe.");
     }
 });
 
@@ -571,6 +625,11 @@ router.delete('/:id', authenticateToken, ensureActiveUser, requirePermission(PER
         const id_user = parseInt(req.params.id);
         if (isNaN(id_user)) {
             return res.status(400).json({ error: "ID utilisateur invalide." });
+        }
+
+        // Garantit qu'il reste toujours un administrateur : celui qui supprime.
+        if (id_user === req.user?.userId) {
+            return res.status(403).json({ error: "Vous ne pouvez pas supprimer votre propre compte." });
         }
 
         const user = await prisma.Users.findUnique({

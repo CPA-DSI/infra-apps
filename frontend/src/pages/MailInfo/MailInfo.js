@@ -6,13 +6,14 @@ import { saveAs } from 'file-saver';
 import { Alert, Spinner } from 'react-bootstrap';
 import Swal from 'sweetalert2';
 
-import { FaFileExcel, FaPlus, FaSearch, FaTimes, FaSync, FaEnvelope, FaFileImport, FaUsers } from 'react-icons/fa';
+import { FaFileExcel, FaPlus, FaSearch, FaTimes, FaSync, FaEnvelope, FaFileImport, FaUsers, FaHistory } from 'react-icons/fa';
 import { fetchUsers, fetchAllMaterielsByIdN, updateUser, updateUserStatus } from '../../services/api';
 import { ROLE_PERMISSIONS, ROLES } from '../../config/api';
 import DetailsMailModal from './DetailsMailModal';
 import UserFormModal from './UserFormModal';
+import JournalConsultationsModal from './JournalConsultationsModal';
 import {
-    getPrimaryEmail, getSecondaryEmail, getPrimaryPassword, getSecondaryPassword,
+    getPrimaryEmail, getSecondaryEmail,
     formatUserStatus, formatUserRole, getEmailCount, getVerifiedEmailCount,
     getTicketCounts,
 } from './mailInfoHelpers';
@@ -57,6 +58,7 @@ const UsersManager = () => {
     const [filterRole, setFilterRole] = useState('');
     const [filterStatus, setFilterStatus] = useState('');
     const [showDetailsModal, setShowDetailsModal] = useState(false);
+    const [showJournal, setShowJournal] = useState(false);
     const [currentMailData, setCurrentMailData] = useState(null);
     const [showUserModal, setShowUserModal] = useState(false);
     const [userModalMode, setUserModalMode] = useState('add');
@@ -182,6 +184,7 @@ const UsersManager = () => {
         return allMateriels.filter(m => !usedIds.has(m.id_n));
     }, [users, allMateriels]);
 
+    // Sans les mots de passe : ils se lisent un par un, sur la fiche de l'utilisateur
     const exportToExcel = () => {
         const dataToExport = users.map(u => ({
             'N°': u.id_n,
@@ -191,9 +194,7 @@ const UsersManager = () => {
             'Rôle': formatUserRole(u.role).label,
             'Statut': formatUserStatus(u.is_active).label,
             'Email Principal': getPrimaryEmail(u),
-            'Mot de passe 1': getPrimaryPassword(u),
             'Email Secondaire': getSecondaryEmail(u),
-            'Mot de passe 2': getSecondaryPassword(u),
             'Nb Emails': getEmailCount(u),
             'Emails Vérifiés': getVerifiedEmailCount(u),
             'Créé le': u.createdAt ? new Date(u.createdAt).toLocaleDateString('fr-FR') : '-',
@@ -321,9 +322,7 @@ const UsersManager = () => {
                 equipe: { minWidth: '150px', maxWidth: '220px' },
                 site: { minWidth: '150px', maxWidth: '220px' },
                 email_1: { minWidth: '180px', maxWidth: '350px' },
-                pass_mail_1: { minWidth: '100px', maxWidth: '180px' },
                 email_2: { minWidth: '180px', maxWidth: '350px' },
-                pass_mail_2: { minWidth: '100px', maxWidth: '180px' },
                 statut: { width: '110px' },
                 emails: { width: '110px' },
                 tickets: { width: '130px' },
@@ -352,17 +351,9 @@ const UsersManager = () => {
                 minWidth: calculateColumnWidth(users, row => getPrimaryEmail(row), { minWidth: 150, maxWidth: 300, extraPadding: 40 }) + 'px',
                 maxWidth: '400px'
             },
-            pass_mail_1: {
-                minWidth: calculateColumnWidth(users, row => getPrimaryPassword(row), { minWidth: 80, maxWidth: 150, extraPadding: 20 }) + 'px',
-                maxWidth: '200px'
-            },
             email_2: {
                 minWidth: calculateColumnWidth(users, row => getSecondaryEmail(row), { minWidth: 150, maxWidth: 300, extraPadding: 40 }) + 'px',
                 maxWidth: '400px'
-            },
-            pass_mail_2: {
-                minWidth: calculateColumnWidth(users, row => getSecondaryPassword(row), { minWidth: 80, maxWidth: 150, extraPadding: 20 }) + 'px',
-                maxWidth: '200px'
             },
             statut: { width: '110px' },
             nbEmails: { width: '110px' },
@@ -376,23 +367,7 @@ const UsersManager = () => {
     // Fonction pour mettre à jour le rôle directement depuis le tableau
     const handleRoleUpdate = useCallback(async (user, newRole) => {
         try {
-            const payload = {
-                role: newRole,
-                emails: (user.emails || []).map((e, idx) => ({
-                    email: e.email || '',
-                    pass_mail: e.pass_mail || '',
-                    password: e.password || '',
-                    is_primary: idx === 0 ? true : (e.is_primary ?? false),
-                    is_verified: e.is_verified ?? false
-                }))
-            };
-
-            const primaryEmail = payload.emails[0];
-            if (primaryEmail?.password && primaryEmail.password.trim() !== '' && !primaryEmail.password.trim().startsWith('$2b$')) {
-                payload.password_1 = primaryEmail.password.trim();
-            }
-
-            await updateUser(user.id_user, payload);
+            await updateUser(user.id_user, { role: newRole });
             await loadData();
 
             Swal.fire({
@@ -643,6 +618,11 @@ const UsersManager = () => {
                             <span>Exporter</span>
                         </button>
 
+                        <button type="button" className="btn-pill btn-pill-warning shadow-sm" onClick={() => setShowJournal(true)} title="Voir qui a consulté un mot de passe">
+                            <FaHistory size={13} />
+                            <span>Journal</span>
+                        </button>
+
                         <button type="button" className="btn-pill btn-pill-primary shadow-sm" onClick={() => { setUserModalData(null); setUserModalMode('add'); setShowUserModal(true); }} title="Ajouter un nouvel utilisateur">
                             <FaPlus size={14} />
                             <span>Ajouter</span>
@@ -800,6 +780,8 @@ const UsersManager = () => {
                     handleClose={() => setShowUserModal(false)}
                 />
             )}
+
+            {showJournal && <JournalConsultationsModal onClose={() => setShowJournal(false)} />}
 
             <DetailsMailModal show={showDetailsModal} handleClose={closeDetails} mailData={currentMailData} onEmailAdded={handleEmailAddedFromDetails} />
 

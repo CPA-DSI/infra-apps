@@ -42,6 +42,7 @@ model Users {
   emails               UserEmail[]
   interventions        Intervention[]          @relation("InterventionTechnicien")
   interventions_recues Intervention[]          @relation("InterventionBeneficiaire")
+  consultations_mdp    ConsultationMotDePasse[]
 
   @@map("users")
 }
@@ -51,7 +52,6 @@ model UserEmail {
   id_uEmail    Int       @id @default(autoincrement())
   email        String    @unique
   password     String
-  password_enc String?
   pass_mail    String?
   is_primary   Boolean   @default(false)
   is_verified  Boolean   @default(false)
@@ -62,6 +62,22 @@ model UserEmail {
 
   @@unique([user_id, email])
   @@map("user_emails")
+}
+
+// Journal des consultations de mots de passe (boîtes mail, PC). La cible et
+// l'auteur sont aussi gardés en texte : la ligne survit à leur suppression.
+model ConsultationMotDePasse {
+  id                Int      @id @default(autoincrement())
+  type              String   @db.VarChar(20)
+  cible             String   @db.VarChar(500)
+  id_cible          Int
+  id_n_auteur       Int?
+  nom_auteur        String   @db.VarChar(300)
+  date_consultation DateTime @default(now()) @db.Timestamptz(6)
+  auteur            Users?   @relation(fields: [id_n_auteur], references: [id_n], onDelete: SetNull, onUpdate: Cascade)
+
+  @@index([date_consultation])
+  @@map("consultations_mots_de_passe")
 }
 
 // ──────────────────────────────────────────────
@@ -86,8 +102,9 @@ model Materiels {
   usb               Boolean?
   etat_pc           String?               @db.VarChar(200)
   salle             String?               @db.VarChar(200)
-  mdp_pc            String?               @db.VarChar(200)
-  mdp_admin         String?               @db.VarChar(200)
+  // Chiffrés (AES-256-GCM), voir services/secretsService.js
+  mdp_pc            String?
+  mdp_admin         String?
   etat_batterie     String?               @db.VarChar(200)
   // Système installé : « Windows 10 », « Windows 11 » ou « Autre » (cf. SYSTEMES
   // dans etatParcService). NULL = non renseigné : l'état du parc le déduit du

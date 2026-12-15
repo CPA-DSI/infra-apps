@@ -3,6 +3,7 @@ import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import { apiClient } from '../../services/api';
 import { MySwal } from '../../utils/swal';
+import { proposerListeMotsDePasse } from '../../utils/motsDePasseGeneres';
 
 const normalizeCell = (val) => {
     if (val === undefined || val === null) return null;
@@ -255,10 +256,12 @@ export const parseExcelFile = async (file) => {
 const MATERIEL_EXPORT_COLUMNS = [
     { wch: 12 }, { wch: 20 }, { wch: 15 }, { wch: 15 }, { wch: 15 }, { wch: 15 },
     { wch: 40 }, { wch: 15 }, { wch: 15 }, { wch: 15 }, { wch: 10 }, { wch: 10 },
-    { wch: 10 }, { wch: 10 }, { wch: 15 }, { wch: 20 }, { wch: 20 }, { wch: 20 },
+    { wch: 10 }, { wch: 10 }, { wch: 15 }, { wch: 20 },
     { wch: 20 }, { wch: 14 }, { wch: 30 },
 ];
 
+// Sans les mots de passe du PC : ils se lisent un par un, sur la fiche. Réimporter
+// ce fichier ne les efface pas.
 export const toExportRow = (item) => ({
     "Site": item.nom_local,
     "Utilisateur": item.utilisateur,
@@ -276,8 +279,6 @@ export const toExportRow = (item) => ({
     "USB": item.usb ? 'Oui' : 'Non',
     "État PC": item.etat_pc,
     "salle": item.salle,
-    "Password_Local": item.mdp_pc,
-    "Password_Admin": item.mdp_admin,
     "Etat de la batterie": item.etat_batterie,
     "Système": item.systeme,
     "Commentaire": item.commentaire,
@@ -569,6 +570,10 @@ export const useMaterielImportExport = ({ materiels, filteredMateriels, filterNo
                 width: details.length > 0 ? 700 : undefined,
                 confirmButtonText: 'OK'
             });
+
+            await proposerListeMotsDePasse((response.data.createdUsers || []).map(u => ({
+                id_n: u.id_n, nom: u.nomUtilisateur, email: u.email, motDePasse: u.password,
+            })));
 
             setShowImportSection(false);
             resetImportState();
