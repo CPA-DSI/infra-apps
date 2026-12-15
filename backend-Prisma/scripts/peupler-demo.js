@@ -379,7 +379,7 @@ const peupler = async (tx) => {
         const age = (MAINTENANT - dateCreation) / 86_400_000;
         // Les vieux tickets sont presque tous fermés, les récents plutôt ouverts
         const statut = age > 20
-            ? pondere([['RESOLU', 8], ['FERME', 3], ['EN_COURS', 0.5]])
+            ? pondere([['RESOLU', 11], ['EN_COURS', 0.5]])
             : pondere([['NOUVEAU', 3], ['EN_COURS', 3], ['RESOLU', 3]]);
         const technicien = statut === 'NOUVEAU' && aleatoire() < 0.5 ? null : choisir(techniciens);
         const nomTech = technicien ? personnes.find(p => p.id_n === technicien).nom : '';
@@ -388,7 +388,7 @@ const peupler = async (tx) => {
             data: {
                 numeroTicket: `TICK-${annee}-${String(compteurs[annee]).padStart(6, '0')}`,
                 titre, type, sous_type: sousType, description,
-                statut: ['RESOLU', 'FERME'].includes(statut) ? 'NOUVEAU' : statut,
+                statut: statut === 'RESOLU' ? 'NOUVEAU' : statut,
                 priorite: pondere([['BASSE', 2], ['MOYENNE', 5], ['HAUTE', 2], ['URGENTE', 0.7]]),
                 dateCreation,
                 idMateriels: poste.id_materiels, idDemandeur: poste.personne.id_n,
@@ -407,7 +407,7 @@ const peupler = async (tx) => {
             });
         }
 
-        if (['RESOLU', 'FERME'].includes(statut)) {
+        if (statut === 'RESOLU') {
             const duree = choisir([10, 15, 20, 30, 45, 60, 90, 120]);
             const dateFermeture = plusMinutes(dateCreation, entre(30, 60 * 24 * 3));
             {

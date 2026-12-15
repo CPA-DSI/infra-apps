@@ -17,7 +17,7 @@ import { formatDuree, parseDuree, dureeVersSaisie, MESSAGE_DUREE_INVALIDE } from
 
 const DUREES_RAPIDES = [15, 30, 60, 120];
 const DUREE_MAX_MINUTES = 7 * 24 * 60; // même limite que le backend
-const STATUTS_FERMES = ['RESOLU', 'FERME'];
+const STATUTS_FERMES = ['RESOLU'];
 
 // duree_minutes contient la saisie hh:mm ; convertie en minutes à l'envoi.
 const formulaireVide = (prefill) => ({

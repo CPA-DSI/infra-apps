@@ -10,7 +10,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import Chart from 'react-apexcharts';
 
-import { MdConfirmationNumber, MdTrendingUp, MdAccessTime, MdCheckCircle, MdCancel, MdRefresh, MdErrorOutline } from 'react-icons/md';
+import { MdConfirmationNumber, MdTrendingUp, MdAccessTime, MdCheckCircle, MdRefresh, MdErrorOutline } from 'react-icons/md';
 import { FaTicketAlt } from 'react-icons/fa';
 import DataTable from 'react-data-table-component';
 
@@ -37,14 +37,13 @@ const STATUS_ICONS = Object.freeze({
   NOUVEAU: MdTrendingUp,
   EN_COURS: MdAccessTime,
   RESOLU: MdCheckCircle,
-  FERME: MdCancel,
 });
 
 /** Priorités, de la plus à la moins urgente (axe du graphique par priorité) */
 const PRIORITY_KEYS = Object.freeze(['URGENTE', 'HAUTE', 'MOYENNE', 'BASSE']);
 
 /** Statuts comptés comme « traités » dans l'évolution mensuelle */
-const DONE_STATUSES = Object.freeze(['RESOLU', 'FERME']);
+const DONE_STATUSES = Object.freeze(['RESOLU']);
 
 /** Nombre de mois affichés dans l'évolution mensuelle */
 const MONTHS_SHOWN = 12;
@@ -136,7 +135,7 @@ const calculatePercentages = (stats) => {
 };
 
 /**
- * Tickets créés et traités (résolus ou fermés) par mois, sur les
+ * Tickets créés et résolus par mois, sur les
  * `months` derniers mois, mois courant inclus.
  * Date de traitement : date de fermeture si l'API la fournit, sinon date de
  * dernière mise à jour du ticket (approximation).
@@ -421,7 +420,7 @@ const MonthlyTrendChart = React.memo(({ tickets }) => {
     return {
       series: [
         { name: 'Créés', type: 'area', data: created },
-        { name: 'Résolus / fermés', type: 'line', data: resolved },
+        { name: 'Résolus', type: 'line', data: resolved },
       ],
       options: {
         ...base,

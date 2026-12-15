@@ -611,7 +611,7 @@ enum TicketStatus {
   NOUVEAU
   EN_COURS
   RESOLU
-  FERME
+  FERME // Retiré : remplacé par RESOLU, refusé par l'API
 }
 
 enum InterventionType {

@@ -14,9 +14,9 @@ afterAll(async () => {
 });
 
 describe('GET /api/users/me/dashboard', () => {
-    it('compte les tickets RESOLU et FERME comme fermés, les autres comme ouverts', async () => {
+    it('compte les tickets RESOLU comme fermés, les autres comme ouverts', async () => {
         const materielId = alice.materiel.id_materiels;
-        for (const statut of ['NOUVEAU', 'EN_COURS', 'RESOLU', 'RESOLU', 'FERME']) {
+        for (const statut of ['NOUVEAU', 'EN_COURS', 'RESOLU', 'RESOLU']) {
             await createTicket({ materielId, demandeurIdN: 10, statut });
         }
 
@@ -24,10 +24,10 @@ describe('GET /api/users/me/dashboard', () => {
 
         expect(res.status).toBe(200);
         expect(res.body.tickets).toMatchObject({
-            total: 5,
+            total: 4,
             ouverts: 2,
-            fermes: 3,
-            parStatut: { NOUVEAU: 1, EN_COURS: 1, RESOLU: 2, FERME: 1 },
+            fermes: 2,
+            parStatut: { NOUVEAU: 1, EN_COURS: 1, RESOLU: 2 },
         });
     });
 

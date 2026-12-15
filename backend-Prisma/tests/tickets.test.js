@@ -343,6 +343,26 @@ describe('Fermeture des tickets', () => {
     });
 });
 
+describe('Statut choisi par la DSI', () => {
+    it.each(['RESOLU', 'FERME', 'INCONNU'])('refuse %s à la création et en modification (400) : la clôture exige une solution', async (statut) => {
+        const creation = await as(admin).post('/api/tickets').send({
+            type: 'AUTRE', description: 'D', idMateriels: bob.materiel.id_materiels, idDemandeur: 20, statut,
+        });
+        const modification = await as(admin).put(`/api/tickets/${ticketAlice.idTicket}`).send({ statut });
+        expect(creation.status).toBe(400);
+        expect(modification.status).toBe(400);
+        const enBase = await prisma.ticket.findUnique({ where: { idTicket: ticketAlice.idTicket } });
+        expect(enBase.statut).toBe('NOUVEAU');
+    });
+
+    it('modifier un ticket résolu en renvoyant son statut garde sa fiche de fermeture', async () => {
+        await as(admin).put(`/api/tickets/${ticketAlice.idTicket}/close`).send({ solution: 'OK' });
+        const res = await as(admin).put(`/api/tickets/${ticketAlice.idTicket}`).send({ statut: 'RESOLU', description: 'Précision' });
+        expect(res.status).toBe(200);
+        expect(await prisma.ticketFermeture.count()).toBe(1);
+    });
+});
+
 describe('Commentaires', () => {
     it('un USER commente son ticket ; l\'auteur est forcé à l\'utilisateur connecté', async () => {
         const res = await as(alice).post('/api/commentaires').send({ contenu: 'Toujours en panne', idTicket: ticketAlice.idTicket, idAuteur: 20 });

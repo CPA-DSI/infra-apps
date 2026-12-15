@@ -37,7 +37,7 @@ const UserOverviewBar = ({ ticketsOuverts = 0, ticketsFermes = 0, materiel }) =>
     <div className="userOverviewBar">
       <div className="userStatsTiles">
         <StatTile icon={FaTicketAlt} label="Tickets ouverts" value={ticketsOuverts} tone="primary" />
-        <StatTile icon={FaCheckCircle} label="Tickets fermés" value={ticketsFermes} tone="success" />
+        <StatTile icon={FaCheckCircle} label="Tickets résolus" value={ticketsFermes} tone="success" />
         {anciennete && (
           <StatTile icon={FaCalendarAlt} label="Ancienneté matériel" value={anciennete} tone="warning" />
         )}

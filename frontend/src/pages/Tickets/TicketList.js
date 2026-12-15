@@ -5,7 +5,7 @@ import {
   FaList, FaCheckCircle,
   FaDownload, FaSyncAlt, FaPlus, FaSearch, FaTimes,
   FaClock, FaPaperPlane,
-  FaArchive, FaUser, FaLaptop,
+  FaUser, FaUndo, FaLaptop,
   FaArrowRight, FaInfoCircle, FaTicketAlt, FaCommentDots
 } from 'react-icons/fa';
 import * as XLSX from 'xlsx';
@@ -22,7 +22,7 @@ import './Tickets.css';
 import AppModal from '../../components/AppModal/AppModal';
 import PageHeader from '../../components/PageHeader/PageHeader';
 import { tableStyles, paginationOptions } from '../../styles/dataTableTheme';
-import { getTickets, deleteTicket, fetchCommentairesByTicket, addCommentaire, deleteCommentaire } from '../../services/api';
+import { getTickets, deleteTicket, updateTicket, fetchCommentairesByTicket, addCommentaire, deleteCommentaire } from '../../services/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { hasPermission, PERMISSIONS } from '../../config/api';
 
@@ -31,8 +31,7 @@ const tableCustomStyles = tableStyles({
   rows: { style: { fontSize: '13px', minHeight: '60px' } },
 });
 
-const STATUTS_FERMES = ['FERME', 'CLOS', 'CLOTURE', 'CLÔTURÉ', 'RESOLU'];
-const estFerme = (ticket) => STATUTS_FERMES.includes(ticket.statut) || Boolean(ticket.fermeture);
+const estFerme = (ticket) => ticket.statut === 'RESOLU' || Boolean(ticket.fermeture);
 // Ticket ouvert en attente de prise en charge par la DSI
 const estNonAssigne = (ticket) => !ticket.idAssigne && !estFerme(ticket);
 
@@ -98,7 +97,7 @@ const ExpandableComments = ({ data }) => {
     }
   };
 
-  const isClosed = ['FERME', 'CLOS', 'CLOTURE', 'CLÔTURÉ', 'FERME', 'RESOLU'].includes(data?.statut) || data?.fermeture;
+  const isClosed = estFerme(data);
 
   return (
     <div className="tck-comments-section tck-comments-section--expanded">
@@ -242,6 +241,25 @@ const TicketList = () => {
       setDeleteId(null);
     }
   }, [deleteId]);
+
+  // --- Réouverture ---
+  const handleReopen = useCallback(async (row) => {
+    const { isConfirmed } = await MySwal.fire({
+      icon: 'question',
+      title: 'Rouvrir le ticket ?',
+      text: `${row.numeroTicket} repassera « En cours » et sa fiche de solution sera supprimée. L'intervention reste dans l'historique.`,
+      showCancelButton: true,
+      confirmButtonText: 'Rouvrir',
+      cancelButtonText: 'Annuler',
+    });
+    if (!isConfirmed) return;
+    try {
+      await updateTicket(row.idTicket, { statut: 'EN_COURS' });
+      await fetchTickets();
+    } catch (err) {
+      MySwal.fire({ icon: 'error', title: 'Erreur', text: err.message || 'Échec de la réouverture.' });
+    }
+  }, [fetchTickets]);
 
   // --- Filtrage ---
   const filteredTickets = useMemo(() => {
@@ -442,7 +460,7 @@ const TicketList = () => {
           </button>
           {isClosed && (
             <span className="tck-closed-pill">
-              Fermé
+              Résolu
             </span>
           )}
           {!isClosed && (
@@ -458,6 +476,11 @@ const TicketList = () => {
           {canManageTickets && !isClosed && (
             <button type="button" className="btn-icon btn-icon--success" onClick={() => handleOpenClose(row)} title="Résolu" aria-label="Résolu">
               <FaCheckCircle size={14} aria-hidden="true" />
+            </button>
+          )}
+          {canManageTickets && isClosed && (
+            <button type="button" className="btn-icon btn-icon--warning" onClick={() => handleReopen(row)} title="Rouvrir" aria-label="Rouvrir">
+              <FaUndo size={13} aria-hidden="true" />
             </button>
           )}
           {canManageTickets && (
@@ -485,12 +508,11 @@ const TicketList = () => {
       { name: 'Créé le', cell: (row) => formatDate(row.dateCreation), sortable: true, minWidth: '110px', grow: 0.8, center: true },
       { name: 'Actions', cell: renderActions, ignoreRowClick: true, allowOverflow: true, button: true, width: '200px', grow: 0, center: true },
     ];
-  }, [handleOpenDetails, handleOpenEdit, handleOpenClose, confirmDelete, canManageTickets]);
+  }, [handleOpenDetails, handleOpenEdit, handleOpenClose, handleReopen, confirmDelete, canManageTickets]);
 
   const totalTickets = tickets.length;
   const ticketsNonAssignes = tickets.filter(estNonAssigne).length;
-  const openTickets = tickets.filter((t) => t.statut !== 'FERME' && t.statut !== 'CLOS' && t.statut !== 'RESOLU').length;
-  const closedTickets = totalTickets - openTickets;
+  const openTickets = tickets.filter((t) => t.statut !== 'RESOLU').length;
   const inProgressTickets = tickets.filter((t) => t.statut === 'EN_COURS').length;
   const resolvedTickets = tickets.filter((t) => t.statut === 'RESOLU').length;
 
@@ -553,15 +575,6 @@ const TicketList = () => {
             <div>
               <div className="tck-stat-value">{resolvedTickets}</div>
               <div className="tck-stat-label">Tickets résolus</div>
-            </div>
-          </div>
-        </div>
-        <div className="col-6 col-md">
-          <div className="tck-stat-card">
-            <div className="tck-stat-icon tck-stat-closed" aria-hidden="true"><FaArchive /></div>
-            <div>
-              <div className="tck-stat-value">{closedTickets}</div>
-              <div className="tck-stat-label">Tickets fermés</div>
             </div>
           </div>
         </div>

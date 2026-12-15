@@ -24,21 +24,21 @@ afterEach(() => vi.restoreAllMocks());
 describe('calculateTicketStats', () => {
   test('compte par statut et exclut les statuts inconnus du total', () => {
     const stats = calculateTicketStats([
-      { statut: 'NOUVEAU' }, { statut: 'NOUVEAU' }, { statut: 'FERME' }, { statut: 'INCONNU' },
+      { statut: 'NOUVEAU' }, { statut: 'NOUVEAU' }, { statut: 'RESOLU' }, { statut: 'INCONNU' },
     ]);
-    expect(stats).toEqual({ NOUVEAU: 2, EN_COURS: 0, RESOLU: 0, FERME: 1, total: 3 });
+    expect(stats).toEqual({ NOUVEAU: 2, EN_COURS: 0, RESOLU: 1, total: 3 });
   });
 });
 
 describe('calculatePercentages', () => {
   test('la somme vaut toujours 100', () => {
-    const p = calculatePercentages({ NOUVEAU: 1, EN_COURS: 1, RESOLU: 1, FERME: 0, total: 3 });
-    expect(p.NOUVEAU + p.EN_COURS + p.RESOLU + p.FERME).toBe(100);
+    const p = calculatePercentages({ NOUVEAU: 1, EN_COURS: 1, RESOLU: 1, total: 3 });
+    expect(p.NOUVEAU + p.EN_COURS + p.RESOLU).toBe(100);
   });
 
   test('tout à zéro sans ticket', () => {
-    expect(calculatePercentages({ NOUVEAU: 0, EN_COURS: 0, RESOLU: 0, FERME: 0, total: 0 }))
-      .toEqual({ NOUVEAU: 0, EN_COURS: 0, RESOLU: 0, FERME: 0 });
+    expect(calculatePercentages({ NOUVEAU: 0, EN_COURS: 0, RESOLU: 0, total: 0 }))
+      .toEqual({ NOUVEAU: 0, EN_COURS: 0, RESOLU: 0 });
   });
 });
 
@@ -56,7 +56,7 @@ describe('buildMonthlySeries', () => {
     const { created, resolved } = buildMonthlySeries([
       { statut: 'NOUVEAU', dateCreation: new Date(2026, 10, 3) },
       { statut: 'RESOLU', dateCreation: new Date(2026, 9, 1), dateMaj: new Date(2026, 10, 2) },
-      { statut: 'FERME', dateCreation: new Date(2026, 9, 5), dateMaj: new Date(2026, 10, 20),
+      { statut: 'RESOLU', dateCreation: new Date(2026, 9, 5), dateMaj: new Date(2026, 10, 20),
         fermeture: { dateFermeture: new Date(2026, 9, 28) } },
       { statut: 'EN_COURS', dateCreation: new Date(2025, 0, 1) },
       { statut: 'NOUVEAU', dateCreation: null },
@@ -79,7 +79,7 @@ describe('buildPriorityMatrix', () => {
       { statut: 'RESOLU', priorite: 'INCONNUE' },
     ]);
     expect(categories).toEqual(['Urgente', 'Haute', 'Moyenne', 'Basse']);
-    expect(series.map(s => s.name)).toEqual(['Nouveau', 'En cours', 'Résolu', 'Fermé']);
+    expect(series.map(s => s.name)).toEqual(['Nouveau', 'En cours', 'Résolu']);
     expect(series[0].data).toEqual([2, 0, 0, 0]);
     expect(series[1].data).toEqual([0, 0, 0, 1]);
     expect(series[2].data).toEqual([0, 0, 0, 0]);

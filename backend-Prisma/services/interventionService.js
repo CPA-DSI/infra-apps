@@ -64,7 +64,7 @@ export const nomTechnicien = async (tx, idN) => {
 };
 
 // Statuts d'un ticket clôturé (la clôture passe le ticket en RESOLU).
-export const STATUTS_FERMES = ['RESOLU', 'FERME'];
+export const STATUTS_FERMES = ['RESOLU'];
 
 // Intervention de clôture créée à la fermeture d'un ticket depuis la page
 // Tickets (PUT /api/tickets/:id/close).

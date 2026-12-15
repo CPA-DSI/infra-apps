@@ -24,6 +24,11 @@ const TICKET_INCLUDE = {
 
 const PRIORITES = ['BASSE', 'MOYENNE', 'HAUTE', 'URGENTE'];
 
+// Statuts qu'un IT_ADMIN/DIRECTION peut choisir directement. RESOLU passe
+// toujours par une clôture avec solution (PUT /:id/close ou intervention).
+const STATUTS_OUVERTS = ['NOUVEAU', 'EN_COURS'];
+const ERREUR_STATUT = "Le statut doit être NOUVEAU ou EN_COURS. Pour résoudre un ticket, clôturez-le avec sa solution.";
+
 const ticketIntrouvable = (res, id) => res.status(404).json({ error: `Ticket avec ID ${id} non trouvé` });
 
 // Type, sous-type et titre calculé (services/ticketTypes.js), ou réponse 400.
@@ -130,6 +135,10 @@ router.post('/', requirePermission(PERMISSIONS.TICKETS_WRITE), asyncHandler(asyn
     return res.status(400).json({
       error: "idMateriels et idDemandeur doivent être des nombres valides."
     });
+  }
+
+  if (canImpersonate && statut && !STATUTS_OUVERTS.includes(statut)) {
+    return res.status(400).json({ error: ERREUR_STATUT });
   }
 
   const typeTicket = lireTypeOu400(res, req.body);
@@ -329,6 +338,11 @@ router.put('/:id', requirePermission(PERMISSIONS.TICKETS_WRITE), requireTicketOw
 
   if (!existingTicket) return ticketIntrouvable(res, id);
 
+  // Renvoyer le statut actuel (ticket déjà RESOLU) reste accepté
+  if (isAdmin && statut && statut !== existingTicket.statut && !STATUTS_OUVERTS.includes(statut)) {
+    return res.status(400).json({ error: ERREUR_STATUT });
+  }
+
   // Type (et titre calculé) : inchangé s'il n'est pas envoyé, sinon validé comme
   // à la création. Un ancien ticket sans type garde son titre libre.
   let typeTicket = {};
@@ -366,7 +380,7 @@ router.put('/:id', requirePermission(PERMISSIONS.TICKETS_WRITE), requireTicketOw
     });
   }
 
-  // Rouvrir un ticket (RESOLU/FERME -> NOUVEAU/EN_COURS) supprime sa fiche de
+  // Rouvrir un ticket (RESOLU -> NOUVEAU/EN_COURS) supprime sa fiche de
   // fermeture : sinon la contrainte unique sur ticketId fait échouer (409)
   // toute fermeture ultérieure.
   const rouverture = STATUTS_FERMES.includes(existingTicket.statut)

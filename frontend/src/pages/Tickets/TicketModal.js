@@ -360,11 +360,10 @@ const TicketModal = ({ show, onClose, type, ticketData, onSaveSuccess, onError }
 
     if (loading) return <div className="add-modal-loading">Chargement...</div>;
 
+    // RESOLU passe par la clôture (CloseTicketModal), qui exige une solution
     const statutOptions = [
         { value: 'NOUVEAU', label: 'NOUVEAU' },
         { value: 'EN_COURS', label: 'EN_COURS' },
-        { value: 'RESOLU', label: 'RESOLU' },
-        { value: 'FERME', label: 'FERME' },
     ];
 
     const prioriteOptions = [

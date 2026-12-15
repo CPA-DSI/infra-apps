@@ -17,7 +17,7 @@ const buildAlerts = (tickets, materiel) => {
   const alerts = [];
 
   tickets.forEach((ticket) => {
-    if (ticket.statut === 'FERME' || !ticket.dateMaj) return;
+    if (ticket.statut === 'RESOLU' || !ticket.dateMaj) return;
     const days = daysSince(ticket.dateMaj);
     if (days >= TICKET_ALERT_AFTER_DAYS) {
       alerts.push({

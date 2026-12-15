@@ -39,7 +39,6 @@
 .tck-stat-open { background: linear-gradient(135deg, var(--color-warning), var(--color-warning-dark)); }
 .tck-stat-inprogress { background: linear-gradient(135deg, var(--color-info), var(--color-info-dark)); }
 .tck-stat-resolved { background: linear-gradient(135deg, var(--color-secondary), var(--color-secondary-dark)); }
-.tck-stat-closed { background: linear-gradient(135deg, var(--color-success), var(--color-success-dark)); }
 .tck-stat-value { font-size: 1.6rem; font-weight: 700; color: var(--color-text-main); line-height: 1; }
 .tck-stat-label { font-size: 0.8rem; color: var(--color-text-sub); margin-top: 4px; }
 

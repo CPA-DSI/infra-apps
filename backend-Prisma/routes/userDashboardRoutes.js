@@ -57,7 +57,7 @@ router.get('/me/dashboard', authenticateToken, ensureActiveUser, asyncHandler(as
       }),
     ]);
 
-    const parStatut = { NOUVEAU: 0, EN_COURS: 0, RESOLU: 0, FERME: 0 };
+    const parStatut = { NOUVEAU: 0, EN_COURS: 0, RESOLU: 0 };
     let ticketsTotal = 0;
     statutsGroupBy.forEach(({ statut, _count }) => {
       if (Object.prototype.hasOwnProperty.call(parStatut, statut)) {
@@ -66,8 +66,7 @@ router.get('/me/dashboard', authenticateToken, ensureActiveUser, asyncHandler(as
       ticketsTotal += _count.statut;
     });
 
-    // Fermés = RESOLU ou FERME : une fermeture (page Tickets ou intervention)
-    // passe le ticket en RESOLU.
+    // Une fermeture (page Tickets ou intervention) passe le ticket en RESOLU.
     const ticketsFermes = STATUTS_FERMES.reduce((n, statut) => n + parStatut[statut], 0);
 
     res.json({
