@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterAll } from 'vitest';
 import request from 'supertest';
 import { prisma, resetDatabase, createUser } from './helpers/db.js';
+import bcrypt from 'bcryptjs';
 import { app, as, anonymous, cookieFor, getTokenCookie } from './helpers/http.js';
 import { hasPermission, PERMISSIONS } from '../constants/roles.js';
 import { requirePermission } from '../middleware/authMiddleware.js';
@@ -175,5 +176,55 @@ describe('Rôles et permissions', () => {
         const admin = await createUser({ idN: 402, role: 'IT_ADMIN' });
         const res = await as(admin).get('/api/users');
         expect(res.status).toBe(200);
+    });
+});
+
+describe('POST /api/auth/force-change-password', () => {
+    const URL = '/api/auth/force-change-password';
+    const motDePasseValide = async (idUser, motDePasse) => {
+        const emails = await prisma.userEmail.findMany({ where: { user_id: idUser } });
+        const resultats = await Promise.all(emails.map((e) => bcrypt.compare(motDePasse, e.password)));
+        return resultats.length > 0 && resultats.every(Boolean);
+    };
+
+    it('change le mot de passe de tous les emails quand le changement est imposé, puis lève l\'obligation', async () => {
+        const user = await createUser({ idN: 10, mustChangePassword: true });
+        await prisma.userEmail.create({ data: { user_id: user.id_user, email: 'second@test.local', password: 'x' } });
+
+        const res = await as(user).post(URL).send({ password: 'Nouveau-Mdp-1' });
+
+        expect(res.status).toBe(200);
+        expect(await motDePasseValide(user.id_user, 'Nouveau-Mdp-1')).toBe(true);
+        expect((await prisma.users.findUnique({ where: { id_user: user.id_user } })).must_change_password).toBe(false);
+    });
+
+    it('refuse (403) si aucun changement n\'est imposé, sans toucher au mot de passe', async () => {
+        const user = await createUser({ idN: 10 });
+
+        const res = await as(user).post(URL).send({ password: 'Nouveau-Mdp-1' });
+
+        expect(res.status).toBe(403);
+        expect(res.body.error).toMatch(/mot de passe actuel/);
+        expect(await motDePasseValide(user.id_user, user.password)).toBe(true);
+    });
+
+    it('se fie à la base, pas au jeton : must_change_password dans un ancien jeton ne suffit pas', async () => {
+        const user = await createUser({ idN: 10 });
+
+        const res = await as(user, { must_change_password: true }).post(URL).send({ password: 'Nouveau-Mdp-1' });
+
+        expect(res.status).toBe(403);
+        expect(await motDePasseValide(user.id_user, user.password)).toBe(true);
+    });
+
+    it('ne sert qu\'une fois : de deux requêtes simultanées, une seule aboutit', async () => {
+        const user = await createUser({ idN: 10, mustChangePassword: true });
+
+        const reponses = await Promise.all(['Nouveau-Mdp-1', 'Nouveau-Mdp-2']
+            .map((password) => as(user).post(URL).send({ password })));
+
+        expect(reponses.map((r) => r.status).sort()).toEqual([200, 403]);
+        const gagnant = reponses[0].status === 200 ? 'Nouveau-Mdp-1' : 'Nouveau-Mdp-2';
+        expect(await motDePasseValide(user.id_user, gagnant)).toBe(true);
     });
 });

@@ -351,6 +351,8 @@ export const forgotPassword = async (req, res) => {
   }
 };
 
+const CHANGEMENT_NON_IMPOSE = 'Aucun changement de mot de passe n\'est exigé. Utilisez « Modifier le mot de passe » avec votre mot de passe actuel.';
+
 export const forceChangePassword = async (req, res) => {
   if (!ensureJwtSecret()) {
     return res.status(500).json({ error: 'Erreur de configuration serveur.' });
@@ -360,6 +362,8 @@ export const forceChangePassword = async (req, res) => {
     return res.status(401).json({ error: 'Utilisateur non authentifié.' });
   }
 
+  // Réservé au changement imposé (première connexion) : l'ancien mot de passe
+  // n'est pas demandé. must_change_password est lu en base, pas dans le jeton.
   // Le nouveau mot de passe s'applique à tous les emails de l'utilisateur
   // (principal et secondaire). La confirmation est vérifiée côté frontend.
   const { password } = req.body;
@@ -369,6 +373,14 @@ export const forceChangePassword = async (req, res) => {
   }
 
   try {
+    const compte = await prisma.users.findUnique({
+      where: { id_user: userId },
+      select: { must_change_password: true },
+    });
+    if (!compte?.must_change_password) {
+      return res.status(403).json({ error: CHANGEMENT_NON_IMPOSE });
+    }
+
     const userEmails = await prisma.userEmail.findMany({ where: { user_id: userId } });
     if (!userEmails.length) {
       return res.status(400).json({ error: "Aucun email associé à ce compte. Contactez l'administrateur." });
@@ -377,18 +389,24 @@ export const forceChangePassword = async (req, res) => {
     const hash = await bcrypt.hash(password, 12);
     const passwordEnc = encryptSecret(password);
 
-    await prisma.$transaction([
-      ...userEmails.map((e) =>
-        prisma.userEmail.update({
-          where: { id_uEmail: e.id_uEmail },
-          data: { password: hash, password_enc: passwordEnc },
-        }),
-      ),
-      prisma.users.update({
-        where: { id_user: userId },
+    // Consommation atomique de l'obligation : de deux requêtes simultanées,
+    // seule la première change le mot de passe.
+    const modifie = await prisma.$transaction(async (tx) => {
+      const { count } = await tx.users.updateMany({
+        where: { id_user: userId, must_change_password: true },
         data: { must_change_password: false },
-      }),
-    ]);
+      });
+      if (count !== 1) return false;
+
+      await tx.userEmail.updateMany({
+        where: { user_id: userId },
+        data: { password: hash, password_enc: passwordEnc },
+      });
+      return true;
+    });
+    if (!modifie) {
+      return res.status(403).json({ error: CHANGEMENT_NON_IMPOSE });
+    }
 
     return res.status(200).json({ message: 'Mot de passe modifié avec succès.' });
   } catch (error) {
