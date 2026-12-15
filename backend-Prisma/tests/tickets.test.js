@@ -22,7 +22,7 @@ afterAll(async () => {
 });
 
 describe('POST /api/tickets', () => {
-    it('un USER crée un ticket sur son matériel ; demandeur, statut et assigné sont imposés', async () => {
+    it('un USER crée un ticket sur son matériel ; demandeur, statut, priorité et assigné sont imposés', async () => {
         const res = await as(alice).post('/api/tickets').send({
             type: 'DEPANNAGE',
             sous_type: 'MATERIEL_POSTE',
@@ -32,7 +32,7 @@ describe('POST /api/tickets', () => {
             idDemandeur: 20,      // ignoré : forcé à l'utilisateur connecté
             statut: 'RESOLU',     // ignoré : un USER crée toujours NOUVEAU
             idAssigne: 1,         // ignoré : assignation réservée à la DSI
-            priorite: 'HAUTE',
+            priorite: 'HAUTE',    // ignoré : priorité fixée par la DSI
         });
 
         expect(res.status).toBe(201);
@@ -43,7 +43,7 @@ describe('POST /api/tickets', () => {
             idDemandeur: 10,
             idAssigne: null,
             statut: 'NOUVEAU',
-            priorite: 'HAUTE',
+            priorite: 'MOYENNE',
             idMateriels: alice.materiel.id_materiels,
         });
         expect(res.body.numeroTicket).toMatch(/^TICK-\d{4}-\d{6}$/);
@@ -199,12 +199,50 @@ describe('Modification des tickets', () => {
         expect(enBase.statut).toBe('NOUVEAU');
     });
 
+    it('un USER ne peut pas changer la priorité de son ticket (403)', async () => {
+        const res = await as(alice).put(`/api/tickets/${ticketAlice.idTicket}`).send({ priorite: 'URGENTE' });
+        expect(res.status).toBe(403);
+        const enBase = await prisma.ticket.findUnique({ where: { idTicket: ticketAlice.idTicket } });
+        expect(enBase.priorite).toBe('MOYENNE');
+    });
+
     it('un USER ne peut ni assigner ni supprimer un ticket (403)', async () => {
         const assign = await as(alice).put(`/api/tickets/${ticketAlice.idTicket}/assign`).send({ idAssigne: 10 });
         const suppression = await as(alice).delete(`/api/tickets/${ticketAlice.idTicket}`);
         expect(assign.status).toBe(403);
         expect(suppression.status).toBe(403);
         expect(await prisma.ticket.count()).toBe(2);
+    });
+});
+
+describe('Prise en charge des tickets (PUT /:id/assign)', () => {
+    const assigner = (ticket, body) => as(admin).put(`/api/tickets/${ticket.idTicket}/assign`).send(body);
+
+    it('fixe le technicien et la priorité, et passe un ticket NOUVEAU en EN_COURS', async () => {
+        const res = await assigner(ticketAlice, { idAssigne: 1, nomAssigne: 'N° 1', priorite: 'URGENTE' });
+        expect(res.status).toBe(200);
+        expect(res.body).toMatchObject({ idAssigne: 1, priorite: 'URGENTE', statut: 'EN_COURS' });
+    });
+
+    it('réassigne un ticket en cours ; sans priorité envoyée, elle est conservée', async () => {
+        await assigner(ticketAlice, { idAssigne: 1, priorite: 'HAUTE' });
+        const res = await assigner(ticketAlice, { idAssigne: 20 });
+        expect(res.status).toBe(200);
+        expect(res.body).toMatchObject({ idAssigne: 20, priorite: 'HAUTE', statut: 'EN_COURS' });
+    });
+
+    it('refuse une priorité ou un technicien invalide (400) et un ticket inexistant (404)', async () => {
+        expect((await assigner(ticketAlice, { idAssigne: 1, priorite: 'CRITIQUE' })).status).toBe(400);
+        expect((await assigner(ticketAlice, { idAssigne: 'abc' })).status).toBe(400);
+        expect((await assigner({ idTicket: 999999 }, { idAssigne: 1 })).status).toBe(404);
+        const enBase = await prisma.ticket.findUnique({ where: { idTicket: ticketAlice.idTicket } });
+        expect(enBase).toMatchObject({ idAssigne: null, statut: 'NOUVEAU' });
+    });
+
+    it('refuse d\'assigner un ticket fermé (409)', async () => {
+        await as(admin).put(`/api/tickets/${ticketAlice.idTicket}/close`).send({ solution: 'Réglé' });
+        const res = await assigner(ticketAlice, { idAssigne: 1 });
+        expect(res.status).toBe(409);
     });
 });
 

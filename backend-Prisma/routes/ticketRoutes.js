@@ -22,6 +22,8 @@ const TICKET_INCLUDE = {
   assigneA: { include: { materiel: true } },
 };
 
+const PRIORITES = ['BASSE', 'MOYENNE', 'HAUTE', 'URGENTE'];
+
 const ticketIntrouvable = (res, id) => res.status(404).json({ error: `Ticket avec ID ${id} non trouvé` });
 
 // Type, sous-type et titre calculé (services/ticketTypes.js), ou réponse 400.
@@ -148,7 +150,8 @@ router.post('/', requirePermission(PERMISSIONS.TICKETS_WRITE), asyncHandler(asyn
       description: description,
       // Le statut est géré par la DSI : un USER crée toujours un ticket NOUVEAU
       statut: canImpersonate ? (statut || "NOUVEAU") : "NOUVEAU",
-      priorite: priorite || "MOYENNE",
+      // La priorité est fixée par la DSI à la prise en charge (PUT /:id/assign)
+      priorite: canImpersonate ? (priorite || "MOYENNE") : "MOYENNE",
       // Sauvegarde des noms
       nomDemandeur: nomDemandeur || "",
       nomAssigne: canImpersonate ? (nomAssigne || "") : "",
@@ -172,14 +175,34 @@ router.post('/', requirePermission(PERMISSIONS.TICKETS_WRITE), asyncHandler(asyn
   res.status(201).json(formatTicket(newTicket));
 }));
 
-// PUT /api/tickets/:id/assign : Assigne un ticket à un technicien DSI (réservé IT_ADMIN/DIRECTION)
+// PUT /api/tickets/:id/assign : Prise en charge d'un ticket ouvert (réservé IT_ADMIN/DIRECTION) :
+// technicien DSI et, si elle est envoyée, priorité. Un ticket NOUVEAU passe EN_COURS.
 router.put('/:id/assign', requirePermission(PERMISSIONS.TICKETS_CLOSE), asyncHandler(async (req, res) => {
   const { id } = req.params;
-  const { idAssigne, nomAssigne } = req.body;
+  const { idAssigne, nomAssigne, priorite } = req.body;
+
+  const assigneId = idAssigne ? parseInt(idAssigne, 10) : null;
+  if (Number.isNaN(assigneId)) {
+    return res.status(400).json({ error: "idAssigne doit être un nombre valide." });
+  }
+  if (priorite !== undefined && !PRIORITES.includes(priorite)) {
+    return res.status(400).json({ error: `La priorité doit être l'une de : ${PRIORITES.join(', ')}.` });
+  }
+
+  const existingTicket = await prisma.ticket.findUnique({
+    where: { idTicket: parseInt(id, 10) },
+    select: { statut: true },
+  });
+  if (!existingTicket) return ticketIntrouvable(res, id);
+  if (STATUTS_FERMES.includes(existingTicket.statut)) {
+    return res.status(409).json({ error: "Ce ticket est fermé : il ne peut plus être assigné." });
+  }
 
   const updateData = {
-    idAssigne: idAssigne ? parseInt(idAssigne, 10) : null,
+    idAssigne: assigneId,
     nomAssigne: nomAssigne !== undefined ? nomAssigne : '',
+    ...(priorite && { priorite }),
+    ...(assigneId && existingTicket.statut === 'NOUVEAU' && { statut: 'EN_COURS' }),
   };
 
   try {
@@ -286,11 +309,11 @@ router.put('/:id', requirePermission(PERMISSIONS.TICKETS_WRITE), requireTicketOw
 
   const isAdmin = isTicketAdmin(req.user?.role);
 
-  // Un USER ne peut modifier que le type, la description et la priorité de son
-  // ticket : statut, assignation, matériel et demandeur sont gérés par la DSI.
+  // Un USER ne peut modifier que le type et la description de son ticket :
+  // statut, priorité, assignation, matériel et demandeur sont gérés par la DSI.
   // La solution passe par PUT /:id/close (TicketFermeture).
   if (!isAdmin) {
-    const champsInterdits = ['statut', 'idAssigne', 'nomAssigne', 'idMateriels', 'idDemandeur', 'nomDemandeur']
+    const champsInterdits = ['statut', 'priorite', 'idAssigne', 'nomAssigne', 'idMateriels', 'idDemandeur', 'nomDemandeur']
       .filter(champ => req.body[champ] !== undefined);
     if (champsInterdits.length > 0) {
       return res.status(403).json({

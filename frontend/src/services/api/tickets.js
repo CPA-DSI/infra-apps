@@ -80,7 +80,13 @@ export const closeTicket = async (ticketId, solution = '', motif = '', dureeReso
   }
 };
 
-export const assignTicket = async (ticketId, userId, nomAssigne = '') => {
-  const response = await apiClient.put(`/tickets/${ticketId}/assign`, { idAssigne: userId, nomAssigne });
-  return response.data;
+// Prise en charge, réservée IT_ADMIN/DIRECTION : technicien et priorité.
+// Le serveur passe un ticket NOUVEAU en EN_COURS.
+export const assignTicket = async (ticketId, { idAssigne, nomAssigne = '', priorite }) => {
+  try {
+    const response = await apiClient.put(`/tickets/${ticketId}/assign`, { idAssigne, nomAssigne, priorite });
+    return response.data;
+  } catch (error) {
+    throw new Error(getErrorMessage(error));
+  }
 };

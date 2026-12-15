@@ -154,7 +154,7 @@ const TicketModal = ({ show, onClose, type, ticketData, onSaveSuccess, onError }
             // /users pour un rôle USER) ne doit pas empêcher les autres de s'afficher.
             const [materielsResult, techniciansResult, usersResult] = await Promise.allSettled([
                 fetchAllMateriels(),
-                fetchTechnicians(),
+                isRestrictedUser ? Promise.resolve([]) : fetchTechnicians(),
                 isRestrictedUser ? Promise.resolve(null) : fetchAllUsers(),
             ]);
 
@@ -318,12 +318,16 @@ const TicketModal = ({ show, onClose, type, ticketData, onSaveSuccess, onError }
             }
             const typeTicket = { type: formData.type, sous_type: formData.sous_type || null };
 
-            // Un USER ne peut modifier que le type, la description et la priorité
-            // de son ticket : statut, assignation et matériel sont gérés par la DSI.
-            const dataToSubmit = (isRestrictedUser && type === 'edit') ? {
+            // Statut, priorité et assignation sont gérés par la DSI : un USER ne les
+            // envoie jamais, et ne modifie ensuite que le type et la description.
+            const dataToSubmit = isRestrictedUser ? {
                 ...typeTicket,
                 description,
-                priorite: priorite || "MOYENNE",
+                ...(type !== 'edit' && {
+                    idMateriels: parseInt(idMateriels, 10),
+                    idDemandeur: parseInt(idDemandeur, 10),
+                    nomDemandeur: nomDemandeur || "",
+                }),
             } : {
                 idMateriels: parseInt(idMateriels, 10),
                 idDemandeur: parseInt(idDemandeur, 10),
@@ -447,17 +451,17 @@ const TicketModal = ({ show, onClose, type, ticketData, onSaveSuccess, onError }
                     formData={formData} handleChange={handleChange}
                     disabled={isRestrictedUser && (type === 'edit' || materielsList.length === 1)}
                     required />
-                {/* Un USER peut proposer un technicien à la création, pas réassigner ensuite */}
-                {!(isRestrictedUser && type === 'edit') && (
-                    <FormItem label="Assigné à (DSI)" name="idAssigne" type="searchable-select"
-                        options={usersItList.map(t => ({ value: t.id_n, label: t.nom_avec_matricule }))}
-                        formData={formData} handleChange={handleChange} />
-                )}
-                {/* Le statut est géré par la DSI (un ticket USER est créé NOUVEAU) */}
+                {/* Assignation, statut et priorité sont gérés par la DSI après la création
+                    (AssignTicketModal) : un ticket USER est créé NOUVEAU, priorité MOYENNE */}
                 {!isRestrictedUser && (
-                    <FormItem label="Statut" name="statut" type="select" options={statutOptions} formData={formData} handleChange={handleChange} />
+                    <>
+                        <FormItem label="Assigné à (DSI)" name="idAssigne" type="searchable-select"
+                            options={usersItList.map(t => ({ value: t.id_n, label: t.nom_avec_matricule }))}
+                            formData={formData} handleChange={handleChange} />
+                        <FormItem label="Statut" name="statut" type="select" options={statutOptions} formData={formData} handleChange={handleChange} />
+                        <FormItem label="Priorité" name="priorite" type="select" options={prioriteOptions} formData={formData} handleChange={handleChange} />
+                    </>
                 )}
-                <FormItem label="Priorité" name="priorite" type="select" options={prioriteOptions} formData={formData} handleChange={handleChange} />
             </div>
         </AppModal>
     );

@@ -17,11 +17,12 @@ import { STATUS_CONFIG, PRIORITY_CONFIG, TICKET_STATUSES, typeTicket } from './t
 import TicketModal from './TicketModal';
 import TicketDetailsModal from './TicketDetailsModal';
 import CloseTicketModal from './CloseTicketModal';
+import AssignTicketModal from './AssignTicketModal';
 import './Tickets.css';
 import AppModal from '../../components/AppModal/AppModal';
 import PageHeader from '../../components/PageHeader/PageHeader';
 import { tableStyles, paginationOptions } from '../../styles/dataTableTheme';
-import { getTickets, deleteTicket, fetchAllMaterielsIt, assignTicket, fetchCommentairesByTicket, addCommentaire, deleteCommentaire } from '../../services/api';
+import { getTickets, deleteTicket, fetchCommentairesByTicket, addCommentaire, deleteCommentaire } from '../../services/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { hasPermission, PERMISSIONS } from '../../config/api';
 
@@ -29,6 +30,11 @@ import { hasPermission, PERMISSIONS } from '../../config/api';
 const tableCustomStyles = tableStyles({
   rows: { style: { fontSize: '13px', minHeight: '60px' } },
 });
+
+const STATUTS_FERMES = ['FERME', 'CLOS', 'CLOTURE', 'CLÔTURÉ', 'RESOLU'];
+const estFerme = (ticket) => STATUTS_FERMES.includes(ticket.statut) || Boolean(ticket.fermeture);
+// Ticket ouvert en attente de prise en charge par la DSI
+const estNonAssigne = (ticket) => !ticket.idAssigne && !estFerme(ticket);
 
 const ExpandableComments = ({ data }) => {
   const { user } = useAuth();
@@ -164,10 +170,12 @@ const TicketList = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [filterStatut, setFilterStatut] = useState('');
   const [filterPriorite, setFilterPriorite] = useState('');
+  const [filterAssignation, setFilterAssignation] = useState('');
 
   const [showModal, setShowModal] = useState({ show: false, type: '', data: null });
   const [showDetailsModal, setShowDetailsModal] = useState({ show: false, ticketId: null });
   const [showCloseModal, setShowCloseModal] = useState({ show: false, ticketId: null });
+  const [assignTicketData, setAssignTicketData] = useState(null);
   const [deleteId, setDeleteId] = useState(null);
   const [processing, setProcessing] = useState(false);
 
@@ -200,6 +208,8 @@ const TicketList = () => {
   const handleOpenClose = useCallback((row) => setShowCloseModal({ show: true, ticketId: row.idTicket }), []);
   const handleCloseClose = useCallback(() => setShowCloseModal({ show: false, ticketId: null }), []);
 
+  const handleCloseAssign = useCallback(() => setAssignTicketData(null), []);
+
   const handleSaveSuccess = useCallback(() => {
     fetchTickets();
     MySwal.fire({ icon: 'success', title: 'Succès', text: 'Ticket enregistré avec succès.', timer: 2000, showConfirmButton: false });
@@ -210,7 +220,7 @@ const TicketList = () => {
   }, []);
 
   const handleResetFilters = useCallback(() => {
-    setSearchTerm(''); setFilterStatut(''); setFilterPriorite('');
+    setSearchTerm(''); setFilterStatut(''); setFilterPriorite(''); setFilterAssignation('');
   }, []);
 
   // --- Suppression ---
@@ -233,38 +243,6 @@ const TicketList = () => {
     }
   }, [deleteId]);
 
-  // --- Assignation ---
-  const handleAssign = useCallback(async (id) => {
-    try {
-      const techs = await fetchAllMaterielsIt();
-      const unique = Array.from(new Map(techs.map(t => [t.id_n, t])).values());
-      const options = unique.map(t => ({ value: String(t.id_n), text: `${t.utilisateur || 'N/A'} (${t.equipe || 'N/A'})` }));
-
-      const { value: selected } = await MySwal.fire({
-        title: 'Assigner le ticket',
-        input: 'select',
-        inputOptions: Object.fromEntries(options.map(o => [o.value, o.text])),
-        inputPlaceholder: 'Choisir un technicien',
-        showCancelButton: true,
-        confirmButtonText: 'Assigner',
-        cancelButtonText: 'Annuler',
-        inputValidator: (v) => !v ? 'Veuillez choisir un technicien.' : undefined,
-      });
-
-      if (!selected) return;
-      setProcessing(true);
-      const tech = unique.find(t => String(t.id_n) === selected);
-      const nomAssigneFormate = tech ? `N° ${tech.id_n} : ${tech.utilisateur || 'N/A'} (${tech.equipe || 'N/A'})` : '';
-      await assignTicket(id, parseInt(selected, 10), nomAssigneFormate);
-      await fetchTickets();
-      MySwal.fire({ icon: 'success', title: 'Assigné !', text: `Ticket assigné à ${tech?.utilisateur || ''}.`, timer: 2000, showConfirmButton: false });
-    } catch (err) {
-      MySwal.fire({ icon: 'error', title: 'Erreur', text: err.message || 'Échec de l\'assignation.' });
-    } finally {
-      setProcessing(false);
-    }
-  }, [fetchTickets]);
-
   // --- Filtrage ---
   const filteredTickets = useMemo(() => {
     const term = searchTerm.toLowerCase();
@@ -281,9 +259,11 @@ const TicketList = () => {
       const statutMatch = !filterStatut || t.statut === filterStatut;
       const prioriteMatch = !filterPriorite || t.priorite === filterPriorite;
 
-      return searchMatch && statutMatch && prioriteMatch;
+      const assignationMatch = !filterAssignation || estNonAssigne(t);
+
+      return searchMatch && statutMatch && prioriteMatch && assignationMatch;
     });
-  }, [tickets, searchTerm, filterStatut, filterPriorite]);
+  }, [tickets, searchTerm, filterStatut, filterPriorite, filterAssignation]);
 
   // --- Export Excel ---
   const parseFormattedNameExport = (formatted) => {
@@ -453,7 +433,8 @@ const TicketList = () => {
 
 
     const renderActions = (row) => {
-      const isClosed = ['FERME', 'CLOS', 'CLOTURE', 'CLÔTURÉ', 'FERME', 'RESOLU'].includes(row.statut) || row.fermeture;
+      const isClosed = estFerme(row);
+      const libelleAssigner = row.idAssigne ? 'Réassigner' : 'Prendre en charge';
       return (
         <div className="d-flex align-items-center gap-2" role="group" aria-label="Actions">
           <button type="button" className="btn-icon btn-icon--info" onClick={() => handleOpenDetails(row)} title="Voir détails" aria-label="Voir détails">
@@ -469,8 +450,8 @@ const TicketList = () => {
               <FaPaperPlane size={14} className="tck-icon-tilt" aria-hidden="true" />
             </button>
           )}
-          {canManageTickets && !isClosed && !row.idAssigne && (
-            <button type="button" className="btn-icon btn-icon--primary" onClick={() => handleAssign(row.idTicket)} title="Assigner" aria-label="Assigner">
+          {canManageTickets && !isClosed && (
+            <button type="button" className="btn-icon btn-icon--primary" onClick={() => setAssignTicketData(row)} title={libelleAssigner} aria-label={libelleAssigner}>
               <FaUser size={14} aria-hidden="true" />
             </button>
           )}
@@ -504,9 +485,10 @@ const TicketList = () => {
       { name: 'Créé le', cell: (row) => formatDate(row.dateCreation), sortable: true, minWidth: '110px', grow: 0.8, center: true },
       { name: 'Actions', cell: renderActions, ignoreRowClick: true, allowOverflow: true, button: true, width: '200px', grow: 0, center: true },
     ];
-  }, [handleOpenDetails, handleOpenEdit, handleAssign, handleOpenClose, confirmDelete, canManageTickets]);
+  }, [handleOpenDetails, handleOpenEdit, handleOpenClose, confirmDelete, canManageTickets]);
 
   const totalTickets = tickets.length;
+  const ticketsNonAssignes = tickets.filter(estNonAssigne).length;
   const openTickets = tickets.filter((t) => t.statut !== 'FERME' && t.statut !== 'CLOS' && t.statut !== 'RESOLU').length;
   const closedTickets = totalTickets - openTickets;
   const inProgressTickets = tickets.filter((t) => t.statut === 'EN_COURS').length;
@@ -588,7 +570,7 @@ const TicketList = () => {
       {/* Filtres */}
       <div className="tck-filters-card mb-3 p-3 rounded-3">
         <div className="row g-2 align-items-center">
-          <div className="col-12 col-md-5">
+          <div className={`col-12 ${canManageTickets ? 'col-md-4' : 'col-md-5'}`}>
             <div className="input-group">
               <span className="input-group-text tck-search-icon" aria-hidden="true"><FaSearch /></span>
               <input
@@ -605,7 +587,7 @@ const TicketList = () => {
               )}
             </div>
           </div>
-          <div className="col-6 col-md-3">
+          <div className={`col-6 ${canManageTickets ? 'col-md-2' : 'col-md-3'}`}>
             <div className="tck-select-wrapper">
               <select className="form-select tck-select" value={filterStatut} onChange={(e) => setFilterStatut(e.target.value)}>
                 <option value="">Tous les statuts</option>
@@ -615,7 +597,7 @@ const TicketList = () => {
               </select>
             </div>
           </div>
-          <div className="col-6 col-md-3">
+          <div className={`col-6 ${canManageTickets ? 'col-md-2' : 'col-md-3'}`}>
             <div className="tck-select-wrapper">
               <select className="form-select tck-select" value={filterPriorite} onChange={(e) => setFilterPriorite(e.target.value)}>
                 <option value="">Toutes les priorités</option>
@@ -625,6 +607,16 @@ const TicketList = () => {
               </select>
             </div>
           </div>
+          {canManageTickets && (
+            <div className="col-12 col-md-3">
+              <div className="tck-select-wrapper">
+                <select className="form-select tck-select" value={filterAssignation} onChange={(e) => setFilterAssignation(e.target.value)} aria-label="Filtrer par assignation">
+                  <option value="">Toutes les assignations</option>
+                  <option value="NON_ASSIGNES">Non assignés ({ticketsNonAssignes})</option>
+                </select>
+              </div>
+            </div>
+          )}
           <div className="col-12 col-md-1 d-grid">
             <Button variant="light" className="tck-reset-btn" onClick={handleResetFilters} title="Réinitialiser" aria-label="Réinitialiser les filtres">
               <FaTimes aria-hidden="true" />
@@ -696,6 +688,14 @@ const TicketList = () => {
         onClose={handleCloseClose}
         onSuccess={fetchTickets}
       />
+
+      {assignTicketData && (
+        <AssignTicketModal
+          ticket={assignTicketData}
+          onClose={handleCloseAssign}
+          onSuccess={fetchTickets}
+        />
+      )}
 
       {/* Confirmation suppression */}
       <AppModal
