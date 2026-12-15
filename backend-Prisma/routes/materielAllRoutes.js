@@ -5,7 +5,7 @@ import prisma from '../prismaClient.js';
 
 import bcrypt from 'bcryptjs';
 import { authenticateToken, ensureActiveUser, requireRole, requirePermission } from '../middleware/authMiddleware.js';
-import { UserRole, PERMISSIONS, canViewAllMateriels } from '../constants/roles.js';
+import { UserRole, PERMISSIONS, canViewAllMateriels, omitMotsDePassePC } from '../constants/roles.js';
 import { encryptPassMail } from '../services/passMailCrypto.js';
 import {
     affecterPC,
@@ -73,6 +73,8 @@ router.get('/', requirePermission(PERMISSIONS.MATERIELS_READ), asyncHandler(asyn
     // 1. On récupère les données avec les relations incluses
     const materielsAvecRelations = await prisma.Materiels.findMany({
         where,
+        // Fiche, modification et export de la page Matériels (gestion du parc)
+        omit: omitMotsDePassePC(req.user?.role),
         include: {
             local: true,  
             marque: true, 
@@ -198,6 +200,7 @@ router.get('/:id', requirePermission(PERMISSIONS.MATERIELS_READ), asyncHandler(a
             // Utilisation de la variable materielId correctement déclarée et typée
             ...where,
         },
+        omit: omitMotsDePassePC(req.user?.role),
     });
 
     // 4. Gérer le cas où aucun matériel n'est trouvé

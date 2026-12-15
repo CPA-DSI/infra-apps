@@ -70,3 +70,11 @@ export const hasPermission = (userRole, permission) => {
 // Vue sur l'ensemble du parc (et non sur les seuls matériels de l'utilisateur).
 // Liste blanche : un rôle inconnu n'obtient que la vue restreinte.
 export const canViewAllMateriels = (role) => hasPermission(role, PERMISSIONS.MATERIELS_WRITE);
+
+// Option Prisma « omit » d'une requête sur materiels : mots de passe du PC lus
+// seulement pour un rôle qui gère le parc (ils sont exclus par défaut, voir
+// prismaClient.js).
+export const omitMotsDePassePC = (role) => {
+  const exclus = !canViewAllMateriels(role);
+  return { mdp_pc: exclus, mdp_admin: exclus };
+};

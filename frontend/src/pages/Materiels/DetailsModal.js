@@ -345,8 +345,13 @@ const DetailsModal = ({ isOpen, onClose, data, canManage = false }) => {
                 <div className="details-section mat-details-section">
                     <SectionHeader section={sections[3]} />
                     <div className="add-modal-form-grid mat-info-grid">
-                        <PasswordField label="Mot de passe local" value={data.mdp_pc} name="mdp_pc" visible={visiblePasswords.mdp_pc || false} onToggle={togglePassword} toggleKey="mdp_pc" />
-                        <PasswordField label="Mot de passe Admin" value={data.mdp_admin} name="mdp_admin" visible={visiblePasswords.mdp_admin || false} onToggle={togglePassword} toggleKey="mdp_admin" />
+                        {/* Mots de passe du PC : l'API ne les envoie qu'à la gestion du parc */}
+                        {canManage && (
+                            <>
+                                <PasswordField label="Mot de passe local" value={data.mdp_pc} name="mdp_pc" visible={visiblePasswords.mdp_pc || false} onToggle={togglePassword} toggleKey="mdp_pc" />
+                                <PasswordField label="Mot de passe Admin" value={data.mdp_admin} name="mdp_admin" visible={visiblePasswords.mdp_admin || false} onToggle={togglePassword} toggleKey="mdp_admin" />
+                            </>
+                        )}
                         <InfoCard label="salle" value={data.salle} name="salle" />
                         <InfoCard label="Local" value={data.nom_local} name="id_local" />
                     </div>
