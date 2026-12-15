@@ -19,6 +19,19 @@ const DUREES_RAPIDES = [15, 30, 60, 120];
 const DUREE_MAX_MINUTES = 7 * 24 * 60; // même limite que le backend
 const STATUTS_FERMES = ['RESOLU'];
 
+// Option « Ticket lié » : n° et type, demandeur (matricule, nom, équipe) sur une
+// deuxième ligne. Une fois choisi, le champ montre le n° et le demandeur.
+const optionTicket = (t) => {
+  const demandeur = (t.nomDemandeurFormate || t.nomDemandeur || '').trim();
+  return {
+    value: String(t.idTicket),
+    label: `${t.numeroTicket} · ${t.titre}`,
+    titre: t.titre,
+    statut: t.statut,
+    ...(demandeur && { description: demandeur, display: `${t.numeroTicket} · ${demandeur}` }),
+  };
+};
+
 // duree_minutes contient la saisie hh:mm ; convertie en minutes à l'envoi.
 const formulaireVide = (prefill) => ({
   date_intervention: dayjs().format('YYYY-MM-DDTHH:mm'),
@@ -125,7 +138,7 @@ const InterventionModal = ({ show, onClose, onSaved, intervention, prefill }) =>
           .filter(x => !x.est_vide)
           .map(x => ({ value: String(x.id_materiels), label: `${x.code_pc || 'Sans code'} · ${x.utilisateur}${x.id_n ? ` (${x.id_n})` : ''}` })),
         locaux: (l.value || []).map(x => ({ value: String(x.id_local), label: x.nom_local || `Local ${x.id_local}` })),
-        tickets: (t.value || []).map(x => ({ value: String(x.idTicket), label: `${x.numeroTicket} · ${x.titre}`, statut: x.statut })),
+        tickets: (t.value || []).map(optionTicket),
         // Localisations et équipes avec leur nombre de PC (intervention collective)
         cibles: c.value || null,
       });
@@ -220,7 +233,8 @@ const InterventionModal = ({ show, onClose, onSaved, intervention, prefill }) =>
       title={intervention ? 'Modifier l\'intervention' : 'Nouvelle intervention'}
       subtitle={intervention ? intervention.nom_technicien : 'Vous serez enregistré comme technicien'}
       icon={intervention ? <FaEdit /> : <FaTools />}
-      size="lg"
+      size="xl"
+      contentStyle={{ maxHeight: '95vh' }}
       as="form"
       onSubmit={handleSubmit}
       bodyClassName="itv-modal-body"
@@ -309,7 +323,11 @@ const InterventionModal = ({ show, onClose, onSaved, intervention, prefill }) =>
             </div>
           ) : (
             <SearchableSelect value={form.id_ticket} onChange={(v) => set('id_ticket', v)}
-              options={options.tickets} placeholder="Aucun ticket" variant="filter" />
+              options={options.tickets} placeholder="Aucun ticket" variant="filter"
+              searchPlaceholder="Rechercher : n°, type, demandeur..." />
+          )}
+          {!estCloture && ticketChoisi?.description && (
+            <small className="itv-hint itv-sous-type-hint">{ticketChoisi.titre}</small>
           )}
         </div>
 

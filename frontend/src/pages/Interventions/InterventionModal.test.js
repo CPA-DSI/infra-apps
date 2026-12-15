@@ -15,6 +15,7 @@ vi.mock('../../services/api', () => ({
   getTickets: vi.fn(() => Promise.resolve([
     { idTicket: 5, numeroTicket: 'T-5', titre: 'Imprimante', statut: 'EN_COURS' },
     { idTicket: 6, numeroTicket: 'T-6', titre: 'VPN', statut: 'RESOLU' },
+    { idTicket: 7, numeroTicket: 'T-7', titre: 'Messagerie', statut: 'NOUVEAU', nomDemandeurFormate: 'N° 10 : Sofiane Martinez (Comptabilité)' },
   ])),
   createIntervention: vi.fn((data) => Promise.resolve({ id_intervention: 1, ...data })),
   updateIntervention: vi.fn((id, data) => Promise.resolve({ id_intervention: id, ...data })),
@@ -40,6 +41,25 @@ const choisirType = (libelle) => {
 const enregistrer = () => fireEvent.submit(screen.getByRole('button', { name: 'Enregistrer' }).closest('form'));
 
 beforeEach(() => vi.clearAllMocks());
+
+describe('InterventionModal : demandeur du ticket lié', () => {
+  test('affiché sous le ticket, trouvé par la recherche, puis repris dans le champ', async () => {
+    ouvrir();
+    await waitFor(() => {
+      fireEvent.click(screen.getByRole('button', { name: /Aucun ticket/ }));
+      expect(screen.getByRole('option', { name: /T-7/ })).toBeTruthy();
+    });
+    fireEvent.change(screen.getByPlaceholderText(/demandeur/), { target: { value: 'martinez' } });
+    const trouves = screen.getAllByRole('option');
+    expect(trouves).toHaveLength(1);
+    expect(trouves[0].textContent).toContain('N° 10 : Sofiane Martinez (Comptabilité)');
+
+    fireEvent.click(trouves[0]);
+    expect(screen.getByRole('button', { name: /T-7 · N° 10 : Sofiane Martinez/ })).toBeTruthy();
+    expect(screen.getByText('Messagerie')).toBeTruthy();
+    expect(screen.getByLabelText(/Clôturer le ticket T-7/)).toBeTruthy();
+  });
+});
 
 describe('InterventionModal : solution partagée avec le ticket', () => {
   test('propose de clôturer un ticket ouvert et envoie la clôture', async () => {
