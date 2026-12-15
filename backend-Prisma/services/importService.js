@@ -293,18 +293,19 @@ export async function importMateriels(items, idNAuteur) {
     const codesPCVus = new Map();
     let updatedCount = 0;
     let stockCount = 0;
+    let sansPosteCount = 0;
     const warnings = [];
 
     // Amorçage des caches en 4 requêtes (au lieu d'une requête par nouvelle
     // valeur rencontrée pendant la boucle) : la grande majorité des lignes
     // d'un import référencent des marques/locaux/utilisateurs déjà connus.
-    const [existingMarques, existingLocaux, existingUsers, existingPCs] = await Promise.all([
+    const [existingMarques, existingLocaux, existingUsers, existingFiches] = await Promise.all([
         prisma.marques.findMany({ select: { id_marque: true, nom_marque: true } }),
         prisma.locaux.findMany({ select: { id_local: true, nom_local: true } }),
         prisma.users.findMany({ select: { id_n: true, id_user: true } }),
         prisma.materiels.findMany({
-            where: { code_pc: { not: null }, date_suppression: null },
-            select: { id_materiels: true, id_n: true, utilisateur: true, code_pc: true }
+            where: { date_suppression: null },
+            select: { id_materiels: true, id_n: true, utilisateur: true, code_pc: true, est_vide: true }
         })
     ]);
     for (const m of existingMarques) marqueCache.set(m.nom_marque, m.id_marque);
@@ -312,11 +313,14 @@ export async function importMateriels(items, idNAuteur) {
         if (l.nom_local) localCache.set(l.nom_local.trim().toUpperCase(), l.id_local);
     }
     for (const u of existingUsers) userCache.set(u.id_n, u.id_user);
-    // Fiches par code PC : code_pc n'est pas unique en base.
+    // Fiches par matricule, et par code PC (code_pc n'est pas unique en base).
+    const ficheParIdN = new Map();
     const fichesParCode = new Map();
-    for (const pc of existingPCs) {
-        const cle = cleCodePC(pc.code_pc);
-        fichesParCode.set(cle, [...(fichesParCode.get(cle) || []), pc]);
+    for (const fiche of existingFiches) {
+        if (fiche.id_n !== null) ficheParIdN.set(fiche.id_n, fiche);
+        if (!fiche.code_pc) continue;
+        const cle = cleCodePC(fiche.code_pc);
+        fichesParCode.set(cle, [...(fichesParCode.get(cle) || []), fiche]);
     }
 
     for (let i = 0; i < items.length; i++) {
@@ -380,6 +384,10 @@ export async function importMateriels(items, idNAuteur) {
             // créer un nouvel utilisateur à chaque ré-import.
             let posteRapproche = null;
             const cleCode = code_pc ? cleCodePC(code_pc) : null;
+            // Matricule sans code PC ni caractéristiques : une personne sans PC,
+            // enregistrée comme fiche « Sans poste » (est_vide).
+            const caracteristiquesLues = cleanString(findFieldValue(item, allKeys, ['Caractéristiques', 'caracteristiques', 'Caracteristiques', 'SPECS', 'Specs']));
+            const sansPoste = !enStock && Boolean(id_n) && !cleCode && !caracteristiquesLues;
             const fichesDuCode = (cleCode && fichesParCode.get(cleCode)) || [];
             if (enStock) {
                 if (!cleCode) {
@@ -409,6 +417,13 @@ export async function importMateriels(items, idNAuteur) {
                     continue;
                 }
                 idNsVus.set(id_n, i);
+
+                // Une ligne vide ne doit pas effacer le PC que la personne a en base.
+                const ficheActuelle = ficheParIdN.get(id_n);
+                if (sansPoste && ficheActuelle && !ficheActuelle.est_vide) {
+                    ignorer(i, ligneUtilisateur, `Ligne sans code PC ni caractéristiques, mais ${id_n} - ${ficheActuelle.utilisateur} a déjà ${ficheActuelle.code_pc ? `le PC ${ficheActuelle.code_pc}` : 'un PC'} : rien n'a été modifié. Pour libérer ce PC, utilisez « Réaffecter le PC » > « Mettre en stock ».`);
+                    continue;
+                }
 
                 // Le PC existe déjà sur une autre fiche (en stock ou chez un
                 // autre) : écrire ce code ici le créerait en double. Une fiche
@@ -503,7 +518,7 @@ export async function importMateriels(items, idNAuteur) {
             const convertedDateEcran = validateDate(rawDateEcran);
 
             // --- Caractéristiques / marque ---
-            const caracteristiques = cleanString(findFieldValue(item, allKeys, ['Caractéristiques', 'caracteristiques', 'Caracteristiques', 'SPECS', 'Specs']) || 'Non spécifié') || 'Non spécifié';
+            const caracteristiques = caracteristiquesLues || 'Non spécifié';
 
             let idMarque = null;
             if (caracteristiques !== 'Non spécifié') {
@@ -575,6 +590,15 @@ export async function importMateriels(items, idNAuteur) {
                 id_local: idLocal,
                 est_actif: enStock ? false : est_actif
             };
+            if (sansPoste) {
+                // Pas de PC : aucun champ qui le décrit (mêmes valeurs que la
+                // fiche vide laissée par une mise en stock, cf. creerPosteVide).
+                Object.assign(data, {
+                    est_vide: true, est_actif: false, caracteristiques: '', date_pc: null, etat_pc: null,
+                    systeme: null, etat_batterie: null, id_marque: null,
+                    mdp_pc: undefined, mdp_admin: undefined,
+                });
+            }
 
             if (enStock && nomUtilisateur !== 'Utilisateur inconnu' && !estLibelleStock(nomUtilisateur)) {
                 warnings.push({ index: i, utilisateur: ligneUtilisateur, error: `PC ${code_pc} enregistré en stock (équipe « ${equipe} ») : ${nomUtilisateur} ne lui est pas affecté.` });
@@ -589,6 +613,7 @@ export async function importMateriels(items, idNAuteur) {
                 utilisateur: ligneUtilisateur,
                 posteRapproche,
                 enStock,
+                sansPoste,
                 data,
                 ecran: {
                     code_ecran: truncate(code_ecran, 200),
@@ -700,8 +725,14 @@ export async function importMateriels(items, idNAuteur) {
 
     for (const row of rowsAMettreAJour) {
         try {
-            // La ligne importée décrit un PC : un poste vide redevient un poste normal.
-            await prisma.materiels.update({ where: { id_n: row.data.id_n }, data: { ...row.data, est_vide: false } });
+            // Une ligne qui décrit un PC : un poste vide redevient un poste normal,
+            // actif et avec un état physique, comme une fiche créée.
+            const maj = { est_vide: false, ...row.data };
+            if (!row.sansPoste && ficheParIdN.get(row.data.id_n)?.est_vide) {
+                maj.est_actif ??= true;
+                maj.etat_pc ??= ETAT_PAR_DEFAUT;
+            }
+            await prisma.materiels.update({ where: { id_n: row.data.id_n }, data: maj });
             successCount++;
             updatedCount++;
         } catch (rowError) {
@@ -780,9 +811,11 @@ export async function importMateriels(items, idNAuteur) {
             }
             continue;
         }
+        if (row.sansPoste && !errors.some(e => e.index === row.index)) sansPosteCount++;
         try {
             await prisma.$transaction(async (tx) => {
-                const affectationExistante = await tx.affectationMateriel.findFirst({
+                // Une fiche « Sans poste » n'a pas d'affectation : il n'y a pas de PC.
+                const affectationExistante = row.sansPoste || await tx.affectationMateriel.findFirst({
                     where: { type_affectation: 'PC', id_materiels: poste.id_materiels },
                     select: { id_affectation: true }
                 });
@@ -809,6 +842,9 @@ export async function importMateriels(items, idNAuteur) {
     if (stockCount > 0) {
         message += `, dont ${stockCount} PC en stock`;
     }
+    if (sansPosteCount > 0) {
+        message += `, ${sansPosteCount} personne(s) sans poste`;
+    }
     if (skipped.length > 0) {
         message += `, ${skipped.length} ligne(s) ignorée(s)`;
     }
@@ -820,6 +856,7 @@ export async function importMateriels(items, idNAuteur) {
             created: successCount - updatedCount,
             updated: updatedCount,
             stock: stockCount,
+            sansPoste: sansPosteCount,
             failed: errors.length,
             warnings: warnings.length,
             skipped: skipped.length

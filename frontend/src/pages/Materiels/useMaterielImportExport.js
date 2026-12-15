@@ -535,6 +535,9 @@ export const useMaterielImportExport = ({ materiels, filteredMateriels, filterNo
             if (stats.stock > 0) {
                 successText += `\nDont ${stats.stock} PC en stock.`;
             }
+            if (stats.sansPoste > 0) {
+                successText += `\nDont ${stats.sansPoste} personne(s) sans poste.`;
+            }
             if (warningCount > 0) {
                 successText += `\n${warningCount} avertissement(s).`;
             }
