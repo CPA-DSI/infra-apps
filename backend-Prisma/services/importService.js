@@ -6,7 +6,9 @@ import prisma from '../prismaClient.js';
 import { describeRowError } from '../middleware/errorHandler.js';
 import { genererMotDePasse, hacherMotDePasse } from './motDePasseService.js';
 import { encryptSecret } from './passMailCrypto.js';
-import { ETAT_PAR_DEFAUT, ETATS_STATUT_RETIRES, ouvrirAffectationInitiale, rattacherEcranParCode } from './affectationService.js';
+import {
+    ETAT_PAR_DEFAUT, ETATS_STATUT_RETIRES, LIBELLE_STOCK, ouvrirAffectationInitiale, rangerEcranParCode, rattacherEcranParCode,
+} from './affectationService.js';
 import { analyserCaracteristiques, deduireSysteme, normaliserSysteme } from './etatParcService.js';
 import {
     validateDate,
@@ -28,6 +30,12 @@ export class ImportError extends Error {
 
 // Système d'une fiche importée sans colonne Système, déduit de son processeur.
 const systemeDeduit = (data) => deduireSysteme(analyserCaracteristiques(data.caracteristiques));
+
+// « Stock », « STOCK », « stock  »… : libellé d'un PC en stock, pas une personne.
+const estLibelleStock = (valeur) => valeur?.trim().toLowerCase() === LIBELLE_STOCK.toLowerCase();
+
+// Forme comparable d'un code PC (la casse et les espaces autour ne comptent pas).
+const cleCodePC = (code) => code.trim().toLowerCase();
 
 // Génère un id_n via la séquence PostgreSQL dédiée (users_id_n_auto_seq),
 // ce qui garantit l'atomicité entre imports concurrents contrairement à un
@@ -282,21 +290,34 @@ export async function importMateriels(items, idNAuteur) {
     const idNsVus = new Map();
     const clesSansMatriculeVues = new Map();
     const postesRapprochesVus = new Map();
+    const codesPCVus = new Map();
     let updatedCount = 0;
+    let stockCount = 0;
+    const warnings = [];
 
-    // Amorçage des caches en 3 requêtes (au lieu d'une requête par nouvelle
+    // Amorçage des caches en 4 requêtes (au lieu d'une requête par nouvelle
     // valeur rencontrée pendant la boucle) : la grande majorité des lignes
     // d'un import référencent des marques/locaux/utilisateurs déjà connus.
-    const [existingMarques, existingLocaux, existingUsers] = await Promise.all([
+    const [existingMarques, existingLocaux, existingUsers, existingPCs] = await Promise.all([
         prisma.marques.findMany({ select: { id_marque: true, nom_marque: true } }),
         prisma.locaux.findMany({ select: { id_local: true, nom_local: true } }),
-        prisma.users.findMany({ select: { id_n: true, id_user: true } })
+        prisma.users.findMany({ select: { id_n: true, id_user: true } }),
+        prisma.materiels.findMany({
+            where: { code_pc: { not: null }, date_suppression: null },
+            select: { id_materiels: true, id_n: true, utilisateur: true, code_pc: true }
+        })
     ]);
     for (const m of existingMarques) marqueCache.set(m.nom_marque, m.id_marque);
     for (const l of existingLocaux) {
         if (l.nom_local) localCache.set(l.nom_local.trim().toUpperCase(), l.id_local);
     }
     for (const u of existingUsers) userCache.set(u.id_n, u.id_user);
+    // Fiches par code PC : code_pc n'est pas unique en base.
+    const fichesParCode = new Map();
+    for (const pc of existingPCs) {
+        const cle = cleCodePC(pc.code_pc);
+        fichesParCode.set(cle, [...(fichesParCode.get(cle) || []), pc]);
+    }
 
     for (let i = 0; i < items.length; i++) {
         const item = items[i];
@@ -319,6 +340,15 @@ export async function importMateriels(items, idNAuteur) {
                 }
             }
 
+            // --- Utilisateur / équipe ---
+            const ligneUtilisateur = item['Utilisateur'] || item.utilisateur || 'unknown';
+            const nomUtilisateur = cleanString(findFieldValue(item, allKeys, ['Utilisateur', 'utilisateur', 'USER', 'User'])) || 'Utilisateur inconnu';
+            const equipe = cleanString(findFieldValue(item, allKeys, ['Équipe', 'equipe', 'TEAM', 'Team'])) || 'Autres';
+            const code_pc = cleanString(findFieldValue(item, allKeys, ['Code PC', 'Code_PC', 'code_pc', 'CodePc']));
+            // PC en stock : ni matricule (celui du fichier, 9000…, est fictif) ni
+            // compte utilisateur. La fiche est identifiée par son seul code PC.
+            const enStock = estLibelleStock(equipe) || estLibelleStock(nomUtilisateur);
+
             // --- Matricule (id_n) : uniquement depuis une colonne matricule.
             // Plus de repli sur « la première valeur numérique de la ligne »
             // (id_local, année... pouvaient être pris pour un matricule et
@@ -326,7 +356,7 @@ export async function importMateriels(items, idNAuteur) {
             let id_n = null;
             let matriculeBrut = null;
             const matriculeKeys = ['N° Matricule', 'N°Matricule', 'Matricule', 'matricule', 'id_n', 'idN', 'Id_n', 'ID_N'];
-            for (const key of allKeys) {
+            for (const key of enStock ? [] : allKeys) {
                 if (!matriculeKeys.some(k => k.toLowerCase() === key.toLowerCase())) continue;
                 const value = item[key];
                 if (value === undefined || value === null || value === '') continue;
@@ -337,16 +367,10 @@ export async function importMateriels(items, idNAuteur) {
                     if (!isNaN(parsed) && parsed > 0) { id_n = parsed; break; }
                 }
             }
-            const ligneUtilisateur = item['Utilisateur'] || item.utilisateur || 'unknown';
             if (matriculeBrut !== null && !(Number.isInteger(id_n) && id_n > 0)) {
                 ignorer(i, ligneUtilisateur, `Matricule invalide : « ${matriculeBrut} ».`);
                 continue;
             }
-
-            // --- Utilisateur / équipe ---
-            const nomUtilisateur = cleanString(findFieldValue(item, allKeys, ['Utilisateur', 'utilisateur', 'USER', 'User'])) || 'Utilisateur inconnu';
-            const equipe = cleanString(findFieldValue(item, allKeys, ['equipe', 'TEAM', 'Team'])) || 'Autres';
-            const code_pc = cleanString(findFieldValue(item, allKeys, ['Code PC', 'Code_PC', 'code_pc', 'CodePc']));
 
             // --- Doublons et rapprochement ---
             // Avec matricule : un même matricule ne doit apparaître qu'une fois
@@ -355,12 +379,52 @@ export async function importMateriels(items, idNAuteur) {
             // code PC, sinon par nom + équipe, pour la mettre à jour au lieu de
             // créer un nouvel utilisateur à chaque ré-import.
             let posteRapproche = null;
-            if (id_n) {
+            const cleCode = code_pc ? cleCodePC(code_pc) : null;
+            const fichesDuCode = (cleCode && fichesParCode.get(cleCode)) || [];
+            if (enStock) {
+                if (!cleCode) {
+                    ignorer(i, ligneUtilisateur, 'PC en stock sans code PC : impossible de l\'identifier.');
+                    continue;
+                }
+                if (codesPCVus.has(cleCode)) {
+                    ignorer(i, ligneUtilisateur, `Code PC ${code_pc} en double dans le fichier (déjà présent ligne ${codesPCVus.get(cleCode) + 2}).`);
+                    continue;
+                }
+                // Un fichier ancien ne doit pas retirer son PC à quelqu'un :
+                // la mise en stock d'un PC affecté se fait depuis sa fiche.
+                const affectee = fichesDuCode.find(f => f.id_n !== null);
+                if (affectee) {
+                    ignorer(i, ligneUtilisateur, `Le PC ${code_pc} est affecté à ${affectee.id_n} - ${affectee.utilisateur} : il n'a pas été mis en stock. Utilisez « Réaffecter le PC » > « Mettre en stock ».`);
+                    continue;
+                }
+                if (fichesDuCode.length > 1) {
+                    ignorer(i, ligneUtilisateur, `Plusieurs fiches en stock portent le code PC ${code_pc} : supprimez le doublon.`);
+                    continue;
+                }
+                codesPCVus.set(cleCode, i);
+                posteRapproche = fichesDuCode[0] ?? null;
+            } else if (id_n) {
                 if (idNsVus.has(id_n)) {
                     ignorer(i, ligneUtilisateur, `Matricule ${id_n} en double dans le fichier (déjà présent ligne ${idNsVus.get(id_n) + 2}).`);
                     continue;
                 }
                 idNsVus.set(id_n, i);
+
+                // Le PC existe déjà sur une autre fiche (en stock ou chez un
+                // autre) : écrire ce code ici le créerait en double. Une fiche
+                // qui porte déjà ce code reste mise à jour normalement.
+                if (cleCode && !fichesDuCode.some(f => f.id_n === id_n)) {
+                    if (codesPCVus.has(cleCode)) {
+                        ignorer(i, ligneUtilisateur, `Code PC ${code_pc} en double dans le fichier (déjà présent ligne ${codesPCVus.get(cleCode) + 2}).`);
+                        continue;
+                    }
+                    if (fichesDuCode.length > 0) {
+                        const [autre] = fichesDuCode;
+                        ignorer(i, ligneUtilisateur, `Le PC ${code_pc} existe déjà (${autre.id_n === null ? 'en stock' : `affecté à ${autre.id_n} - ${autre.utilisateur}`}). Pour le donner à ${id_n} - ${nomUtilisateur}, utilisez « Réaffecter le PC ».`);
+                        continue;
+                    }
+                }
+                if (cleCode) codesPCVus.set(cleCode, i);
             } else {
                 const nomConnu = nomUtilisateur !== 'Utilisateur inconnu';
                 if (!code_pc && !nomConnu) {
@@ -374,7 +438,12 @@ export async function importMateriels(items, idNAuteur) {
                     ignorer(i, ligneUtilisateur, `${code_pc ? `Code PC ${code_pc}` : `${nomUtilisateur} (${equipe})`} en double dans le fichier (déjà présent ligne ${clesSansMatriculeVues.get(cleFichier) + 2}).`);
                     continue;
                 }
+                if (cleCode && codesPCVus.has(cleCode)) {
+                    ignorer(i, ligneUtilisateur, `Code PC ${code_pc} en double dans le fichier (déjà présent ligne ${codesPCVus.get(cleCode) + 2}).`);
+                    continue;
+                }
                 clesSansMatriculeVues.set(cleFichier, i);
+                if (cleCode) codesPCVus.set(cleCode, i);
 
                 const candidats = await prisma.materiels.findMany({
                     where: code_pc
@@ -485,8 +554,8 @@ export async function importMateriels(items, idNAuteur) {
 
             // --- Préparation des données (troncature pour respecter les limites @db.VarChar(n)) ---
             const data = {
-                utilisateur: truncate(nomUtilisateur, 255),
-                equipe: truncate(equipe, 200),
+                utilisateur: enStock ? LIBELLE_STOCK : truncate(nomUtilisateur, 255),
+                equipe: enStock ? LIBELLE_STOCK : truncate(equipe, 200),
                 caracteristiques,
                 id_n: id_n_valide,
                 date_pc: convertedDatePC,
@@ -504,8 +573,12 @@ export async function importMateriels(items, idNAuteur) {
                 commentaire,
                 id_marque: idMarque,
                 id_local: idLocal,
-                est_actif
+                est_actif: enStock ? false : est_actif
             };
+
+            if (enStock && nomUtilisateur !== 'Utilisateur inconnu' && !estLibelleStock(nomUtilisateur)) {
+                warnings.push({ index: i, utilisateur: ligneUtilisateur, error: `PC ${code_pc} enregistré en stock (équipe « ${equipe} ») : ${nomUtilisateur} ne lui est pas affecté.` });
+            }
 
             // L'écriture en base (create/update) est différée après la boucle
             // pour pouvoir grouper les créations en un seul aller-retour (cf. plus bas).
@@ -515,6 +588,7 @@ export async function importMateriels(items, idNAuteur) {
                 index: i,
                 utilisateur: ligneUtilisateur,
                 posteRapproche,
+                enStock,
                 data,
                 ecran: {
                     code_ecran: truncate(code_ecran, 200),
@@ -538,7 +612,7 @@ export async function importMateriels(items, idNAuteur) {
     // déjà existant (à mettre à jour) de celles à créer, puis crée toutes les
     // nouvelles lignes en un seul aller-retour au lieu d'un upsert par ligne.
     const idNsAVerifier = preparedRows
-        .filter(r => !r.posteRapproche)
+        .filter(r => !r.posteRapproche && !r.enStock)
         .map(r => r.data.id_n)
         .filter(id => id !== null && id !== undefined);
 
@@ -553,9 +627,12 @@ export async function importMateriels(items, idNAuteur) {
     const rowsACreer = [];
     const rowsAMettreAJour = [];
     const rowsRapprochees = [];
+    const rowsStockACreer = [];
     for (const row of preparedRows) {
         if (row.posteRapproche) {
             rowsRapprochees.push(row);
+        } else if (row.enStock) {
+            rowsStockACreer.push(row);
         } else if (row.data.id_n !== null && idNsExistants.has(row.data.id_n)) {
             rowsAMettreAJour.push(row);
         } else {
@@ -565,7 +642,7 @@ export async function importMateriels(items, idNAuteur) {
 
     // Une fiche créée sans état reçoit l'état par défaut, et sans système le
     // système déduit de son processeur.
-    for (const row of rowsACreer) {
+    for (const row of [...rowsACreer, ...rowsStockACreer]) {
         if (row.data.etat_pc === undefined) row.data.etat_pc = ETAT_PAR_DEFAUT;
         if (row.data.systeme === undefined) row.data.systeme = systemeDeduit(row.data);
     }
@@ -606,6 +683,21 @@ export async function importMateriels(items, idNAuteur) {
         }
     }
 
+    // PC en stock : créés un par un, car sans matricule createMany ne permet
+    // pas de retrouver leur id_materiels (affectation ouverte plus bas).
+    for (const row of rowsStockACreer) {
+        try {
+            row.posteCree = await prisma.materiels.create({
+                data: row.data,
+                select: { id_materiels: true }
+            });
+            successCount++;
+            stockCount++;
+        } catch (rowError) {
+            errors.push(erreurDeLigne(row, rowError));
+        }
+    }
+
     for (const row of rowsAMettreAJour) {
         try {
             // La ligne importée décrit un PC : un poste vide redevient un poste normal.
@@ -636,6 +728,7 @@ export async function importMateriels(items, idNAuteur) {
             });
             successCount++;
             updatedCount++;
+            if (row.enStock) stockCount++;
         } catch (rowError) {
             errors.push(erreurDeLigne(row, rowError));
         }
@@ -662,9 +755,9 @@ export async function importMateriels(items, idNAuteur) {
     // --- AFFECTATIONS & ÉCRANS ---
     // Une transaction par ligne : un conflit d'écran (code déjà sur un autre
     // poste) n'est qu'un avertissement et n'annule pas l'import de la fiche.
-    const warnings = [];
-    const idNsImportes = preparedRows.filter(r => !r.posteRapproche).map(r => r.data.id_n).filter(id => id !== null && id !== undefined);
-    const idsRapproches = preparedRows.filter(r => r.posteRapproche).map(r => r.posteRapproche.id_materiels);
+    const idDuPoste = (row) => (row.posteRapproche ?? row.posteCree)?.id_materiels;
+    const idNsImportes = preparedRows.filter(r => !idDuPoste(r)).map(r => r.data.id_n).filter(id => id !== null && id !== undefined);
+    const idsRapproches = preparedRows.map(idDuPoste).filter(Boolean);
     const postesImportes = idNsImportes.length > 0 || idsRapproches.length > 0
         ? await prisma.materiels.findMany({
             where: {
@@ -678,8 +771,8 @@ export async function importMateriels(items, idNAuteur) {
     const posteParId = new Map(postesImportes.map(m => [m.id_materiels, m]));
 
     for (const row of preparedRows) {
-        const poste = row.posteRapproche
-            ? posteParId.get(row.posteRapproche.id_materiels)
+        const poste = idDuPoste(row)
+            ? posteParId.get(idDuPoste(row))
             : (row.data.id_n !== null ? posteParIdN.get(row.data.id_n) : null);
         if (!poste) {
             if (row.ecran.code_ecran) {
@@ -696,7 +789,9 @@ export async function importMateriels(items, idNAuteur) {
                 if (!affectationExistante) {
                     await ouvrirAffectationInitiale(tx, poste, idNAuteur, 'Import Excel');
                 }
-                await rattacherEcranParCode(tx, poste.id_materiels, row.ecran, idNAuteur, 'Import Excel');
+                // L'écran d'une ligne « Stock » va en stock, pas sur le PC.
+                const placerEcran = row.enStock ? rangerEcranParCode : rattacherEcranParCode;
+                await placerEcran(tx, poste.id_materiels, row.ecran, idNAuteur, 'Import Excel');
             });
         } catch (ecranError) {
             warnings.push({ index: row.index, utilisateur: row.utilisateur, error: ecranError.message });
@@ -711,6 +806,9 @@ export async function importMateriels(items, idNAuteur) {
     } else {
         message = `${successCount}/${items.length} éléments importés avec succès (${userCreatedCount} utilisateurs, ${localCreatedCount} locaux)`;
     }
+    if (stockCount > 0) {
+        message += `, dont ${stockCount} PC en stock`;
+    }
     if (skipped.length > 0) {
         message += `, ${skipped.length} ligne(s) ignorée(s)`;
     }
@@ -721,6 +819,7 @@ export async function importMateriels(items, idNAuteur) {
             success: successCount,
             created: successCount - updatedCount,
             updated: updatedCount,
+            stock: stockCount,
             failed: errors.length,
             warnings: warnings.length,
             skipped: skipped.length

@@ -585,6 +585,42 @@ export const rattacherEcranParCode = async (tx, id_materiels, { code_ecran, mode
 };
 
 /**
+ * Range en stock l'écran portant ce code (ligne « Stock » de l'import Excel),
+ * en le créant s'il n'existe pas. Un écran en réparation ou réformé garde son
+ * statut ; un écran posé sur un autre poste n'est pas déplacé (409).
+ * id_materiels : le PC en stock de la même ligne, dont l'écran est détaché.
+ */
+export const rangerEcranParCode = async (tx, id_materiels, { code_ecran, modele, date_ecran }, auteurIdN, motif) => {
+    const code = code_ecran ? String(code_ecran).trim() : '';
+    if (!code) return null;
+
+    const ecran = await tx.ecran.findUnique({ where: { code_ecran: code } });
+    if (!ecran) {
+        return tx.ecran.create({
+            data: { code_ecran: code, modele: modele || null, date_ecran: date_ecran || null, statut: 'EN_STOCK' },
+        });
+    }
+
+    if (ecran.id_materiels && ecran.id_materiels !== id_materiels) {
+        const poste = await tx.materiels.findUnique({ where: { id_materiels: ecran.id_materiels }, select: { id_n: true, utilisateur: true } });
+        throw new AffectationError(
+            `L'écran ${code} est sur le poste de ${decrireBeneficiaire(poste?.id_n, poste?.utilisateur)} : il n'a pas été mis en stock. Utilisez « Déplacer l'écran ».`,
+            409
+        );
+    }
+
+    const maj = {};
+    if (modele) maj.modele = modele;
+    if (date_ecran) maj.date_ecran = date_ecran;
+    if (Object.keys(maj).length > 0) {
+        await tx.ecran.update({ where: { id_ecran: ecran.id_ecran }, data: maj });
+    }
+    return ecran.id_materiels
+        ? affecterEcran(tx, { id_ecran: ecran.id_ecran, id_materiels: null, statut: 'EN_STOCK', motif }, auteurIdN)
+        : ecran;
+};
+
+/**
  * Ouvre l'affectation PC initiale d'un poste qui vient d'être créé.
  */
 export const ouvrirAffectationInitiale = async (tx, materiel, auteurIdN, motif = 'Création') => {
