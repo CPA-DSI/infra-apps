@@ -2,7 +2,7 @@
 // détaillés sont dans les autres onglets de la page (Home.js).
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { FaCheck, FaSyncAlt } from 'react-icons/fa';
+import { FaCheck, FaClock, FaExclamationTriangle, FaSyncAlt, FaTicketAlt, FaUserSlash } from 'react-icons/fa';
 import {
   fetchDocuments, fetchEtatParc, fetchProduits, getDailyEmailConfig, getMonthlyEmailConfig, getTickets, getWeeklyEmailConfig,
 } from '../../services/api';
@@ -37,10 +37,11 @@ const boiteEnvoiPrete = async () => {
 
 const tableau = (valeur) => (Array.isArray(valeur) ? valeur : null);
 
-const Indicateur = ({ valeur, libelle, vers, tone }) => (
+const Indicateur = ({ valeur, libelle, vers, tone, Icone }) => (
   <Link to={vers} className={`syn-indicateur ${tone && valeur > 0 ? toneClass(tone) : ''}`.trim()}>
     <span className="syn-indicateur-valeur">{valeur === 0 ? 'Aucun' : valeur ?? '—'}</span>{' '}
     <span className="syn-indicateur-libelle">{libelle}</span>
+    <Icone className="syn-indicateur-icone" aria-hidden="true" />
   </Link>
 );
 
@@ -58,7 +59,17 @@ const LigneSuivi = ({ titre, detail, nombre, vers, tone }) => (
 const EXEMPLES_MAX = 3;
 const exemples = (noms) => noms.slice(0, EXEMPLES_MAX).join(', ') + (noms.length > EXEMPLES_MAX ? '…' : '');
 const nomPoste = (p) => p.code_pc || p.utilisateur || `Fiche ${p.id_materiels}`;
-const nomEcheance = (d) => `${d.nom_fichier} (${etatEcheance(d.date_echeance).texte.toLowerCase()})`;
+const sansExtension = (nomFichier) => nomFichier.replace(/\.[a-z0-9]{2,4}$/i, '');
+
+// « 12 épuisés : Souris USB, Câble HDMI… »
+const detailStock = (produits) => {
+  const epuises = produits.filter((p) => (p.quantite_en_stock ?? 0) <= 0).length;
+  const noms = exemples(produits.map((p) => p.nom_produit));
+  return epuises ? `${epuises} ${accorder(epuises, 'épuisé', 'épuisés')} : ${noms}` : noms;
+};
+
+// La plus proche seulement : les autres sont dans le lien
+const detailEcheances = ([proche]) => `${sansExtension(proche.nom_fichier)}, ${etatEcheance(proche.date_echeance).texte.toLowerCase()}`;
 
 // Une échéance à une semaine ou dépassée empêche « Rien d'urgent »
 const ECHEANCE_URGENTE_JOURS = 7;
@@ -147,9 +158,9 @@ const HomeSynthese = () => {
     && !echeances.some((d) => joursAvantEcheance(d.date_echeance) <= ECHEANCE_URGENTE_JOURS);
 
   const suiviParc = [
-    stockBas?.length > 0 && { titre: 'Produits à commander', noms: stockBas.map((p) => p.nom_produit), vers: '/ProduitLocaux', tone: 'warning' },
-    echeances.length > 0 && { titre: 'Échéances sous 60 jours', noms: echeances.map(nomEcheance), vers: '/Documents?echeances=1', tone: 'warning' },
-    aRemplacer.length > 0 && { titre: 'PC à remplacer', noms: aRemplacer.map(nomPoste), vers: '/Home?onglet=parc', tone: 'info' },
+    stockBas?.length > 0 && { titre: 'Produits à commander', nombre: stockBas.length, detail: detailStock(stockBas), vers: '/ProduitLocaux', tone: 'warning' },
+    echeances.length > 0 && { titre: 'Échéances sous 60 jours', nombre: echeances.length, detail: detailEcheances(echeances), vers: '/Documents?echeances=1', tone: 'warning' },
+    aRemplacer.length > 0 && { titre: 'PC à remplacer', nombre: aRemplacer.length, detail: exemples(aRemplacer.map(nomPoste)), vers: '/Home?onglet=parc', tone: 'info' },
   ].filter(Boolean);
 
   const travauxDeFond = [
@@ -224,13 +235,13 @@ const HomeSynthese = () => {
             </div>
           ) : (
             <div className="syn-indicateurs">
-              <Indicateur valeur={enRetard} tone="danger" vers="/Tickets?suivi=EN_RETARD"
+              <Indicateur valeur={enRetard} tone="danger" Icone={FaExclamationTriangle} vers="/Tickets?suivi=EN_RETARD"
                 libelle={accorder(enRetard, 'ticket hors délai', 'tickets hors délai')} />
-              <Indicateur valeur={aujourdhui} tone="warning" vers="/Tickets?suivi=AUJOURDHUI"
+              <Indicateur valeur={aujourdhui} tone="warning" Icone={FaClock} vers="/Tickets?suivi=AUJOURDHUI"
                 libelle={accorder(aujourdhui, "ticket à finir aujourd'hui", "tickets à finir aujourd'hui")} />
-              <Indicateur valeur={sansTechnicien} tone="info" vers="/Tickets?suivi=NON_ASSIGNES"
+              <Indicateur valeur={sansTechnicien} tone="info" Icone={FaUserSlash} vers="/Tickets?suivi=NON_ASSIGNES"
                 libelle={accorder(sansTechnicien, 'ticket sans technicien', 'tickets sans technicien')} />
-              <Indicateur valeur={ouverts} vers="/Tickets?suivi=OUVERTS"
+              <Indicateur valeur={ouverts} Icone={FaTicketAlt} vers="/Tickets?suivi=OUVERTS"
                 libelle={accorder(ouverts, 'ticket ouvert', 'tickets ouverts')} />
             </div>
           )}
@@ -255,7 +266,7 @@ const HomeSynthese = () => {
                   <ul className="syn-lignes">
                     {datees.slice(0, ECHEANCES_A_VENIR).map((d) => (
                       <li key={d.id}>
-                        <span>{d.nom_fichier}</span>
+                        <span>{sansExtension(d.nom_fichier)}</span>
                         <span className="syn-detail">{etatEcheance(d.date_echeance).texte.toLowerCase()}</span>
                       </li>
                     ))}
@@ -279,7 +290,7 @@ const HomeSynthese = () => {
                     <p className="syn-vide">{incomplet ? 'Données incomplètes.' : 'Rien à signaler.'}</p>
                   )}
                   <ul className="syn-lignes">
-                    {suiviParc.map(({ noms, ...l }) => <LigneSuivi key={l.titre} {...l} nombre={noms.length} detail={exemples(noms)} />)}
+                    {suiviParc.map((l) => <LigneSuivi key={l.titre} {...l} />)}
                   </ul>
                 </section>
               </div>

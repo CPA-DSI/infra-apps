@@ -5,9 +5,9 @@ import { Link } from 'react-router-dom';
 import { PRIORITY_CONFIG } from '../Tickets/ticketConfig';
 import { toneClass } from '../../utils/tones';
 import { comparerDelais, etatDelai } from '../../utils/delais';
-import { filtrerSuivi } from '../../utils/suiviTickets';
+import { estAFinirAujourdhui, filtrerSuivi } from '../../utils/suiviTickets';
 
-const LIGNES_TICKETS = 6;
+const LIGNES_TICKETS = 8;
 
 const FILTRES = [
   { suivi: 'OUVERTS', libelle: 'Tous', vide: 'Aucun ticket ouvert.' },
@@ -20,17 +20,24 @@ const nomTechnicien = (t, idN) => {
   return t.assigneA?.materiel?.utilisateur || t.nomAssigne || `N° ${t.idAssigne}`;
 };
 
+// Repère de couleur au bord de la ligne ; le badge du délai dit la même chose en texte
+const classeUrgence = (t, delai) => {
+  if (delai?.tone === 'danger') return 'syn-ticket--retard';
+  return estAFinirAujourdhui(t) ? 'syn-ticket--aujourdhui' : '';
+};
+
 const LigneTicket = ({ ticket: t, idN, onPrendre, onResoudre }) => {
   const priorite = PRIORITY_CONFIG[t.priorite] || PRIORITY_CONFIG.MOYENNE;
   const delai = etatDelai(t);
   return (
-    <li className="syn-ticket">
+    <li className={`syn-ticket ${classeUrgence(t, delai)}`.trim()}>
       <span className="syn-ticket-texte">
         <Link to={`/Tickets?ticket=${t.idTicket}`}>{t.titre}</Link>
         <span className="syn-detail">
-          {[t.demandeur?.materiel?.utilisateur || t.nomDemandeur || 'Demandeur inconnu', t.materiels?.code_pc].filter(Boolean).join(' · ')}
+          {[t.demandeur?.materiel?.utilisateur || t.nomDemandeur || 'Demandeur inconnu', t.materiels?.code_pc, t.materiels?.local?.nom_local].filter(Boolean).join(' · ')}
         </span>
       </span>
+      <span className="syn-ticket-description" title={t.description}>{t.description}</span>
       <span className="syn-ticket-etat">
         <span className={`syn-badge tone-chip ${toneClass(priorite.tone)}`}>{priorite.label}</span>
         {delai && <span className={`syn-badge tone-chip ${toneClass(delai.tone)}`}>{delai.texte}</span>}

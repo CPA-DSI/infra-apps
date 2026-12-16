@@ -20,13 +20,12 @@ export const activiteSemaine = (tickets, aujourdhui = dayjs()) => {
   }).filter(({ crees, resolus }, i) => i < 5 || crees + resolus > 0);
 };
 
-const Barre = ({ nombre, max, serie }) => (
+// Un jour passé sans ticket affiche 0 ; un jour à venir reste vide
+const Barre = ({ nombre, max, serie, aVenir }) => (
   <span className="act-serie">
+    {!aVenir && <span className="act-valeur">{nombre}</span>}
     {nombre > 0 && (
-      <>
-        <span className="act-valeur">{nombre}</span>
-        <span className={`act-barre act-barre--${serie}`} style={{ height: Math.max(4, (nombre / max) * HAUTEUR_MAX_PX) }} />
-      </>
+      <span className={`act-barre act-barre--${serie}`} style={{ height: Math.max(4, (nombre / max) * HAUTEUR_MAX_PX) }} />
     )}
   </span>
 );
@@ -59,8 +58,8 @@ const ActiviteSemaine = ({ tickets }) => {
             <li key={nom} title={detail}>
               <span className="visually-hidden">{detail}</span>
               <span className="act-barres" aria-hidden="true">
-                <Barre nombre={crees} max={max} serie="crees" />
-                <Barre nombre={resolus} max={max} serie="resolus" />
+                <Barre nombre={crees} max={max} serie="crees" aVenir={aVenir} />
+                <Barre nombre={resolus} max={max} serie="resolus" aVenir={aVenir} />
               </span>
               <span className="act-nom" aria-hidden="true">{nom.slice(0, 3)}</span>
             </li>

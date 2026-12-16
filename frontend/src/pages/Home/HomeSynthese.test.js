@@ -15,7 +15,7 @@ vi.mock('../../services/api', () => ({
 
 const dans = (heures) => new Date(Date.now() + heures * 3600 * 1000).toISOString();
 const ticket = (id, heures, extra = {}) => ({
-  idTicket: id, titre: `Ticket ${id}`, statut: 'EN_COURS', priorite: 'HAUTE', dateLimite: dans(heures), idAssigne: 1, nomDemandeur: `Demandeur ${id}`, ...extra,
+  idTicket: id, titre: `Ticket ${id}`, statut: 'EN_COURS', priorite: 'HAUTE', dateLimite: dans(heures), idAssigne: 1, nomDemandeur: `Demandeur ${id}`, description: `Panne ${id}`, ...extra,
 });
 
 const titres = () => screen.getAllByRole('link', { name: /^Ticket \d/ }).map((l) => l.textContent);
@@ -64,7 +64,8 @@ test('titre, indicateurs et tickets ouverts du plus en retard au moins urgent', 
   expect(screen.getByRole('link', { name: '1 ticket sans technicien' })).toHaveAttribute('href', '/Tickets?suivi=NON_ASSIGNES');
   expect(screen.getByRole('link', { name: '4 tickets ouverts' })).toHaveAttribute('href', '/Tickets?suivi=OUVERTS');
   expect(titres()).toEqual(['Ticket 2', 'Ticket 3', 'Ticket 5', 'Ticket 1']);
-  expect(screen.getByRole('link', { name: 'Produits à commander' }).closest('li')).toHaveTextContent('Souris1');
+  expect(screen.getByText('Panne 3')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Produits à commander' }).closest('li')).toHaveTextContent('1 épuisé : Souris1');
   expect(screen.getByRole('link', { name: 'PC à remplacer' }).closest('li')).toHaveTextContent('PC-71');
   expect(screen.queryByRole('link', { name: /Échéances/ })).not.toBeInTheDocument();
 });
@@ -117,7 +118,7 @@ test('rien d\'urgent : bandeau, échéances lointaines et travaux de fond, ticke
 });
 
 test.each([
-  ['un contrat échu', () => fetchDocuments.mockResolvedValue([{ id: 1, nom_fichier: 'Contrat', date_echeance: '2026-12-10' }])],
+  ['un contrat échu', () => fetchDocuments.mockResolvedValue([{ id: 1, nom_fichier: 'Contrat.pdf', date_echeance: '2026-12-10' }])],
   ['une source en panne', () => fetchDocuments.mockRejectedValue(new Error('panne'))],
 ])('pas de « Rien d\'urgent » avec %s', async (_cas, preparer) => {
   getTickets.mockResolvedValue([]);
