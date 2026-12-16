@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import Materiels from './Materiels';
 import { useAuth } from '../../contexts/AuthContext';
 import { apiClient } from '../../services/api';
@@ -51,6 +51,23 @@ describe('Materiels : droits de l\'interface', () => {
     expect(win10).toHaveTextContent('Windows 10');
     expect(win10.className).toContain('tone--warning');
     expect(screen.getByTitle('Windows 11').className).toContain('tone--success');
+  });
+
+  test('le stock reste en fin de tableau, quel que soit le tri', async () => {
+    useAuth.mockReturnValue({ user: { role: 'IT_ADMIN', id_n: 10 } });
+    apiClient.get.mockResolvedValue({
+      data: [{ id_materiels: 3, id_n: null, utilisateur: 'Stock', equipe: 'Stock', caracteristiques: 'Config-Stock' }, ...POSTES],
+    });
+    render(<Materiels />);
+    await screen.findByText('Config-Stock');
+    const ordre = () => screen.getAllByText(/^Config-/).map((e) => e.textContent);
+
+    expect(ordre()).toEqual(['Config-Alice', 'Config-Bob', 'Config-Stock']);
+    const equipe = screen.getByText('Équipe');
+    fireEvent.click(equipe);
+    expect(ordre()).toEqual(['Config-Alice', 'Config-Bob', 'Config-Stock']);
+    fireEvent.click(equipe);
+    expect(ordre()).toEqual(['Config-Bob', 'Config-Alice', 'Config-Stock']);
   });
 
   test('USER ne voit que son poste, sans bouton de gestion', async () => {

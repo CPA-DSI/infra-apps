@@ -17,6 +17,7 @@ import HistoriqueModal from './HistoriqueModal';
 import EcransModal from './EcransModal';
 import CorbeilleModal from './CorbeilleModal';
 import EtiquettesModal from './EtiquettesModal';
+import { estEnStock, stockEnDernier, trierMateriels } from './triMateriels';
 import SearchableSelect from '../../components/SearchableSelect/SearchableSelect';
 import DateRangeFilter, { EMPTY_RANGE, isRangeActive, matchesDateRange } from '../../components/DateRangeFilter/DateRangeFilter';
 import PageHeader from '../../components/PageHeader/PageHeader';
@@ -39,7 +40,7 @@ const STATUTS = ['Affecté', 'Stock', 'Sans poste'];
 
 const getStatut = (materiel) => {
     if (isSansPoste(materiel)) return 'Sans poste';
-    if (materiel.id_n == null) return 'Stock';
+    if (estEnStock(materiel)) return 'Stock';
     return 'Affecté';
 };
 
@@ -233,8 +234,9 @@ const materielsHorsEtat = useMemo(() => {
     });
 }, [materiels, searchTerm, filterEquipe, filterNomLocal, filterMarque, filterPeriode, voitToutLeParc, userIdN]);
 
+// Stock à la fin : tableau, export et étiquettes suivent cet ordre
 const filteredMateriels = useMemo(
-    () => materielsHorsEtat.filter(m => matchesStatut(m, filterStatut) && matchesEtat(m, filterEtat)),
+    () => stockEnDernier(materielsHorsEtat.filter(m => matchesStatut(m, filterStatut) && matchesEtat(m, filterEtat))),
     [materielsHorsEtat, filterStatut, filterEtat]
 );
 
@@ -370,12 +372,12 @@ const columns = useMemo(() => [
     // Largeurs : colonnes courtes fixes (grow 0), assez larges pour une date
     // complète et un badge sur une ligne ; l'espace restant va surtout aux
     // Caractéristiques, puis à l'Utilisateur et à l'Équipe.
-    { name: 'N°', selector: row => row.id_n, sortable: true, width: '70px', grow: 0, cell: row => (
+    { name: 'N°', selector: row => row.id_n, sortable: true, width: '62px', grow: 0, cell: row => (
         row.id_n == null
             ? <span className="badge bg-secondary" title="Poste en stock">Stock</span>
             : row.id_n
     ) },
-    { name: 'Utilisateur', selector: row => row.utilisateur, sortable: true, minWidth: '120px', grow: 1, cell: row => (
+    { name: 'Utilisateur', selector: row => row.utilisateur, sortable: true, minWidth: '116px', grow: 1, cell: row => (
         <div>
             <div>{row.utilisateur}</div>
             {isSansPoste(row) ? (
@@ -385,14 +387,14 @@ const columns = useMemo(() => [
             )}
         </div>
     ) },
-    { name: 'Équipe', selector: row => row.equipe, sortable: true, minWidth: '140px', grow: 1, wrap: true },
+    { name: 'Équipe', selector: row => row.equipe, sortable: true, minWidth: '110px', grow: 1, wrap: true },
     { name: 'Date PC', selector: row => row.date_pc, sortable: true, width: '100px', grow: 0, cell: row => formatDate(row.date_pc) },
     { name: 'Date Écran', selector: row => row.date_ecran, sortable: true, width: '115px', grow: 0, cell: row => formatDate(row.date_ecran) },
     { name: 'Marque', cell: renderMarque, ignoreRowClick: true, allowOverflow: true, button: true, sortable: true, width: '80px', grow: 0 },
-    { name: 'Caractéristiques', selector: row => row.caracteristiques, minWidth: '195px', grow: 4, wrap: true },
+    { name: 'Caractéristiques', selector: row => row.caracteristiques, minWidth: '165px', grow: 4, wrap: true },
     { name: 'État', selector: row => row.etat_pc, sortable: true, width: '120px', grow: 0, center: true, cell: renderStatus },
     { name: 'Système', selector: row => row.systeme || '', sortable: true, width: '130px', grow: 0, center: true, cell: renderSysteme },
-    { name: 'Local(s)', selector: row => row.nom_local || 'Non attribué', sortable: true, minWidth: '90px', grow: 0, wrap: true },
+    { name: 'Local(s)', selector: row => row.nom_local || 'Non attribué', sortable: true, minWidth: '106px', grow: 0.5, wrap: true },
     { id: ACTIONS_COLUMN_ID, name: 'Actions', cell: renderActions, ignoreRowClick: true, allowOverflow: true, button: true, width: '150px', grow: 0, center: true },
 ], [formatDate, renderMarque, renderStatus, renderSysteme, renderActions]);
 
@@ -765,6 +767,7 @@ return (
                         <DataTable
                             columns={columns}
                             data={filteredMateriels}
+                            sortFunction={trierMateriels}
                             pagination
                             paginationPerPage={10}
                             paginationRowsPerPageOptions={[10, 25, 50, 100]}
