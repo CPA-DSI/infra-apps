@@ -2,19 +2,21 @@
 // détaillés sont dans les autres onglets de la page (Home.js).
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { FaSyncAlt } from 'react-icons/fa';
+import { FaCheck, FaSyncAlt } from 'react-icons/fa';
 import {
   fetchDocuments, fetchEtatParc, fetchProduits, getDailyEmailConfig, getMonthlyEmailConfig, getTickets, getWeeklyEmailConfig,
 } from '../../services/api';
-import { PRIORITY_CONFIG } from '../Tickets/ticketConfig';
+import { useAuth } from '../../contexts/AuthContext';
+import AssignTicketModal from '../Tickets/AssignTicketModal';
+import CloseTicketModal from '../Tickets/CloseTicketModal';
 import { toneClass } from '../../utils/tones';
-import { comparerDelais, comparerEcheances, echeanceAnnoncee, estEnRetard, etatDelai, etatEcheance } from '../../utils/delais';
-import { cheminPoste } from '../../utils/liensFiches';
+import { comparerEcheances, echeanceAnnoncee, etatEcheance, joursAvantEcheance } from '../../utils/delais';
+import { filtrerSuivi } from '../../utils/suiviTickets';
+import ActiviteSemaine from './ActiviteSemaine';
+import TicketsAccueil from './TicketsAccueil';
 import MiseEnRoute, { enregistrerChoix, etapesMiseEnRoute, lireChoix } from './MiseEnRoute';
 import './HomeSynthese.css';
 
-const LIGNES_TICKETS = 6;
-const LIGNES_PAR_LISTE = 4;
 const ACTUALISATION_MS = 5 * 60 * 1000;
 
 // Même règle que le serveur (backend-Prisma/constants/seuilsAlerte.js)
@@ -36,72 +38,50 @@ const boiteEnvoiPrete = async () => {
 const tableau = (valeur) => (Array.isArray(valeur) ? valeur : null);
 
 const Indicateur = ({ valeur, libelle, vers, tone }) => (
-  <Link to={vers} className={`syn-indicateur ${valeur > 0 ? toneClass(tone) : ''}`.trim()}>
+  <Link to={vers} className={`syn-indicateur ${tone && valeur > 0 ? toneClass(tone) : ''}`.trim()}>
     <span className="syn-indicateur-valeur">{valeur === 0 ? 'Aucun' : valeur ?? '—'}</span>{' '}
     <span className="syn-indicateur-libelle">{libelle}</span>
   </Link>
 );
 
-/** Liste courte : titre, nombre total et lien « Tout voir ». elements = null : non chargés. */
-const Liste = ({ titre, elements, vers, vide, rendu }) => (
-  <div className="syn-liste">
-    <div className="syn-liste-entete">
-      <h3 className="syn-liste-titre">{titre}{elements ? ` (${elements.length})` : ''}</h3>
-      {elements?.length > 0 && <Link to={vers} aria-label={`${titre} : tout voir`}>Tout voir</Link>}
-    </div>
-    {!elements && <p className="syn-vide">Données indisponibles.</p>}
-    {elements?.length === 0 && <p className="syn-vide">{vide}</p>}
-    {elements?.length > 0 && <ul className="syn-lignes">{elements.slice(0, LIGNES_PAR_LISTE).map(rendu)}</ul>}
-  </div>
-);
-
-const lignePoste = (p) => (
-  <li key={p.id_materiels}>
-    <Link to={cheminPoste(p)}>{p.code_pc || `Fiche ${p.id_materiels}`}</Link>
-    <span className="syn-detail">{p.utilisateur}</span>
-  </li>
-);
-
-const ligneProduit = (p) => (
-  <li key={p.id_produit}>
-    <span>{p.nom_produit}</span>
-    <span className="syn-detail">
-      {(p.quantite_en_stock ?? 0) <= 0 ? 'épuisé' : `${p.quantite_en_stock} en stock`}, seuil {p.seuil_alerte}
+/** Ligne d'un bloc de suivi : libellé cliquable, exemples dessous, nombre à droite. */
+const LigneSuivi = ({ titre, detail, nombre, vers, tone }) => (
+  <li>
+    <span className="syn-ticket-texte">
+      <Link to={vers}>{titre}</Link>
+      {detail && <span className="syn-detail">{detail}</span>}
     </span>
+    <span className={tone ? `syn-badge tone-chip ${toneClass(tone)}` : 'syn-nombre'}>{nombre}</span>
   </li>
 );
 
-const ligneEcheance = (d) => (
-  <li key={d.id}>
-    <span>{d.nom_fichier}</span>
-    <span className="syn-detail">{etatEcheance(d.date_echeance).texte.toLowerCase()}</span>
-  </li>
-);
+const EXEMPLES_MAX = 3;
+const exemples = (noms) => noms.slice(0, EXEMPLES_MAX).join(', ') + (noms.length > EXEMPLES_MAX ? '…' : '');
+const nomPoste = (p) => p.code_pc || p.utilisateur || `Fiche ${p.id_materiels}`;
+const nomEcheance = (d) => `${d.nom_fichier} (${etatEcheance(d.date_echeance).texte.toLowerCase()})`;
 
-const ligneTicket = (t) => {
-  const priorite = PRIORITY_CONFIG[t.priorite] || PRIORITY_CONFIG.MOYENNE;
-  const delai = etatDelai(t);
-  return (
-    <li key={t.idTicket} className="syn-ticket">
-      <span className="syn-ticket-texte">
-        <Link to={`/Tickets?ticket=${t.idTicket}`}>{t.titre}</Link>
-        <span className="syn-detail">
-          {t.demandeur?.materiel?.utilisateur || t.nomDemandeur || 'Demandeur inconnu'}
-          {!t.idAssigne && ' · non assigné'}
-        </span>
-      </span>
-      <span className={`syn-badge tone-chip ${toneClass(priorite.tone)}`}>{priorite.label}</span>
-      {delai && <span className={`syn-badge syn-badge--delai tone-chip ${toneClass(delai.tone)}`}>{delai.texte}</span>}
-    </li>
-  );
+// Une échéance à une semaine ou dépassée empêche « Rien d'urgent »
+const ECHEANCE_URGENTE_JOURS = 7;
+const ECHEANCES_A_VENIR = 3;
+
+const titrePage = ({ baseVide, calme, enRetard, aujourdhui, sansTechnicien }) => {
+  if (baseVide) return 'Bienvenue, préparons votre parc';
+  if (calme) return 'Bonjour';
+  if (enRetard) return `${enRetard} ${accorder(enRetard, 'ticket', 'tickets')} hors délai à traiter`;
+  if (aujourdhui) return `${aujourdhui} ${accorder(aujourdhui, 'ticket', 'tickets')} à finir aujourd'hui`;
+  if (sansTechnicien) return `${sansTechnicien} ${accorder(sansTechnicien, 'ticket', 'tickets')} à prendre en charge`;
+  return 'Bonjour, voici ce qui demande votre attention';
 };
 
 const HomeSynthese = () => {
+  const { user } = useAuth();
   const [donnees, setDonnees] = useState(null);
   const [chargement, setChargement] = useState(true);
   const [majA, setMajA] = useState(null);
   const [emailPret, setEmailPret] = useState(undefined);
   const [choix, setChoix] = useState(lireChoix);
+  // Ticket en cours de prise en charge ou de clôture : { action: 'prendre' | 'resoudre', ticket }
+  const [actionTicket, setActionTicket] = useState(null);
 
   const charger = useCallback(async () => {
     setChargement(true);
@@ -142,37 +122,77 @@ const HomeSynthese = () => {
   };
 
   const tickets = tableau(donnees?.tickets);
-  const ouverts = tickets?.filter((t) => t.statut !== 'RESOLU').sort(comparerDelais);
-  const enRetard = tickets?.filter((t) => estEnRetard(t)).length;
-  const nouveaux = tickets?.filter((t) => t.statut === 'NOUVEAU').length;
+  const compter = (suivi) => tickets && filtrerSuivi(tickets, suivi).length;
+  const enRetard = compter('EN_RETARD');
+  const aujourdhui = compter('AUJOURDHUI');
+  const sansTechnicien = compter('NON_ASSIGNES');
+  const ouverts = compter('OUVERTS');
   const stockBas = tableau(donnees?.produits)?.filter(estSousSeuil)
     .sort((a, b) => (a.quantite_en_stock ?? 0) - (b.quantite_en_stock ?? 0));
-  const postes = (priorite) => tableau(donnees?.parc?.postes)?.filter((p) => p.priorite === priorite);
-  const aRemplacer = postes('remplacer')?.length;
-  const echeances = tableau(donnees?.documents)?.filter((d) => echeanceAnnoncee(d)).sort(comparerEcheances);
-  const nbPostes = tableau(donnees?.parc?.postes)?.length;
+  const postes = tableau(donnees?.parc?.postes);
+  const postesA = (priorite) => postes?.filter((p) => p.priorite === priorite) ?? [];
+  const aRemplacer = postesA('remplacer');
+  const datees = tableau(donnees?.documents)?.filter((d) => d.date_echeance).sort(comparerEcheances);
+  const echeances = datees?.filter((d) => echeanceAnnoncee(d)) ?? [];
+  const nbPostes = postes?.length;
   const nbProduits = tableau(donnees?.produits)?.length;
   const baseVide = [nbPostes, nbProduits, tickets?.length, tableau(donnees?.documents)?.length].every((n) => n === 0);
   const etapes = etapesMiseEnRoute({ nbPostes, nbProduits, emailPret, etiquettesFaites: choix.etiquettes });
   // Une étape à l'état inconnu (panne) ne fait pas réapparaître la mise en route
   const aPreparer = !choix.masquee && etapes.some((e) => e.faite === false);
   const incomplet = donnees && Object.values(donnees).some((valeur) => valeur === null);
+  // « Rien d'urgent » ne s'affirme que si toutes les données ont été lues
+  const calme = Boolean(donnees) && !baseVide && !incomplet
+    && enRetard + aujourdhui + sansTechnicien + stockBas.length === 0
+    && !echeances.some((d) => joursAvantEcheance(d.date_echeance) <= ECHEANCE_URGENTE_JOURS);
+
+  const suiviParc = [
+    stockBas?.length > 0 && { titre: 'Produits à commander', noms: stockBas.map((p) => p.nom_produit), vers: '/ProduitLocaux', tone: 'warning' },
+    echeances.length > 0 && { titre: 'Échéances sous 60 jours', noms: echeances.map(nomEcheance), vers: '/Documents?echeances=1', tone: 'warning' },
+    aRemplacer.length > 0 && { titre: 'PC à remplacer', noms: aRemplacer.map(nomPoste), vers: '/Home?onglet=parc', tone: 'info' },
+  ].filter(Boolean);
+
+  const travauxDeFond = [
+    { titre: 'PC à remplacer', nombre: aRemplacer.length, vers: '/Home?onglet=parc' },
+    { titre: 'PC à passer sous Windows 11', nombre: postesA('migrer_win11').length, vers: '/Home?onglet=parc' },
+    { titre: 'PC à remplacer ensuite', nombre: postesA('remplacer_ensuite').length, vers: '/Home?onglet=parc' },
+    { titre: 'PC sans code, donc sans étiquette', nombre: postes?.filter((p) => !p.code_pc?.trim()).length, vers: '/Materiels?etiquettes=1' },
+  ].filter(({ nombre }) => nombre > 0);
+
+  const listeTickets = (titre) => (
+    <TicketsAccueil
+      titre={titre}
+      tickets={tickets}
+      idN={user?.id_n}
+      onPrendre={(ticket) => setActionTicket({ action: 'prendre', ticket })}
+      onResoudre={(ticket) => setActionTicket({ action: 'resoudre', ticket })}
+    />
+  );
 
   return (
     <section className="syn" aria-labelledby="syn-titre">
       <header className="syn-entete">
         <div>
           <h1 id="syn-titre" className="syn-titre">
-            {baseVide ? 'Bienvenue, préparons votre parc' : 'Bonjour, voici ce qui demande votre attention'}
+            {titrePage({ baseVide, calme, enRetard, aujourdhui, sansTechnicien })}
           </h1>
           <p className="syn-date">
             {new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
             {majA && `, mis à jour à ${majA.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`}
           </p>
         </div>
+        <div className="syn-actions">
+        {donnees && !baseVide && (
+          <>
+            <Link to="/Materiels?importer=1" className="mer-bouton syn-action-import">Importer des matériels</Link>
+            <Link to="/HistoriqueInterventions" state={{ nouvelleIntervention: {} }} className="mer-bouton">Nouvelle intervention</Link>
+            <Link to="/Tickets?nouveau=1" className="mer-bouton mer-bouton--principal">Nouveau ticket</Link>
+          </>
+        )}
         <button type="button" className="btn-refresh" onClick={charger} disabled={chargement} title="Rafraîchir" aria-label="Rafraîchir">
           <FaSyncAlt aria-hidden="true" />
         </button>
+        </div>
       </header>
 
       {!donnees ? <p className="syn-vide" role="status">Chargement…</p> : (
@@ -191,15 +211,29 @@ const HomeSynthese = () => {
               </aside>
             </div>
           ) : (<>
-          <div className="syn-indicateurs">
-            <Indicateur valeur={enRetard} tone="danger" vers="/Tickets?suivi=EN_RETARD"
-              libelle={accorder(enRetard, 'ticket hors délai', 'tickets hors délai')} />
-            <Indicateur valeur={nouveaux} tone="info" vers="/Tickets?statut=NOUVEAU"
-              libelle={accorder(nouveaux, 'nouveau ticket', 'nouveaux tickets')} />
-            <Indicateur valeur={aRemplacer} tone="warning" vers="/Home?onglet=parc" libelle="PC à remplacer" />
-            <Indicateur valeur={stockBas?.length} tone="warning" vers="/ProduitLocaux"
-              libelle={accorder(stockBas?.length, 'produit à commander', 'produits à commander')} />
-          </div>
+          {calme ? (
+            <div className="syn-calme" role="status">
+              <span className="syn-calme-icone" aria-hidden="true"><FaCheck /></span>
+              <div>
+                <h2 className="syn-calme-titre">Rien d&apos;urgent</h2>
+                <p>
+                  Aucun ticket hors délai, à finir aujourd&apos;hui ou sans technicien, aucun produit sous son seuil,
+                  aucune échéance dans les {ECHEANCE_URGENTE_JOURS} jours.
+                </p>
+              </div>
+            </div>
+          ) : (
+            <div className="syn-indicateurs">
+              <Indicateur valeur={enRetard} tone="danger" vers="/Tickets?suivi=EN_RETARD"
+                libelle={accorder(enRetard, 'ticket hors délai', 'tickets hors délai')} />
+              <Indicateur valeur={aujourdhui} tone="warning" vers="/Tickets?suivi=AUJOURDHUI"
+                libelle={accorder(aujourdhui, "ticket à finir aujourd'hui", "tickets à finir aujourd'hui")} />
+              <Indicateur valeur={sansTechnicien} tone="info" vers="/Tickets?suivi=NON_ASSIGNES"
+                libelle={accorder(sansTechnicien, 'ticket sans technicien', 'tickets sans technicien')} />
+              <Indicateur valeur={ouverts} vers="/Tickets?suivi=OUVERTS"
+                libelle={accorder(ouverts, 'ticket ouvert', 'tickets ouverts')} />
+            </div>
+          )}
 
           {aPreparer && (
             <MiseEnRoute
@@ -210,33 +244,67 @@ const HomeSynthese = () => {
             />
           )}
 
-          <div className="syn-colonnes">
-            <div className="syn-carte">
-              <div className="syn-liste-entete">
-                <h2 className="syn-carte-titre">À traiter en premier</h2>
-                {ouverts?.length > 0 && <Link to="/Tickets">Tous les tickets</Link>}
-              </div>
-              {!ouverts && <p className="syn-vide">Données indisponibles.</p>}
-              {ouverts?.length === 0 && <p className="syn-vide">Aucun ticket ouvert.</p>}
-              {ouverts?.length > 0 && <ul className="syn-lignes">{ouverts.slice(0, LIGNES_TICKETS).map(ligneTicket)}</ul>}
+          {calme ? (<>
+            {ouverts > 0 && listeTickets('Tickets en cours')}
+            <div className="syn-trois">
+              <ActiviteSemaine tickets={tickets} />
+              <section className="syn-carte" aria-labelledby="syn-a-venir">
+                <h2 id="syn-a-venir" className="syn-carte-titre">À venir</h2>
+                {datees.length === 0 && <p className="syn-vide">Aucun document avec une échéance.</p>}
+                {datees.length > 0 && (
+                  <ul className="syn-lignes">
+                    {datees.slice(0, ECHEANCES_A_VENIR).map((d) => (
+                      <li key={d.id}>
+                        <span>{d.nom_fichier}</span>
+                        <span className="syn-detail">{etatEcheance(d.date_echeance).texte.toLowerCase()}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+              <section className="syn-carte" aria-labelledby="syn-fond">
+                <h2 id="syn-fond" className="syn-carte-titre">À avancer au calme</h2>
+                {travauxDeFond.length === 0 && <p className="syn-vide">Le parc est à jour.</p>}
+                <ul className="syn-lignes">{travauxDeFond.map((l) => <LigneSuivi key={l.titre} {...l} />)}</ul>
+              </section>
             </div>
-
-            <div className="syn-carte">
-              <h2 className="syn-carte-titre">Parc, stock et contrats</h2>
-              <div className="syn-listes">
-                <Liste titre="Stock bas" elements={stockBas} vers="/ProduitLocaux"
-                  vide="Aucun produit sous son seuil." rendu={ligneProduit} />
-                <Liste titre="Échéances" elements={echeances} vers="/Documents?echeances=1"
-                  vide="Aucune échéance sous 60 jours." rendu={ligneEcheance} />
-                <Liste titre="À passer sous Windows 11" elements={postes('migrer_win11')} vers="/Home?onglet=parc"
-                  vide="Aucun PC à migrer." rendu={lignePoste} />
-                <Liste titre="À remplacer ensuite" elements={postes('remplacer_ensuite')} vers="/Home?onglet=parc"
-                  vide="Aucun PC dans ce cas." rendu={lignePoste} />
+          </>) : (
+            <div className="syn-colonnes">
+              {listeTickets('À traiter en premier')}
+              <div className="syn-pile">
+                {tickets && <ActiviteSemaine tickets={tickets} />}
+                <section className="syn-carte" aria-labelledby="syn-parc">
+                  <h2 id="syn-parc" className="syn-carte-titre">Parc, stock et contrats</h2>
+                  {suiviParc.length === 0 && (
+                    <p className="syn-vide">{incomplet ? 'Données incomplètes.' : 'Rien à signaler.'}</p>
+                  )}
+                  <ul className="syn-lignes">
+                    {suiviParc.map(({ noms, ...l }) => <LigneSuivi key={l.titre} {...l} nombre={noms.length} detail={exemples(noms)} />)}
+                  </ul>
+                </section>
               </div>
             </div>
-          </div>
+          )}
           </>)}
         </>
+      )}
+
+      {actionTicket?.action === 'prendre' && (
+        <AssignTicketModal
+          ticket={actionTicket.ticket}
+          technicienPropose={user?.id_n}
+          onClose={() => setActionTicket(null)}
+          onSuccess={charger}
+        />
+      )}
+      {actionTicket?.action === 'resoudre' && (
+        <CloseTicketModal
+          show
+          ticketId={actionTicket.ticket.idTicket}
+          sousTitre={[actionTicket.ticket.numeroTicket, actionTicket.ticket.titre].filter(Boolean).join(' · ')}
+          onClose={() => setActionTicket(null)}
+          onSuccess={charger}
+        />
       )}
     </section>
   );

@@ -7,7 +7,7 @@ import DureePicker from '../../components/DureePicker/DureePicker';
 import { parseDuree, MESSAGE_DUREE_INVALIDE } from '../../utils/duree';
 import './Tickets.css';
 
-const CloseTicketModal = ({ show, ticketId, onClose, onSuccess }) => {
+const CloseTicketModal = ({ show, ticketId, sousTitre = 'Remplissez les informations de clôture', onClose, onSuccess }) => {
   const [solution, setSolution] = useState('');
   const [motif, setMotif] = useState('');
   const [dureeResolution, setDureeResolution] = useState('');
@@ -72,7 +72,7 @@ const CloseTicketModal = ({ show, ticketId, onClose, onSuccess }) => {
       closeOnBackdrop
       icon={<FaLock />}
       title="Fermer le ticket"
-      subtitle="Remplissez les informations de clôture"
+      subtitle={sousTitre}
       contentClassName="tck-modal"
       footer={
         <>

@@ -14,7 +14,8 @@ import { saveAs } from 'file-saver';
 import { MySwal, swalButtons } from '../../utils/swal';
 import { toneClass } from '../../utils/tones';
 import { dateDuJour } from '../../utils/dateDuJour';
-import { comparerDelais, estEnRetard, etatDelai, resolusATemps } from '../../utils/delais';
+import { comparerDelais, etatDelai, resolusATemps } from '../../utils/delais';
+import { SUIVIS, filtrerSuivi } from '../../utils/suiviTickets';
 import { STATUS_CONFIG, PRIORITY_CONFIG, TICKET_STATUSES, typeTicket } from './ticketConfig';
 import TicketModal from './TicketModal';
 import TicketDetailsModal from './TicketDetailsModal';
@@ -35,8 +36,6 @@ const tableCustomStyles = tableStyles({
 });
 
 const estFerme = (ticket) => ticket.statut === 'RESOLU' || Boolean(ticket.fermeture);
-// Ticket ouvert en attente de prise en charge par la DSI
-const estNonAssigne = (ticket) => !ticket.idAssigne && !estFerme(ticket);
 
 const ExpandableComments = ({ data }) => {
   const { user } = useAuth();
@@ -180,7 +179,7 @@ const TicketList = () => {
     nouveau: searchParams.get('nouveau') === '1',
     materielId: parseInt(searchParams.get('materiel'), 10) || null,
     ecran: (searchParams.get('ecran') || '').slice(0, 200),
-    suivi: ['EN_RETARD', 'NON_ASSIGNES'].includes(searchParams.get('suivi')) ? searchParams.get('suivi') : '',
+    suivi: Object.keys(SUIVIS).includes(searchParams.get('suivi')) ? searchParams.get('suivi') : '',
     statut: TICKET_STATUSES.includes(searchParams.get('statut')) ? searchParams.get('statut') : '',
   }));
   useEffect(() => {
@@ -190,7 +189,7 @@ const TicketList = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [filterStatut, setFilterStatut] = useState(lien.statut);
   const [filterPriorite, setFilterPriorite] = useState('');
-  // '' | 'NON_ASSIGNES' | 'EN_RETARD'
+  // '' ou une clé de SUIVIS
   const [filterSuivi, setFilterSuivi] = useState(canManageTickets ? lien.suivi : '');
 
   const [showModal, setShowModal] = useState(lien.nouveau
@@ -303,16 +302,15 @@ const TicketList = () => {
       const statutMatch = !filterStatut || t.statut === filterStatut;
       const prioriteMatch = !filterPriorite || t.priorite === filterPriorite;
 
-      const suiviMatch = !filterSuivi
-        || (filterSuivi === 'EN_RETARD' ? estEnRetard(t) : estNonAssigne(t));
+      const suiviMatch = !filterSuivi || SUIVIS[filterSuivi].garder(t, user?.id_n);
 
       return searchMatch && statutMatch && prioriteMatch && suiviMatch;
     }).sort((a, b) => {
-      if (filterSuivi === 'EN_RETARD') return comparerDelais(a, b);
+      if (filterSuivi) return comparerDelais(a, b);
       // Ticket ouvert depuis un e-mail : en tête, discussion dépliée sous le détail
       return Number(b.idTicket === lien.ticketId) - Number(a.idTicket === lien.ticketId);
     });
-  }, [tickets, searchTerm, filterStatut, filterPriorite, filterSuivi, lien.ticketId]);
+  }, [tickets, searchTerm, filterStatut, filterPriorite, filterSuivi, lien.ticketId, user?.id_n]);
 
   // --- Export Excel ---
   const parseFormattedNameExport = (formatted) => {
@@ -562,8 +560,6 @@ const TicketList = () => {
   }, [handleOpenDetails, handleOpenEdit, handleOpenClose, handleReopen, confirmDelete, canManageTickets]);
 
   const totalTickets = tickets.length;
-  const ticketsNonAssignes = tickets.filter(estNonAssigne).length;
-  const ticketsEnRetard = tickets.filter((t) => estEnRetard(t)).length;
   const aTemps = resolusATemps(tickets);
   const openTickets = tickets.filter((t) => t.statut !== 'RESOLU').length;
   const inProgressTickets = tickets.filter((t) => t.statut === 'EN_COURS').length;
@@ -689,8 +685,9 @@ const TicketList = () => {
               <div className="tck-select-wrapper">
                 <select className="form-select tck-select" value={filterSuivi} onChange={(e) => setFilterSuivi(e.target.value)} aria-label="Filtrer par suivi">
                   <option value="">Tous les suivis</option>
-                  <option value="EN_RETARD">En retard ({ticketsEnRetard})</option>
-                  <option value="NON_ASSIGNES">Non assignés ({ticketsNonAssignes})</option>
+                  {Object.entries(SUIVIS).map(([cle, { libelle }]) => (
+                    <option key={cle} value={cle}>{libelle} ({filtrerSuivi(tickets, cle, user?.id_n).length})</option>
+                  ))}
                 </select>
               </div>
             </div>

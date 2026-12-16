@@ -48,6 +48,14 @@ test('lien de l\'accueil : liste filtrée sur les retards', async () => {
   expect(numeros()).toEqual(['TICK-3', 'TICK-2']);
 });
 
+test('liens de l\'accueil : mes tickets et tickets ouverts', async () => {
+  getTickets.mockResolvedValue([]);
+  await afficher('/Tickets?suivi=OUVERTS');
+  expect(numeros()).toEqual(['TICK-3', 'TICK-2', 'TICK-1']);
+  fireEvent.change(screen.getByLabelText('Filtrer par suivi'), { target: { value: 'MES_TICKETS' } });
+  expect(screen.queryByText(/^TICK-\d$/)).not.toBeInTheDocument();
+});
+
 test('lien d\'un e-mail : détail ouvert, ticket en tête avec sa discussion', async () => {
   await afficher('/Tickets?ticket=2');
   expect(screen.getByText('détail 2')).toBeInTheDocument();

@@ -11,9 +11,10 @@ const PRIORITES = ['BASSE', 'MOYENNE', 'HAUTE', 'URGENTE'];
 /**
  * Prise en charge d'un ticket par la DSI (IT_ADMIN/DIRECTION) : technicien et
  * priorité. Sert aussi à réassigner un ticket ouvert. À monter à l'ouverture :
- * les champs partent des valeurs du ticket.
+ * les champs partent des valeurs du ticket. technicienPropose : matricule choisi
+ * d'avance pour un ticket sans technicien, s'il figure dans la liste.
  */
-const AssignTicketModal = ({ ticket, onClose, onSuccess }) => {
+const AssignTicketModal = ({ ticket, technicienPropose, onClose, onSuccess }) => {
   const [technicians, setTechnicians] = useState([]);
   const [loading, setLoading] = useState(true);
   const [idAssigne, setIdAssigne] = useState(ticket.idAssigne ? String(ticket.idAssigne) : '');
@@ -23,11 +24,18 @@ const AssignTicketModal = ({ ticket, onClose, onSuccess }) => {
   useEffect(() => {
     let actif = true;
     fetchTechnicians()
-      .then((data) => { if (actif) setTechnicians(data.filter(t => t.id_n)); })
+      .then((data) => {
+        if (!actif) return;
+        const liste = data.filter(t => t.id_n);
+        setTechnicians(liste);
+        if (liste.some(t => String(t.id_n) === String(technicienPropose))) {
+          setIdAssigne(choisi => choisi || String(technicienPropose));
+        }
+      })
       .catch((err) => notify(`Erreur: ${err.message}`, 'error'))
       .finally(() => { if (actif) setLoading(false); });
     return () => { actif = false; };
-  }, []);
+  }, [technicienPropose]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();

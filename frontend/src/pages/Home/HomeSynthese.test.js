@@ -1,10 +1,14 @@
 import React from 'react';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import HomeSynthese from './HomeSynthese';
-import { fetchDocuments, fetchEtatParc, fetchProduits, getDailyEmailConfig, getMonthlyEmailConfig, getTickets, getWeeklyEmailConfig } from '../../services/api';
+import { assignTicket, closeTicket, fetchDocuments, fetchEtatParc, fetchProduits, fetchTechnicians, getDailyEmailConfig, getMonthlyEmailConfig, getTickets, getWeeklyEmailConfig } from '../../services/api';
 
+vi.mock('../../utils/swal', () => ({ notify: vi.fn() }));
+vi.mock('sweetalert2', () => ({ default: { fire: vi.fn(), showValidationMessage: vi.fn() } }));
+vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ user: { role: 'IT_ADMIN', id_n: 10 } }) }));
 vi.mock('../../services/api', () => ({
+  assignTicket: vi.fn(), closeTicket: vi.fn(), fetchTechnicians: vi.fn(),
   getTickets: vi.fn(), fetchEtatParc: vi.fn(), fetchProduits: vi.fn(), fetchDocuments: vi.fn(),
   getDailyEmailConfig: vi.fn(), getWeeklyEmailConfig: vi.fn(), getMonthlyEmailConfig: vi.fn(),
 }));
@@ -13,6 +17,8 @@ const dans = (heures) => new Date(Date.now() + heures * 3600 * 1000).toISOString
 const ticket = (id, heures, extra = {}) => ({
   idTicket: id, titre: `Ticket ${id}`, statut: 'EN_COURS', priorite: 'HAUTE', dateLimite: dans(heures), idAssigne: 1, nomDemandeur: `Demandeur ${id}`, ...extra,
 });
+
+const titres = () => screen.getAllByRole('link', { name: /^Ticket \d/ }).map((l) => l.textContent);
 
 const afficher = async () => {
   render(<MemoryRouter><HomeSynthese /></MemoryRouter>);
@@ -24,7 +30,9 @@ const viderBase = () => {
   fetchEtatParc.mockResolvedValue({ postes: [] });
 };
 
+// Mercredi à 10 h : « aujourd'hui » ne dépend pas de l'heure des tests
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 16, 10) });
   vi.clearAllMocks();
   localStorage.clear();
   getDailyEmailConfig.mockResolvedValue({ email_exp: '', hasPassword: false });
@@ -45,23 +53,87 @@ beforeEach(() => {
   fetchDocuments.mockResolvedValue([{ id: 1, nom_fichier: 'Contrat', date_echeance: null }]);
 });
 
-test('indicateurs, et tickets ouverts du plus en retard au moins urgent', async () => {
+test('titre, indicateurs et tickets ouverts du plus en retard au moins urgent', async () => {
+  getTickets.mockResolvedValue([
+    ticket(1, 30), ticket(2, -50), ticket(3, -3, { statut: 'NOUVEAU', idAssigne: null }), ticket(4, -90, { statut: 'RESOLU' }), ticket(5, 2),
+  ]);
   await afficher();
+  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('2 tickets hors délai à traiter');
   expect(screen.getByRole('link', { name: '2 tickets hors délai' })).toHaveAttribute('href', '/Tickets?suivi=EN_RETARD');
-  expect(screen.getByRole('link', { name: '1 nouveau ticket' })).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: '1 PC à remplacer' })).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: '1 produit à commander' })).toBeInTheDocument();
-  expect(screen.getAllByRole('link', { name: /^Ticket \d/ }).map((l) => l.textContent)).toEqual(['Ticket 2', 'Ticket 3', 'Ticket 1']);
-  expect(screen.getByText('épuisé, seuil 3')).toBeInTheDocument();
-  expect(screen.getByText('Aucune échéance sous 60 jours.')).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'PC-8' })).toHaveAttribute('href', '/m/PC-8');
+  expect(screen.getByRole('link', { name: "1 ticket à finir aujourd'hui" })).toHaveAttribute('href', '/Tickets?suivi=AUJOURDHUI');
+  expect(screen.getByRole('link', { name: '1 ticket sans technicien' })).toHaveAttribute('href', '/Tickets?suivi=NON_ASSIGNES');
+  expect(screen.getByRole('link', { name: '4 tickets ouverts' })).toHaveAttribute('href', '/Tickets?suivi=OUVERTS');
+  expect(titres()).toEqual(['Ticket 2', 'Ticket 3', 'Ticket 5', 'Ticket 1']);
+  expect(screen.getByRole('link', { name: 'Produits à commander' }).closest('li')).toHaveTextContent('Souris1');
+  expect(screen.getByRole('link', { name: 'PC à remplacer' }).closest('li')).toHaveTextContent('PC-71');
+  expect(screen.queryByRole('link', { name: /Échéances/ })).not.toBeInTheDocument();
 });
+
+test('filtres « Mes tickets » et « Sans technicien »', async () => {
+  getTickets.mockResolvedValue([ticket(1, 30, { idAssigne: 10 }), ticket(2, -50), ticket(3, -3, { idAssigne: null })]);
+  await afficher();
+  fireEvent.click(screen.getByRole('button', { name: 'Mes tickets 1' }));
+  expect(titres()).toEqual(['Ticket 1']);
+  expect(screen.getByText('Moi')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Ouvrir dans la liste' })).toHaveAttribute('href', '/Tickets?suivi=MES_TICKETS');
+  fireEvent.click(screen.getByRole('button', { name: 'Sans technicien 1' }));
+  expect(titres()).toEqual(['Ticket 3']);
+});
+
+test('« Je prends » : technicien connecté proposé, liste rechargée après validation', async () => {
+  fetchTechnicians.mockResolvedValue([{ id_n: 10, utilisateur: 'Moi Même', equipe: 'Informatique DSI' }, { id_n: 11, utilisateur: 'Autre', equipe: 'Informatique DSI' }]);
+  assignTicket.mockResolvedValue({});
+  await afficher();
+  fireEvent.click(screen.getByRole('button', { name: 'Je prends : Ticket 3' }));
+  await waitFor(() => expect(screen.getByLabelText(/Technicien/)).toHaveValue('10'));
+  fireEvent.click(screen.getByRole('button', { name: /Valider/ }));
+  await waitFor(() => expect(getTickets).toHaveBeenCalledTimes(2));
+  expect(assignTicket).toHaveBeenCalledWith(3, { idAssigne: 10, nomAssigne: 'N° 10 : Moi Même (Informatique DSI)', priorite: 'HAUTE' });
+  expect(screen.queryByRole('button', { name: /Valider/ })).not.toBeInTheDocument();
+});
+
+test('« Résoudre » demande la solution puis recharge la liste', async () => {
+  closeTicket.mockResolvedValue({});
+  await afficher();
+  fireEvent.click(screen.getByRole('button', { name: 'Résoudre : Ticket 2' }));
+  fireEvent.change(screen.getByLabelText(/Solution apportée/), { target: { value: 'Câble remplacé' } });
+  fireEvent.click(screen.getByText('Fermer', { selector: 'button[type=submit]' }));
+  await waitFor(() => expect(closeTicket).toHaveBeenCalledWith(2, 'Câble remplacé', '', undefined, false));
+  await waitFor(() => expect(getTickets).toHaveBeenCalledTimes(2));
+});
+
+test('rien d\'urgent : bandeau, échéances lointaines et travaux de fond, tickets en cours gardés', async () => {
+  getTickets.mockResolvedValue([ticket(1, 30)]);
+  fetchProduits.mockResolvedValue([]);
+  fetchDocuments.mockResolvedValue([{ id: 1, nom_fichier: 'Licence', date_echeance: '2027-03-16' }]);
+  render(<MemoryRouter><HomeSynthese /></MemoryRouter>);
+  expect(await screen.findByText("Rien d'urgent")).toBeInTheDocument();
+  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Bonjour');
+  expect(screen.queryByRole('link', { name: /hors délai/ })).not.toBeInTheDocument();
+  expect(screen.getByText('Tickets en cours')).toBeInTheDocument();
+  expect(titres()).toEqual(['Ticket 1']);
+  expect(screen.getByText('dans 90 j')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'PC à passer sous Windows 11' })).toHaveAttribute('href', '/Home?onglet=parc');
+});
+
+test.each([
+  ['un contrat échu', () => fetchDocuments.mockResolvedValue([{ id: 1, nom_fichier: 'Contrat', date_echeance: '2026-12-10' }])],
+  ['une source en panne', () => fetchDocuments.mockRejectedValue(new Error('panne'))],
+])('pas de « Rien d\'urgent » avec %s', async (_cas, preparer) => {
+  getTickets.mockResolvedValue([]);
+  fetchProduits.mockResolvedValue([]);
+  preparer();
+  await afficher();
+  expect(screen.queryByText("Rien d'urgent")).not.toBeInTheDocument();
+});
+
+afterEach(() => { vi.useRealTimers(); });
 
 test('une source en panne n\'efface pas les autres', async () => {
   fetchProduits.mockRejectedValue(new Error('panne'));
   await afficher();
   expect(screen.getByRole('alert')).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: '— produit à commander' })).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Produits à commander' })).not.toBeInTheDocument();
   expect(screen.getByRole('link', { name: '2 tickets hors délai' })).toBeInTheDocument();
 });
 
