@@ -20,6 +20,7 @@ import './Mouvements.css';
 import { getMouvements, deleteMouvement, importMouvements } from '../../services/api';
 import { escapeHtml } from '../../utils/escapeHtml';
 import { dateDuJour } from '../../utils/dateDuJour';
+import { demandeDansUrl } from '../../utils/demandeDansUrl';
 import PageHeader from '../../components/PageHeader/PageHeader';
 import { tableStyles, paginationOptions } from '../../styles/dataTableTheme';
 import { swalButtons } from '../../utils/swal';
@@ -101,7 +102,7 @@ const Mouvements = () => {
     const [importReport, setImportReport] = useState(null);
     
     // --- États pour l'import intégré ---
-    const [showImportSection, setShowImportSection] = useState(false);
+    const [showImportSection, setShowImportSection] = useState(() => demandeDansUrl('importer'));
     const [importFile, setImportFile] = useState(null);
     const [importProgress, setImportProgress] = useState(0);
     const [isImporting, setIsImporting] = useState(false);

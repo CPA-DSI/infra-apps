@@ -330,8 +330,8 @@ const buildTimestampedFilename = (prefix, suffix = '') => {
  * parsing du fichier, drag & drop, upload avec progression, et génération
  * des exports (global et par local).
  */
-export const useMaterielImportExport = ({ materiels, filteredMateriels, filterNomLocal, fetchMateriels, setFilterMarque }) => {
-    const [showImportSection, setShowImportSection] = useState(false);
+export const useMaterielImportExport = ({ materiels, filteredMateriels, filterNomLocal, fetchMateriels, setFilterMarque, ouvertAuDepart = false }) => {
+    const [showImportSection, setShowImportSection] = useState(ouvertAuDepart);
     const [importFile, setImportFile] = useState(null);
     const [importProgress, setImportProgress] = useState(0);
     const [isImporting, setIsImporting] = useState(false);

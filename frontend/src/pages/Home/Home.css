@@ -3,7 +3,14 @@
 .home-container {
   padding: 24px;
   background: linear-gradient(135deg, var(--color-bg-alt) 0%, var(--color-border) 100%);
-  min-height: 100vh;
+  flex: 1 0 auto;
+}
+
+/* L'accueil remplit la zone entre la barre du haut et le pied de page, sans la
+   dépasser : pas de barre de défilement quand le contenu est court. */
+.main-content-wrapper:has(> .home-container) {
+  display: flex;
+  flex-direction: column;
 }
 
 /* Onglets des tableaux de bord ; défilent sur le côté s'ils ne tiennent pas */

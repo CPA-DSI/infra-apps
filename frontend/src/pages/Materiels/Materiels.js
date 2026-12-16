@@ -26,6 +26,7 @@ import { paginationOptions, ACTIONS_COLUMN_ID } from '../../styles/dataTableThem
 import { materielsTableStyles, statusConfig, statutConfig, systemeConfig, ETATS_PHYSIQUES } from './materielsTableConfig';
 import { toneClass } from '../../utils/tones';
 import { useMaterielImportExport } from './useMaterielImportExport';
+import { demandeDansUrl } from '../../utils/demandeDansUrl';
 
 import './Materiels.css';
 
@@ -85,7 +86,7 @@ const [isAddModalOpen, setIsAddModalOpen] = useState(false);
 const [isAddMarqueOpen, setIsAddMarqueOpen] = useState(false);
 const [isEcransModalOpen, setIsEcransModalOpen] = useState(false);
 const [isCorbeilleOpen, setIsCorbeilleOpen] = useState(false);
-const [isEtiquettesOpen, setIsEtiquettesOpen] = useState(false);
+const [isEtiquettesOpen, setIsEtiquettesOpen] = useState(() => peutModifier && demandeDansUrl('etiquettes'));
 const [addMarqueKey] = useState(0);
 const [isHistoriqueModalOpen, setIsHistoriqueModalOpen] = useState(false);
 const [selectedMaterielForHistory, setSelectedMaterielForHistory] = useState(null);
@@ -453,7 +454,10 @@ const renderMaterielCard = useCallback((row) => (
 ), [renderMarque, renderStatus, renderDocumentsCount, renderActions, formatDate]);
 
 // --- Import/Export Excel ---
-const importExport = useMaterielImportExport({ materiels, filteredMateriels, filterNomLocal, fetchMateriels, setFilterMarque });
+const importExport = useMaterielImportExport({
+    materiels, filteredMateriels, filterNomLocal, fetchMateriels, setFilterMarque,
+    ouvertAuDepart: peutEcrireStocks && demandeDansUrl('importer'),
+});
 const { showImportSection, isImporting, toggleImportSection, handleExportExcel, handleExportByLocal } = importExport;
 
 const hasActiveFilters = Boolean(searchTerm || filterStatut || filterEtat || filterEquipe || filterNomLocal || filterMarque || isRangeActive(filterPeriode));
@@ -800,7 +804,7 @@ return (
         
         {isEcransModalOpen && <EcransModal onClose={() => setIsEcransModalOpen(false)} />}
         {isCorbeilleOpen && <CorbeilleModal onClose={() => setIsCorbeilleOpen(false)} onRestored={fetchMateriels} />}
-        {isEtiquettesOpen && <EtiquettesModal materiels={filteredMateriels} parc={materiels} onClose={() => setIsEtiquettesOpen(false)} />}
+        {isEtiquettesOpen && !loading && <EtiquettesModal materiels={filteredMateriels} parc={materiels} onClose={() => setIsEtiquettesOpen(false)} />}
 
         <div className={isAddMarqueOpen ? undefined : 'd-none'}>
             <AddMarque

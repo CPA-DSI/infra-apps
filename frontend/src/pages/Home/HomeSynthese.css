@@ -74,7 +74,7 @@
 }
 
 .syn-indicateur-libelle {
-  font-size: var(--text-sm);
+  font-size: var(--text-base);
 }
 
 .syn-colonnes {
@@ -109,7 +109,7 @@
 .syn-liste-titre {
   margin: 0 0 var(--space-1);
   color: var(--color-text-secondary);
-  font-size: var(--text-sm);
+  font-size: var(--text-base);
   font-weight: 600;
 }
 
@@ -131,7 +131,7 @@
   gap: var(--space-3);
   padding: var(--space-2) 0;
   border-top: 1px solid var(--color-border-light);
-  font-size: var(--text-sm);
+  font-size: var(--text-base);
   overflow-wrap: anywhere;
 }
 
@@ -152,7 +152,7 @@
 
 .syn-detail {
   color: var(--color-text-sub);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 /* Une échéance (« échu depuis 4 j ») reste sur une ligne. */
@@ -165,7 +165,7 @@
   flex: none;
   padding: 2px 8px;
   border-radius: var(--radius-pill);
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -173,7 +173,142 @@
 .syn-vide {
   margin: 0;
   color: var(--color-text-sub);
+  font-size: var(--text-base);
+}
+
+/* Mise en route (MiseEnRoute.js) */
+
+.mer-vide {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.mer-compte {
+  flex: none;
+  color: var(--color-text-secondary);
+  font-weight: 600;
+}
+
+.mer-progression {
+  display: block;
+  width: 100%;
+  height: 8px;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--color-border);
+  accent-color: var(--color-primary-dark);
+}
+
+.mer-progression::-webkit-progress-bar {
+  background: var(--color-border);
+}
+
+.mer-progression::-webkit-progress-value {
+  background: var(--color-primary-dark);
+}
+
+.mer-progression::-moz-progress-bar {
+  background: var(--color-primary-dark);
+}
+
+.mer-etapes {
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mer-etape {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--color-border-light);
+}
+
+.mer-etape:first-child {
+  border-top: 0;
+}
+
+.mer-numero {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--color-info-subtle);
+  color: var(--color-info-fg);
+  font-weight: 700;
+}
+
+.mer-etape--faite .mer-numero {
+  background: var(--color-success-subtle);
+  color: var(--color-success-fg);
+}
+
+.mer-texte {
+  display: flex;
+  flex: 1 1 200px;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--color-text-sub);
+}
+
+.mer-texte strong {
+  color: var(--color-text-main);
+  font-weight: 600;
+}
+
+.mer-etape--faite .mer-texte strong {
+  color: var(--color-text-sub);
+}
+
+.mer-actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.mer-bouton {
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
+  color: var(--color-text-secondary);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.mer-bouton:hover {
+  border-color: var(--color-primary-dark);
+  color: var(--color-primary-darker);
+}
+
+.mer-bouton--principal,
+.mer-bouton--principal:hover {
+  border-color: var(--color-primary-dark);
+  background: var(--color-primary-dark);
+  color: var(--color-bg);
+}
+
+.mer-bouton--principal:hover {
+  background: var(--color-primary-darker);
+}
+
+.mer-masquer {
+  padding: var(--space-2) 0 0;
+  border: 0;
+  background: none;
+  color: var(--color-text-sub);
   font-size: var(--text-sm);
+  text-decoration: underline;
+}
+
+.mer-explication {
+  margin: 0 0 var(--space-2);
+  color: var(--color-text-secondary);
 }
 
 @media (min-width: 768px) {
@@ -186,7 +321,7 @@
   }
 
   .syn-badge--delai {
-    min-width: 84px;
+    min-width: 92px;
     text-align: center;
   }
 }
@@ -194,6 +329,10 @@
 @media (min-width: 1200px) {
   .syn-colonnes {
     grid-template-columns: 1fr 1fr;
+  }
+
+  .mer-vide {
+    grid-template-columns: 7fr 4fr;
     align-items: start;
   }
 }

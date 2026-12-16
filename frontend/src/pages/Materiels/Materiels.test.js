@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, fireEvent } from '@testing-library/react';
 import Materiels from './Materiels';
 import { useAuth } from '../../contexts/AuthContext';
 import { apiClient } from '../../services/api';
@@ -41,6 +41,26 @@ describe('Materiels : droits de l\'interface', () => {
     expect(screen.getAllByText(/Config-Bob/).length).toBeGreaterThan(0);
     BOUTONS_GESTION.forEach((nom) => expect(screen.getByRole('button', { name: nom })).toBeInTheDocument());
     expect(screen.getAllByRole('button', { name: 'Modifier' }).length).toBeGreaterThan(0);
+  });
+
+  test('/Materiels?importer=1 ouvre l\'import, ?etiquettes=1 les étiquettes, selon les droits', async () => {
+    const ouvrir = (recherche) => window.history.replaceState(null, '', `/Materiels${recherche}`);
+    try {
+      ouvrir('?importer=1');
+      await afficherAvecLeRole('IT_ADMIN');
+      expect(screen.getByText('Importer des matériels')).toBeInTheDocument();
+      cleanup();
+      ouvrir('?etiquettes=1');
+      await afficherAvecLeRole('IT_ADMIN');
+      expect(screen.getByText('Étiquettes QR des PC')).toBeInTheDocument();
+      cleanup();
+      ouvrir('?importer=1&etiquettes=1');
+      await afficherAvecLeRole('USER');
+      expect(screen.queryByText('Importer des matériels')).not.toBeInTheDocument();
+      expect(screen.queryByText('Étiquettes QR des PC')).not.toBeInTheDocument();
+    } finally {
+      ouvrir('');
+    }
   });
 
   test('le tableau affiche le système avec son badge (Windows 10 signalé)', async () => {
