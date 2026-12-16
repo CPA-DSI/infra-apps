@@ -1,0 +1,152 @@
+/* Accueil, onglet Support (Support.js, SupportEnsemble.js) : complète HomeSynthese.css */
+
+.sup-serie {
+  --act-largeur: 36px;
+}
+
+.sup-vues {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.sup-vues .syn-filtre {
+  padding: var(--space-2) var(--space-4);
+}
+
+.sup-entete {
+  align-items: center;
+}
+
+.sup-entete .syn-date {
+  margin: 0;
+}
+
+.sup-periodes {
+  display: flex;
+  overflow: hidden;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
+}
+
+.sup-periodes button {
+  padding: var(--space-2) var(--space-4);
+  border: 0;
+  border-left: 1px solid var(--color-border);
+  background: none;
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.sup-periodes button:first-child {
+  border-left: 0;
+}
+
+.sup-periodes button[aria-pressed='true'] {
+  background: var(--color-primary-soft-strong);
+  color: var(--color-primary-fg);
+  font-weight: 600;
+}
+
+.sup-periodes button:focus-visible {
+  outline: 3px solid var(--color-primary-light);
+  outline-offset: -3px;
+}
+
+.sup-chiffres {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sup-chiffre {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-4) var(--space-5);
+}
+
+.sup-libelle,
+.sup-detail {
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+.sup-valeur {
+  color: var(--color-text-main);
+  font-size: var(--text-3xl);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.sup-mieux {
+  color: var(--color-success-fg);
+  font-weight: 600;
+}
+
+.sup-moins-bien {
+  color: var(--color-danger-fg);
+  font-weight: 600;
+}
+
+.sup-priorites {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sup-priorite-ligne {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.sup-jauge {
+  display: block;
+  height: 10px;
+  margin: var(--space-1) 0;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--color-border-light);
+}
+
+.sup-jauge span {
+  display: block;
+  height: 100%;
+  border-radius: 0 4px 4px 0;
+  background: var(--color-primary-dark);
+}
+
+@media (max-width: 768px) {
+  .sup-entete .syn-actions {
+    width: 100%;
+  }
+
+  .sup-periodes {
+    flex: 1;
+  }
+
+  .sup-periodes button {
+    flex: 1 1 auto;
+    padding-inline: var(--space-1);
+  }
+
+  .sup-chiffre {
+    padding: var(--space-3) var(--space-4);
+  }
+}
+
+@media (min-width: 992px) {
+  .sup-chiffres {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}

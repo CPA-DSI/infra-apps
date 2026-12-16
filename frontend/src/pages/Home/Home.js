@@ -16,13 +16,13 @@ import CountEquipe from './CountEquipe.js';
 import MailChartFromAPI from '../MailInfo/MailChartFromAPI.js';
 import DashboardHistoriqueChart from '../HistoriqueArrivees/DashboardHistoriqueChart.js';
 import DashboardMouvementsProduits from './DashboardMouvementsProduits.js';
-import TicketChartCount from '../Tickets/TicketChartCount.js';
-import DashboardInterventions from './DashboardInterventions.js';
+import Support from './Support.js';
 
 // Onglets de tableaux de bord. Seul l'onglet ouvert est monté : il charge ses
 // données à l'ouverture. Icônes : les mêmes que dans la barre du haut. « nu » : le tableau de bord porte déjà sa carte.
+// « Page » : l'onglet gère lui-même son titre et sa mise en page.
 const ONGLETS = [
-  { cle: 'support', libelle: 'Support', Icone: FaTicketAlt, tableaux: [{ Tableau: TicketChartCount }, { Tableau: DashboardInterventions }] },
+  { cle: 'support', libelle: 'Support', Icone: FaTicketAlt, Page: Support },
   {
     cle: 'parc',
     libelle: 'Parc',
@@ -67,7 +67,8 @@ const Home = () => {
         ))}
       </nav>
 
-      {onglet ? (
+      {onglet?.Page && <onglet.Page />}
+      {onglet?.tableaux && (
         <>
           <h1 className="visually-hidden">Tableaux de bord : {onglet.libelle}</h1>
           {onglet.tableaux.map(({ Tableau, nu, haut }, i) => (
@@ -80,7 +81,8 @@ const Home = () => {
             </div>
           ))}
         </>
-      ) : <HomeSynthese />}
+      )}
+      {!onglet && <HomeSynthese />}
     </div>
   );
 };

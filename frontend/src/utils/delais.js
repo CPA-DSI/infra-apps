@@ -14,6 +14,14 @@ export const dureeCourte = (ms) => {
   return ms < JOUR ? `${Math.floor(ms / HEURE)} h` : `${Math.floor(ms / JOUR)} j`;
 };
 
+/** Durée en jours et heures : « 45 min », « 5 h », « 1 j 2 h ». */
+export const dureeJoursHeures = (ms) => {
+  if (ms < HEURE) return dureeCourte(ms);
+  const heures = Math.round(ms / HEURE);
+  const [jours, reste] = [Math.floor(heures / 24), heures % 24];
+  return [jours && `${jours} j`, reste && `${reste} h`].filter(Boolean).join(' ');
+};
+
 const estResolu = (ticket) => ticket.statut === 'RESOLU';
 
 /** Retard d'un ticket ouvert, en ms (négatif : temps restant), ou null. */
