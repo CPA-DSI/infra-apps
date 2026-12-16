@@ -5,6 +5,7 @@ import prisma from '../prismaClient.js';
 import { authenticateToken, ensureActiveUser, requireRole, requirePermission } from '../middleware/authMiddleware.js';
 import { UserRole, PERMISSIONS, canViewAllMateriels } from '../constants/roles.js';
 import { STATUTS_ECRAN, affecterEcran, repondreErreurAffectation } from '../services/affectationService.js';
+import { resoudreEcran } from '../services/codeEquipementService.js';
 import { validateIdParam } from '../middleware/validateIdParam.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 
@@ -13,15 +14,16 @@ router.param('id', validateIdParam);
 
 router.use(authenticateToken, ensureActiveUser);
 
-// GET /api/ecrans/:id/fiche - Fiche ouverte depuis l'étiquette QR (page /e/:id).
+// GET /api/ecrans/fiche/:reference - Fiche ouverte depuis l'étiquette QR (page
+// /e/:reference). reference : code écran, ou identifiant de l'écran.
 // Placée avant la restriction de rôle : un utilisateur y lit l'écran de son propre
 // poste (403 sinon), sans l'historique réservé à la DSI.
 const FICHE_DERNIERS = 10;
-router.get('/:id/fiche', requirePermission(PERMISSIONS.MATERIELS_READ), asyncHandler(async (req, res) => {
-    const id_ecran = parseInt(req.params.id, 10);
+router.get('/fiche/:reference', requirePermission(PERMISSIONS.MATERIELS_READ), asyncHandler(async (req, res) => {
+    const id_ecran = await resoudreEcran(prisma, req.params.reference);
     const gereLeParc = canViewAllMateriels(req.user?.role);
 
-    const ecran = await prisma.ecran.findUnique({
+    const ecran = id_ecran && await prisma.ecran.findUnique({
         where: { id_ecran },
         select: {
             id_ecran: true, code_ecran: true, modele: true, date_ecran: true, statut: true, commentaire: gereLeParc,

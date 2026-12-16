@@ -800,7 +800,7 @@ return (
         
         {isEcransModalOpen && <EcransModal onClose={() => setIsEcransModalOpen(false)} />}
         {isCorbeilleOpen && <CorbeilleModal onClose={() => setIsCorbeilleOpen(false)} onRestored={fetchMateriels} />}
-        {isEtiquettesOpen && <EtiquettesModal materiels={filteredMateriels} onClose={() => setIsEtiquettesOpen(false)} />}
+        {isEtiquettesOpen && <EtiquettesModal materiels={filteredMateriels} parc={materiels} onClose={() => setIsEtiquettesOpen(false)} />}
 
         <div className={isAddMarqueOpen ? undefined : 'd-none'}>
             <AddMarque

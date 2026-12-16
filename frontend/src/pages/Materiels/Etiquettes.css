@@ -1,4 +1,5 @@
-/* Étiquettes QR des PC et des écrans (EtiquettesModal.js) : 62 × 32 mm, 3 par ligne sur A4. */
+/* Étiquettes QR des PC et des écrans (EtiquettesModal.js) : 63,5 × 33,9 mm, planche
+   A4 prédécoupée de 24 (3 × 8, 2,5 mm entre colonnes, marges 12,9 et 7,25 mm). */
 
 .etq-aide {
   color: var(--color-text-secondary);
@@ -14,10 +15,19 @@
   font-size: var(--text-sm);
 }
 
+.etq-option {
+  display: inline-flex;
+  gap: var(--space-2);
+  align-items: center;
+  margin-bottom: var(--space-4);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
 .etq-planche {
   display: grid;
-  grid-template-columns: repeat(auto-fill, 62mm);
-  gap: 2mm;
+  grid-template-columns: repeat(auto-fill, 63.5mm);
+  gap: 0 2.5mm;
   justify-content: center;
   margin: 0;
   padding: 0;
@@ -29,9 +39,9 @@
   align-items: center;
   gap: 1mm;
   box-sizing: border-box;
-  width: 62mm;
-  height: 32mm;
-  padding: 1mm;
+  width: 63.5mm;
+  height: 33.9mm;
+  padding: 1.5mm;
   border: 1px dashed var(--color-border-strong);
   background: var(--color-white);
   color: black;
@@ -40,8 +50,8 @@
 
 .etq-qr {
   flex: none;
-  width: 29mm;
-  height: 29mm;
+  width: 30mm;
+  height: 30mm;
 }
 
 .etq-texte {
@@ -55,14 +65,24 @@
 
 .etq-code {
   overflow-wrap: anywhere;
-  font-size: var(--text-sm);
+  font-size: var(--text-lg);
+  line-height: 1.15;
 }
 
 /* Impression : la planche seule, sur autant de pages que nécessaire */
 @media print {
   @page {
     size: A4;
-    margin: 8mm;
+    margin: 12.9mm 7.25mm 12mm;
+  }
+
+  .etq-planche {
+    grid-template-columns: repeat(3, 63.5mm);
+  }
+
+  /* Sur une planche prédécoupée, un trait décalé d'un millimètre se verrait */
+  .etq-planche:not(.etq-planche--decoupe) .etq-etiquette {
+    border-color: transparent;
   }
 
   body:has(> .etq-overlay) {
@@ -74,6 +94,7 @@
   .etq-overlay .add-modal-header,
   .etq-overlay .add-modal-footer,
   .etq-overlay .etq-aide,
+  .etq-overlay .etq-option,
   .etq-overlay .etq-alerte {
     display: none !important;
   }

@@ -7,6 +7,7 @@ import { FaExclamationCircle, FaTv } from 'react-icons/fa';
 import { fetchFicheEcran, STATUTS_ECRAN_LABELS } from '../../services/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { canViewAllMateriels } from '../../config/api';
+import { cheminPoste } from '../../utils/liensFiches';
 import './FichePoste.css';
 
 const formatDate = (valeur) => (valeur ? new Date(valeur).toLocaleDateString('fr-FR') : null);
@@ -45,7 +46,7 @@ const FicheEcran = () => {
     ['Utilisateur', poste?.utilisateur],
     ['Équipe', poste?.equipe],
     ['Emplacement', [poste?.local?.nom_local, poste?.salle && `salle ${poste.salle}`].filter(Boolean).join(', ')],
-    ['Poste', poste && <Link to={`/m/${poste.id_materiels}`}>{codePoste}</Link>],
+    ['Poste', poste && <Link to={cheminPoste(poste)}>{codePoste}</Link>],
     ['Date de l\'écran', formatDate(fiche.date_ecran)],
     ['Commentaire', fiche.commentaire],
   ].filter(([, valeur]) => valeur);

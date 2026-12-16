@@ -232,10 +232,11 @@ export const restaurerMateriel = async (id) => {
 };
 
 
-// Fiche d'un poste ouverte depuis son étiquette QR (page /m/:id)
-export const fetchFichePoste = async (id) => {
+// Fiche d'un poste ouverte depuis son étiquette QR (page /m/:reference) :
+// code PC, ou identifiant de la fiche
+export const fetchFichePoste = async (reference) => {
   try {
-    const response = await apiClient.get(`/materiels_all/${id}/fiche`);
+    const response = await apiClient.get(`/materiels_all/fiche/${encodeURIComponent(reference)}`);
     return response.data;
   } catch (error) {
     throw new Error(getErrorMessage(error));

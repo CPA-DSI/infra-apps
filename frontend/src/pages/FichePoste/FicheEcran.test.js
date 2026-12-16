@@ -31,7 +31,7 @@ test('DSI : signalement sur le poste actuel, emplacements successifs', async () 
   expect(await screen.findByRole('heading', { name: 'ECR HP&3' })).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Signaler un problème' }))
     .toHaveAttribute('href', '/Tickets?nouveau=1&materiel=4&ecran=ECR%20HP%263');
-  expect(screen.getByRole('link', { name: 'PC-004' })).toHaveAttribute('href', '/m/4');
+  expect(screen.getByRole('link', { name: 'PC-004' })).toHaveAttribute('href', '/m/PC-004');
   expect(screen.getByText('Bob – PC-001')).toBeInTheDocument();
 });
 

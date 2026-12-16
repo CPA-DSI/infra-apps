@@ -77,7 +77,7 @@ describe('Échéance d\'un document', () => {
 
 describe('Fiche d\'un écran (QR)', () => {
     const creer = (data) => prisma.ecran.create({ data: { code_ecran: 'ECR-1', modele: 'HP E24', commentaire: 'note interne', ...data } });
-    const fiche = (qui, id) => as(qui).get(`/api/ecrans/${id}/fiche`);
+    const fiche = (qui, id) => as(qui).get(`/api/ecrans/fiche/${encodeURIComponent(id)}`);
 
     it('la DSI voit le poste et l\'historique, l\'utilisateur son seul écran', async () => {
         const { id_ecran } = await creer({ id_materiels: user.materiel.id_materiels });
@@ -95,6 +95,11 @@ describe('Fiche d\'un écran (QR)', () => {
         expect(proprietaire.body.affectations).toEqual([]);
         expect(proprietaire.body).not.toHaveProperty('commentaire');
         expect((await fiche(autre, id_ecran)).status).toBe(403);
+
+        // Étiquette : code de l'écran, sans tenir compte des majuscules
+        expect((await fiche(user, 'ecr-1')).body.id_ecran).toBe(id_ecran);
+        expect((await fiche(autre, 'ECR-1')).status).toBe(403);
+        expect((await fiche(admin, 'ECR_1')).status).toBe(404);
     });
 
     it('écran en stock : DSI seulement ; inconnu : 404 ; la liste reste réservée à la DSI', async () => {
@@ -108,7 +113,7 @@ describe('Fiche d\'un écran (QR)', () => {
 });
 
 describe('Fiche d\'un poste (QR)', () => {
-    const fiche = (qui, poste) => as(qui).get(`/api/materiels_all/${poste.materiel.id_materiels}/fiche`);
+    const fiche = (qui, poste) => as(qui).get(`/api/materiels_all/fiche/${poste.materiel.id_materiels}`);
 
     it('la DSI voit les tickets et interventions, jamais les mots de passe', async () => {
         await createTicket({ materielId: user.materiel.id_materiels, demandeurIdN: 10 });
@@ -136,6 +141,50 @@ describe('Fiche d\'un poste (QR)', () => {
     it('404 pour un poste inconnu ou supprimé', async () => {
         await prisma.materiels.update({ where: { id_materiels: user.materiel.id_materiels }, data: { date_suppression: new Date() } });
         expect((await fiche(admin, user)).status).toBe(404);
-        expect((await as(admin).get('/api/materiels_all/9999/fiche')).status).toBe(404);
+        expect((await as(admin).get('/api/materiels_all/fiche/9999')).status).toBe(404);
+    });
+});
+
+describe('Code PC : étiquette et unicité', () => {
+    const coder = (qui, code_pc) => prisma.materiels.update({ where: { id_materiels: qui.materiel.id_materiels }, data: { code_pc } });
+    const scanner = (qui, code) => as(qui).get(`/api/materiels_all/fiche/${encodeURIComponent(code)}`);
+
+    it('le code ouvre la fiche ; un code fait de chiffres passe avant l\'identifiant', async () => {
+        await coder(user, 'PCP-HP-0058-RFC');
+        expect((await scanner(user, 'pcp-hp-0058-rfc')).body.id_materiels).toBe(user.materiel.id_materiels);
+        expect((await scanner(autre, 'PCP-HP-0058-RFC')).status).toBe(403);
+        expect((await scanner(admin, 'PCP-HP-0058')).status).toBe(404);
+        // « _ » n'est pas un joker
+        expect((await scanner(admin, 'PCP_HP_0058_RFC')).status).toBe(404);
+
+        await coder(autre, String(user.materiel.id_materiels));
+        expect((await scanner(admin, String(user.materiel.id_materiels))).body.id_materiels).toBe(autre.materiel.id_materiels);
+    });
+
+    it('doublon déjà en base : 409 au scan, au lieu d\'ouvrir un PC au hasard', async () => {
+        await coder(user, 'PC-1');
+        await coder(autre, 'pc-1');
+        expect((await scanner(admin, 'PC-1')).status).toBe(409);
+        // Les autres champs d'une fiche en double restent modifiables
+        const { status } = await as(admin).put(`/api/materiels_all/${user.materiel.id_materiels}`).send({ code_pc: 'PC-1', salle: '12' });
+        expect(status).toBe(200);
+    });
+
+    it('création, modification et restauration refusent un code déjà pris', async () => {
+        await coder(user, 'PC-1');
+        const creer = (code_pc) => as(admin).post('/api/materiels_all').send({ utilisateur: 'Stock', en_stock: true, code_pc, caracteristiques: 'i5' });
+        const refus = await creer(' pc-1 ');
+        expect(refus.status).toBe(409);
+        expect(refus.body.error).toContain('déjà utilisé');
+        expect((await creer('PC-2')).status).toBe(201);
+
+        const modifier = (code_pc) => as(admin).put(`/api/materiels_all/${autre.materiel.id_materiels}`).send({ code_pc });
+        expect((await modifier('PC-1')).status).toBe(409);
+        expect((await modifier(' PC-3 ')).body.materiel.code_pc).toBe('PC-3');
+
+        const supprime = await prisma.materiels.create({
+            data: { utilisateur: 'Stock', equipe: 'Stock', caracteristiques: 'i5', code_pc: 'PC-1', date_suppression: new Date() },
+        });
+        expect((await as(admin).post(`/api/materiels_all/${supprime.id_materiels}/restaurer`)).status).toBe(409);
     });
 });

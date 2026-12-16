@@ -1,14 +1,14 @@
 // Étiquettes QR des PC ou des écrans : aperçu et impression. Chaque code ouvre la
-// fiche du poste (/m/:id) ou de l'écran (/e/:id), après connexion (pages/FichePoste).
-// Le code PC n'étant ni obligatoire ni unique, le lien utilise l'identifiant.
-import React, { useMemo } from 'react';
+// fiche du poste (/m/<code PC>) ou de l'écran (/e/<code écran>), après connexion
+// (pages/FichePoste). Un PC sans code, ou dont le code est en double, n'a pas
+// d'étiquette : il est signalé pour être corrigé.
+import React, { useMemo, useState } from 'react';
 import { create } from 'qrcode';
 import { FaQrcode, FaPrint, FaExclamationTriangle } from 'react-icons/fa';
 import AppModal from '../../components/AppModal/AppModal';
+import { cheminPoste, cheminEcran } from '../../utils/liensFiches';
 import './Etiquettes.css';
 
-export const lienFiche = (idMateriels, origine = window.location.origin) => `${origine}/m/${idMateriels}`;
-export const lienFicheEcran = (idEcran, origine = window.location.origin) => `${origine}/e/${idEcran}`;
 
 // Adresse qui ne marche que depuis cet ordinateur : des étiquettes inutilisables
 const estAdresseLocale = (hote) => ['localhost', '127.0.0.1', '[::1]'].includes(hote);
@@ -35,16 +35,43 @@ export const CodeQr = ({ texte }) => {
   );
 };
 
-// Une fiche « Sans poste » n'a pas de PC à étiqueter
-const etiquettesPc = (materiels) => materiels.filter((m) => !m.est_vide)
-  .map((m) => ({ id: m.id_materiels, code: m.code_pc || `Fiche ${m.id_materiels}`, lien: lienFiche(m.id_materiels) }));
+const cleCode = (m) => m.code_pc?.trim().toLowerCase() || '';
+
+// Une fiche « Sans poste » n'a pas de PC à étiqueter. Les doublons se cherchent
+// dans tout le parc, pas seulement dans les PC affichés.
+const etiquettesPc = (materiels, parc) => {
+  const postes = materiels.filter((m) => !m.est_vide);
+  const nombre = {};
+  parc.filter((m) => !m.est_vide).forEach((m) => { nombre[cleCode(m)] = (nombre[cleCode(m)] || 0) + 1; });
+  const valide = (m) => cleCode(m) && !(nombre[cleCode(m)] > 1);
+  return {
+    etiquettes: postes.filter(valide)
+      .map((m) => ({ id: m.id_materiels, code: m.code_pc.trim(), lien: window.location.origin + cheminPoste(m) })),
+    sansCode: postes.filter((m) => !cleCode(m)),
+    doublons: [...new Set(postes.filter((m) => cleCode(m) && !valide(m)).map((m) => m.code_pc.trim().toUpperCase()))],
+  };
+};
 // Un écran réformé a quitté le parc
 const etiquettesEcran = (ecrans) => ecrans.filter((e) => e.statut !== 'REFORME')
-  .map((e) => ({ id: e.id_ecran, code: e.code_ecran, lien: lienFicheEcran(e.id_ecran) }));
+  .map((e) => ({ id: e.id_ecran, code: e.code_ecran, lien: window.location.origin + cheminEcran(e) }));
 
-/** Étiquettes des PC (`materiels`) ou, si `ecrans` est fourni, des écrans. */
-const EtiquettesModal = ({ onClose, materiels, ecrans }) => {
-  const etiquettes = ecrans ? etiquettesEcran(ecrans) : etiquettesPc(materiels);
+// Coupure après un tiret : « PCP-HP-0058-RFC » ne tient pas sur une ligne
+const CodeSecable = ({ code }) => code.split('-').map((partie, i, parties) => (
+  <React.Fragment key={i}>{partie}{i < parties.length - 1 && <>-<wbr /></>}</React.Fragment>
+));
+
+const LISTE_MAX = 10;
+const enumerer = (noms) => noms.slice(0, LISTE_MAX).join(', ') + (noms.length > LISTE_MAX ? ` et ${noms.length - LISTE_MAX} autres` : '');
+
+/**
+ * Étiquettes des PC (`materiels` affichés, `parc` complet) ou, si `ecrans` est
+ * fourni, des écrans.
+ */
+const EtiquettesModal = ({ onClose, materiels, parc = materiels, ecrans }) => {
+  const [decoupe, setDecoupe] = useState(false);
+  const { etiquettes, sansCode = [], doublons = [] } = ecrans
+    ? { etiquettes: etiquettesEcran(ecrans) }
+    : etiquettesPc(materiels, parc);
   const n = etiquettes.length;
 
   return (
@@ -76,15 +103,35 @@ const EtiquettesModal = ({ onClose, materiels, ecrans }) => {
           valable sur cet ordinateur seulement. Ouvrez l&apos;application par son adresse définitive avant d&apos;imprimer.
         </p>
       )}
+      {sansCode.length > 0 && (
+        <p className="etq-alerte" role="status">
+          <FaExclamationTriangle aria-hidden="true" /> {sansCode.length} PC sans code, donc sans étiquette. Complétez le code PC
+          de : {enumerer(sansCode.map((m) => `${m.utilisateur} (${m.caracteristiques || `fiche ${m.id_materiels}`})`))}.
+        </p>
+      )}
+      {doublons.length > 0 && (
+        <p className="etq-alerte" role="status">
+          <FaExclamationTriangle aria-hidden="true" /> Code porté par plusieurs PC, donc sans étiquette : {enumerer(doublons)}.
+          Corrigez le doublon.
+        </p>
+      )}
+      <p className="etq-aide">
+        Format 63,5 × 33,9 mm, 24 étiquettes par feuille A4 : planches prédécoupées 3 × 8. À l&apos;impression, choisissez
+        l&apos;échelle 100 % et décochez « En-têtes et pieds de page ».
+      </p>
+      <label className="etq-option">
+        <input type="checkbox" checked={decoupe} onChange={(e) => setDecoupe(e.target.checked)} />
+        {' '}Imprimer les traits de découpe (papier non prédécoupé)
+      </label>
       {n === 0 ? (
         <p className="etq-aide">{ecrans ? 'Aucun écran' : 'Aucun PC'} à étiqueter avec ces filtres.</p>
       ) : (
-        <ul className="etq-planche">
+        <ul className={`etq-planche${decoupe ? ' etq-planche--decoupe' : ''}`}>
           {etiquettes.map(({ id, code, lien }) => (
             <li key={id} className="etq-etiquette">
               <CodeQr texte={lien} />
               <span className="etq-texte">
-                <strong className="etq-code">{code}</strong>
+                <strong className="etq-code"><CodeSecable code={code} /></strong>
                 <span>Un problème ? Scannez ce code.</span>
               </span>
             </li>

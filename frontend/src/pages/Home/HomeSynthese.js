@@ -7,6 +7,7 @@ import { fetchDocuments, fetchEtatParc, fetchProduits, getTickets } from '../../
 import { PRIORITY_CONFIG } from '../Tickets/ticketConfig';
 import { toneClass } from '../../utils/tones';
 import { comparerDelais, comparerEcheances, echeanceAnnoncee, estEnRetard, etatDelai, etatEcheance } from '../../utils/delais';
+import { cheminPoste } from '../../utils/liensFiches';
 import './HomeSynthese.css';
 
 const LIGNES_TICKETS = 6;
@@ -44,7 +45,7 @@ const Liste = ({ titre, elements, vers, vide, rendu }) => (
 
 const lignePoste = (p) => (
   <li key={p.id_materiels}>
-    <Link to={`/m/${p.id_materiels}`}>{p.code_pc || `Fiche ${p.id_materiels}`}</Link>
+    <Link to={cheminPoste(p)}>{p.code_pc || `Fiche ${p.id_materiels}`}</Link>
     <span className="syn-detail">{p.utilisateur}</span>
   </li>
 );

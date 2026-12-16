@@ -10,6 +10,8 @@
 // - un poste porte au plus un écran (ecrans.id_materiels unique) ;
 // - materiels.ecran / code_ecran / date_ecran sont une copie de l'écran actuel.
 
+import { codePcDejaPris } from './codeEquipementService.js';
+
 export const STATUTS_ECRAN = ['EN_STOCK', 'AFFECTE', 'EN_REPARATION', 'REFORME'];
 const STATUTS_HORS_POSTE = ['EN_STOCK', 'EN_REPARATION', 'REFORME'];
 
@@ -709,6 +711,10 @@ export const restaurerPC = async (tx, id_materiels, auteurIdN) => {
             'Une fiche « Sans poste » ne se restaure pas : réaffectez un PC à l\'utilisateur (« Réaffecter le PC »).'
         );
     }
+
+    // Son code a pu être donné à un autre PC entre-temps
+    const dejaPris = await codePcDejaPris(tx, materiel.code_pc, id_materiels);
+    if (dejaPris) throw new AffectationError(`Restauration impossible. ${dejaPris}`, 409);
 
     const now = new Date();
     const auteur = await resoudreAuteur(tx, auteurIdN);

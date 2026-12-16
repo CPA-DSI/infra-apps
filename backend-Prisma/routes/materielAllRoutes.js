@@ -24,6 +24,7 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 import { sendError } from '../middleware/errorHandler.js';
 import { SYSTEMES } from '../services/etatParcService.js';
 import { formatTicket } from '../services/ticketService.js';
+import { codePcDejaPris, resoudrePoste } from '../services/codeEquipementService.js';
 
 
 const router = express.Router();
@@ -230,15 +231,19 @@ router.get('/:id', requirePermission(PERMISSIONS.MATERIELS_READ), asyncHandler(a
     // --- FIN DE LA CORRECTION ---
 }));
 
-// 2ter. GET fiche d'un poste ouverte depuis son étiquette QR (page /m/:id).
+// 2ter. GET fiche d'un poste ouverte depuis son étiquette QR (page /m/:reference).
+// reference : code PC, ou identifiant de la fiche pour un poste sans code.
 // La DSI voit les derniers tickets et interventions ; un utilisateur ne voit que
 // son propre poste et ses propres tickets (403 sur le poste d'un autre).
 const FICHE_DERNIERS = 10;
-router.get('/:id/fiche', requirePermission(PERMISSIONS.MATERIELS_READ), asyncHandler(async (req, res) => {
-    const idMateriels = parseInt(req.params.id, 10);
+router.get('/fiche/:reference', requirePermission(PERMISSIONS.MATERIELS_READ), asyncHandler(async (req, res) => {
     const gereLeParc = canViewAllMateriels(req.user?.role);
+    const { id: idMateriels, doublon } = await resoudrePoste(prisma, req.params.reference);
+    if (doublon) {
+        return res.status(409).json({ error: `Plusieurs PC portent le code ${req.params.reference} : la DSI doit corriger le doublon.` });
+    }
 
-    const materiel = await prisma.materiels.findFirst({
+    const materiel = idMateriels && await prisma.materiels.findFirst({
         where: { id_materiels: idMateriels, date_suppression: null },
         select: {
             id_materiels: true, code_pc: true, utilisateur: true, id_n: true, equipe: true, salle: true,
@@ -366,6 +371,11 @@ router.post('/', requirePermission(PERMISSIONS.MATERIELS_WRITE), asyncHandler(as
             }
         }
     });
+    if (dataToCreate.code_pc) {
+        dataToCreate.code_pc = String(dataToCreate.code_pc).trim() || null;
+        const dejaPris = await codePcDejaPris(prisma, dataToCreate.code_pc);
+        if (dejaPris) return res.status(409).json({ error: dejaPris });
+    }
 
     // etat_pc est l'état physique ; « Stock » se demande avec en_stock.
     if (ETATS_STATUT_RETIRES.includes(dataToCreate.etat_pc)) {
@@ -545,7 +555,7 @@ router.put('/:id', requirePermission(PERMISSIONS.MATERIELS_WRITE), asyncHandler(
     // Un poste supprimé (suppression logique) n'est plus modifiable.
     const actuel = await prisma.materiels.findUnique({
         where: { id_materiels: materielId },
-        select: { est_vide: true, date_suppression: true, etat_pc: true, id_n: true, utilisateur: true },
+        select: { est_vide: true, date_suppression: true, etat_pc: true, id_n: true, utilisateur: true, code_pc: true },
     });
     if (!actuel || actuel.date_suppression) {
         return res.status(404).json({ error: `Matériel avec l'ID ${materielId} non trouvé.` });
@@ -623,6 +633,14 @@ router.put('/:id', requirePermission(PERMISSIONS.MATERIELS_WRITE), asyncHandler(
             }
         }
     });
+    // Code inchangé accepté : un ancien doublon ne bloque pas les autres champs
+    if (dataToUpdate.code_pc) {
+        dataToUpdate.code_pc = String(dataToUpdate.code_pc).trim() || null;
+        if (dataToUpdate.code_pc?.toLowerCase() !== actuel.code_pc?.trim().toLowerCase()) {
+            const dejaPris = await codePcDejaPris(prisma, dataToUpdate.code_pc, materielId);
+            if (dejaPris) return res.status(409).json({ error: dejaPris });
+        }
+    }
 
     // Un poste vide dont on saisit le PC redevient un poste normal, actif
     // (transition décidée par le serveur, jamais reprise du body).

@@ -43,7 +43,7 @@ test('indicateurs, et tickets ouverts du plus en retard au moins urgent', async 
   expect(screen.getAllByRole('link', { name: /^Ticket \d/ }).map((l) => l.textContent)).toEqual(['Ticket 2', 'Ticket 3', 'Ticket 1']);
   expect(screen.getByText('épuisé, seuil 3')).toBeInTheDocument();
   expect(screen.getByText('Aucune échéance sous 60 jours.')).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'PC-8' })).toHaveAttribute('href', '/m/8');
+  expect(screen.getByRole('link', { name: 'PC-8' })).toHaveAttribute('href', '/m/PC-8');
 });
 
 test('une source en panne n\'efface pas les autres', async () => {
