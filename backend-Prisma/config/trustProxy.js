@@ -1,6 +1,6 @@
 // Réglage Express « trust proxy », lu dans TRUST_PROXY.
 //
-// Derrière un reverse proxy (Nginx, IIS, hébergeur…), req.ip vaut l'adresse du
+// Derrière un reverse proxy (Apache, Nginx, IIS, hébergeur…), req.ip vaut l'adresse du
 // proxy pour toutes les requêtes : les limiteurs de débit mettraient alors tous
 // les utilisateurs dans le même compteur. Avec le bon réglage, Express lit la
 // vraie adresse cliente dans X-Forwarded-For.

@@ -1,6 +1,6 @@
 # Mise en production d'infra-apps sur un serveur Debian avec un nom de domaine
 
-Ce guide installe l'application sur un serveur Debian 12 (Bookworm) ou 13 (Trixie) et la sert en HTTPS sur votre domaine.
+Ce guide installe l'application sur un serveur Debian 12 (Bookworm) ou 13 (Trixie) et la sert en HTTPS sur votre domaine, avec **Apache 2.4** et **PostgreSQL**.
 Dans tout le guide, remplacez :
 
 | Valeur d'exemple | À remplacer par |
@@ -26,7 +26,7 @@ Dans tout le guide, remplacez :
 ### Architecture retenue : un seul domaine
 
 ```
-Navigateur ──HTTPS──> Nginx (infra.example.com)
+Navigateur ──HTTPS──> Apache (infra.example.com)
                         ├─ /        -> /var/www/infra-apps   (build du frontend)
                         └─ /api/... -> http://127.0.0.1:4000 (API Node, service systemd)
                                          └─ PostgreSQL (local, port 5432 non exposé)
@@ -46,7 +46,7 @@ Le frontend et l'API partagent le domaine : un seul certificat, pas de problème
 
 | Fichier | Rôle |
 | --- | --- |
-| [deploy/nginx-infra-apps.conf](../deploy/nginx-infra-apps.conf) | Site Nginx (fichiers statiques + proxy `/api`) |
+| [deploy/apache-infra-apps.conf](../deploy/apache-infra-apps.conf) | Site Apache (fichiers statiques + proxy `/api`) |
 | [deploy/infra-apps-api.service](../deploy/infra-apps-api.service) | Service systemd de l'API |
 | [deploy/mettre-a-jour.sh](../deploy/mettre-a-jour.sh) | Déploiement et mises à jour (sauvegarde, migrations, build, redémarrage) |
 | [deploy/sauvegarde.sh](../deploy/sauvegarde.sh) | Sauvegarde de la base et de `uploads/` avec rotation |
@@ -164,12 +164,17 @@ CREATE DATABASE itinfra_bdd OWNER itinfra ENCODING 'UTF8' TEMPLATE template0;
 
 L'utilisateur `itinfra` est propriétaire de la base : il peut créer les tables lors des migrations, et rien d'autre sur le serveur.
 
-### 4.3 Nginx et Certbot
+### 4.3 Apache et Certbot
 
 ```bash
-sudo apt install -y nginx certbot python3-certbot-nginx
-sudo rm -f /etc/nginx/sites-enabled/default
+sudo apt install -y apache2 certbot python3-certbot-apache
+sudo a2enmod proxy proxy_http headers deflate ssl
+sudo systemctl restart apache2
 ```
+
+Si le serveur n'héberge aucun autre site, désactivez la page par défaut : `sudo a2dissite 000-default`. S'il en héberge d'autres, n'y touchez pas : infra-apps est un site (VirtualHost) séparé, choisi d'après le nom de domaine.
+
+Nginx ne doit pas tourner en même temps : les deux utilisent les ports 80 et 443. S'il est installé : `sudo systemctl disable --now nginx`.
 
 ---
 
@@ -246,7 +251,7 @@ CORS_ORIGIN="https://infra.example.com"
 # Base des liens des e-mails « mot de passe oublié »
 APP_URL="https://infra.example.com"
 
-# Nginx est l'unique proxy devant l'API
+# Apache est l'unique proxy devant l'API
 TRUST_PROXY=1
 
 CRON_TIMEZONE="Indian/Antananarivo"
@@ -259,7 +264,7 @@ sudo chmod 600 /opt/infra-apps/backend-Prisma/.env
 Pourquoi ces valeurs :
 
 - `CORS_ORIGIN` sert aussi à la protection CSRF : toute requête d'écriture dont l'en-tête `Origin` ne correspond pas exactement est refusée (403 « origine non autorisée »). Si le site répond aussi sur `www.`, ajoutez-le : `"https://infra.example.com,https://www.infra.example.com"`.
-- `TRUST_PROXY=1` permet à l'API de lire la vraie IP du visiteur transmise par Nginx. Sans cela, tous les utilisateurs partagent le même compteur de tentatives de connexion et se bloquent mutuellement. Ne le mettez pas si l'API n'est pas derrière Nginx.
+- `TRUST_PROXY=1` permet à l'API de lire la vraie IP du visiteur transmise par Apache. Sans cela, tous les utilisateurs partagent le même compteur de tentatives de connexion et se bloquent mutuellement. Ne le mettez pas si l'API n'est pas derrière Apache.
 - `NODE_ENV=production` rend le cookie de session `Secure`.
 
 ### 6.3 Fichier `.env.production` du frontend
@@ -286,15 +291,17 @@ sudo systemctl enable infra-apps-api
 
 (Le script du § 7.3 le démarre.)
 
-### 7.2 Site Nginx
+### 7.2 Site Apache
 
 ```bash
-sudo cp /opt/infra-apps/deploy/nginx-infra-apps.conf /etc/nginx/sites-available/infra-apps
-sudo sed -i 's/infra.example.com/VOTRE-DOMAINE/g' /etc/nginx/sites-available/infra-apps
-sudo ln -s /etc/nginx/sites-available/infra-apps /etc/nginx/sites-enabled/
 sudo install -d -m 755 /var/www/infra-apps
-sudo nginx -t && sudo systemctl reload nginx
+sudo cp /opt/infra-apps/deploy/apache-infra-apps.conf /etc/apache2/sites-available/infra-apps.conf
+sudo sed -i 's/infra.example.com/VOTRE-DOMAINE/g' /etc/apache2/sites-available/infra-apps.conf
+sudo a2ensite infra-apps
+sudo apache2ctl configtest && sudo systemctl reload apache2
 ```
+
+`configtest` doit répondre `Syntax OK`. « Invalid command » signifie qu'un module manque (§ 4.3).
 
 ### 7.3 Installation, migrations, build et démarrage
 
@@ -308,14 +315,16 @@ Le script enchaîne : sauvegarde (vide la première fois), récupération du cod
 ### 7.4 HTTPS (Let's Encrypt)
 
 ```bash
-sudo certbot --nginx -d infra.example.com --redirect -m dsi@votre-domaine.fr --agree-tos --no-eff-email
+sudo certbot --apache -d infra.example.com --redirect -m dsi@votre-domaine.fr --agree-tos --no-eff-email
 sudo certbot renew --dry-run     # vérifie le renouvellement automatique (timer systemd)
 ```
 
-Certbot ajoute le bloc `443` et la redirection `http -> https` dans le site Nginx. Une fois HTTPS validé, vous pouvez ajouter dans le bloc `443` :
+Certbot ajoute la redirection `http -> https` dans `infra-apps.conf` et copie le site dans un second fichier, `/etc/apache2/sites-available/infra-apps-le-ssl.conf` (port 443). C'est ce second fichier qui sert désormais l'application : **toute modification ultérieure de la configuration est à y faire**, suivie de `sudo apache2ctl configtest && sudo systemctl reload apache2`.
 
-```nginx
-add_header Strict-Transport-Security "max-age=31536000" always;
+Une fois HTTPS validé, vous pouvez y ajouter, dans le bloc `<VirtualHost *:443>` :
+
+```apache
+Header always set Strict-Transport-Security "max-age=31536000"
 ```
 
 ### 7.5 Premier compte administrateur
@@ -358,7 +367,7 @@ Dans l'application, page **Configuration E-mail** : renseignez l'adresse expédi
 | API locale | `curl -s http://127.0.0.1:4000/` | `{"service":"API Gestion Matériel","status":"Online"}` |
 | API via le domaine | `curl -si https://infra.example.com/api/auth/me` | `401` avec `{"error":"Accès refusé. Token manquant."}` |
 | Redirection HTTPS | `curl -sI http://infra.example.com` | `301` vers `https://` |
-| Routes de l'application | ouvrir `https://infra.example.com/Home` puis F5 | la page se recharge (pas de 404 Nginx) |
+| Routes de l'application | ouvrir `https://infra.example.com/Home` puis F5 | la page se recharge (pas de 404 Apache) |
 | Connexion | se connecter avec le compte admin | accès au tableau de bord, la session tient au-delà d'une minute |
 | Envoi de fichiers | ajouter un document PDF de quelques Mo | document listé et consultable |
 | E-mail | bouton d'envoi de test de la page Configuration E-mail | rapport reçu |
@@ -388,7 +397,7 @@ Mode archive : les fichiers supprimés du dépôt ne sont pas supprimés sur le 
 ```bash
 journalctl -u infra-apps-api -f                  # API en direct (envois des robots, erreurs)
 journalctl -u infra-apps-api --since "1 hour ago"
-sudo tail -f /var/log/nginx/access.log /var/log/nginx/error.log
+sudo tail -f /var/log/apache2/infra-apps-access.log /var/log/apache2/infra-apps-error.log
 ```
 
 ### 9.3 Redémarrer / arrêter
@@ -461,15 +470,17 @@ Puis lancez `mettre-a-jour.sh` : `prisma migrate deploy` applique seulement les 
 
 | Symptôme | Cause probable | Solution |
 | --- | --- | --- |
-| `502 Bad Gateway` | API arrêtée ou en erreur au démarrage | `journalctl -u infra-apps-api -n 50` |
+| `503 Service Unavailable` (ou `502`) | API arrêtée ou en erreur au démarrage | `journalctl -u infra-apps-api -n 50` |
+| `configtest` : « Invalid command 'ProxyPass' » ou « 'Header' » | modules Apache non activés | `sudo a2enmod proxy proxy_http headers deflate ssl`, puis `sudo systemctl restart apache2` |
+| Apache ne démarre pas : « Address already in use » | un autre serveur web (Nginx) occupe les ports 80/443 | `sudo ss -tlnp`, puis `sudo systemctl disable --now nginx` |
 | Journal : « Configuration invalide : PASS_MAIL_ENCRYPTION_KEY… » | clé absente ou pas 64 caractères hexadécimaux | corriger `.env`, redémarrer |
 | Journal : « Erreur de démarrage » / `P1001`, `P1000` | PostgreSQL arrêté, ou `DATABASE_URL` erronée | `systemctl status postgresql`, vérifier utilisateur / mot de passe / base |
 | `403` « origine non autorisée » à chaque enregistrement | `CORS_ORIGIN` ne correspond pas exactement à l'adresse du site | même schéma (`https`), même hôte (avec ou sans `www`), sans `/` final ; redémarrer |
 | Connexion acceptée mais retour immédiat à l'écran de connexion | site ouvert en HTTP : le cookie `Secure` est ignoré | passer par `https://`, vérifier la redirection Certbot |
 | Appels vers `http://localhost:4000` dans la console du navigateur | `frontend/.env.production` absent au moment du build | le créer (§ 6.3) et relancer `mettre-a-jour.sh` |
-| `404` Nginx en rechargeant `/Home` | `try_files … /index.html` absent | reprendre `deploy/nginx-infra-apps.conf` |
-| `413 Request Entity Too Large` | fichier > 25 Mo côté Nginx (l'API limite à 20 Mo) | augmenter `client_max_body_size` si besoin |
-| « Trop de tentatives » pour tout le bureau | `TRUST_PROXY` absent : toutes les requêtes semblent venir de Nginx | `TRUST_PROXY=1`, redémarrer |
+| `404` Apache en rechargeant `/Home` | `FallbackResource /index.html` absent du site (vérifier aussi `infra-apps-le-ssl.conf`) | reprendre `deploy/apache-infra-apps.conf` |
+| `413 Request Entity Too Large` | fichier > 25 Mo côté Apache (l'API limite à 20 Mo) | augmenter `LimitRequestBody` si besoin |
+| « Trop de tentatives » pour tout le bureau | `TRUST_PROXY` absent : toutes les requêtes semblent venir d'Apache | `TRUST_PROXY=1`, redémarrer |
 | Erreur Prisma « Query engine library … not found » | `node_modules` copié depuis un autre système | `rm -rf node_modules` puis `npm ci` sur le serveur (relancer le script) |
 | `npm ci` échoue sur `xlsx` | accès à `cdn.sheetjs.com` bloqué | ouvrir l'accès HTTPS sortant |
 | Build du frontend tué (`Killed`) | mémoire insuffisante | ajouter un swap (§ 3.2) |
@@ -489,7 +500,7 @@ Le dépôt contient `backend-Prisma/ecosystem.config.cjs`. systemd suffit et év
 
 Le dépôt est lié à un projet Vercel (`frontend/vercel.json`). Pour n'héberger que l'API :
 
-- DNS : `api.example.com` vers le serveur ; Nginx avec seulement le bloc `location /api/` (sans `root` ni `try_files`), certificat pour `api.example.com`.
+- DNS : `api.example.com` vers le serveur ; Apache avec seulement les lignes `Proxy…` et `RequestHeader` (sans `DocumentRoot` ni blocs `<Directory>`), certificat pour `api.example.com`.
 - `backend-Prisma/.env` : `CORS_ORIGIN="https://infra.example.com"` (adresse du frontend Vercel), `APP_URL` identique, `TRUST_PROXY=1`.
 - Vercel : variable `REACT_APP_API_URL=https://api.example.com`, puis redéployer.
 
@@ -499,13 +510,15 @@ Le cookie de session est déjà en `SameSite=None; Secure` pour ce cas. Certains
 
 ```bash
 # Installation
-sudo apt install -y curl git rsync ufw nginx certbot python3-certbot-nginx postgresql
+sudo apt install -y curl git rsync ufw apache2 certbot python3-certbot-apache postgresql
+sudo a2enmod proxy proxy_http headers deflate ssl && sudo systemctl restart apache2
 curl -fsSL https://deb.nodesource.com/setup_22.x | sudo bash - && sudo apt install -y nodejs
 # base + compte + clone + .env (§ 4.2, 5, 6)
 sudo cp /opt/infra-apps/deploy/infra-apps-api.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable infra-apps-api
-sudo cp /opt/infra-apps/deploy/nginx-infra-apps.conf /etc/nginx/sites-available/infra-apps   # + sed du domaine + lien
+sudo cp /opt/infra-apps/deploy/apache-infra-apps.conf /etc/apache2/sites-available/infra-apps.conf   # + sed du domaine (§ 7.2)
+sudo a2ensite infra-apps && sudo apache2ctl configtest && sudo systemctl reload apache2
 sudo bash /opt/infra-apps/deploy/mettre-a-jour.sh
-sudo certbot --nginx -d infra.example.com --redirect
+sudo certbot --apache -d infra.example.com --redirect
 cd /opt/infra-apps/backend-Prisma && sudo -u infraapps npm run admin:creer -- --email dsi@experts-cpa.com --id-n 1   # voir § 7.5
 
 # Exploitation
