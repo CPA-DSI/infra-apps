@@ -1,9 +1,9 @@
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import Login from './login';
 import { AuthProvider } from '../../contexts/AuthContext';
-import { login } from '../../services/api';
+import { login, getCurrentUserProfile } from '../../services/api';
 
 vi.mock('../../services/api', () => ({
   apiClient: { post: vi.fn() },
@@ -96,6 +96,37 @@ describe('Login - validation cote client', () => {
     renderLogin();
 
     expect(screen.queryByLabelText(/se souvenir de moi/i)).not.toBeInTheDocument();
+  });
+});
+
+describe('Login - apres connexion', () => {
+  const connecter = async (state) => {
+    getCurrentUserProfile.mockResolvedValue({ id_n: 1, role: 'USER' });
+    login.mockResolvedValueOnce({ user: {} });
+    render(
+      <MemoryRouter initialEntries={[{ pathname: '/login', state }]}>
+        <AuthProvider>
+          <Routes>
+            <Route path="/login" element={<Login />} />
+            <Route path="/Home" element={<p>accueil</p>} />
+            <Route path="/m/:id" element={<p>fiche</p>} />
+          </Routes>
+        </AuthProvider>
+      </MemoryRouter>
+    );
+    fireEvent.change(emailInput(), { target: { value: 'user@example.com' } });
+    fireEvent.change(passwordInput(), { target: { value: 'abc' } });
+    fireEvent.click(screen.getByRole('button', { name: /se connecter/i }));
+  };
+
+  test('ouvre la page demandee (QR scanne)', async () => {
+    await connecter({ retour: '/m/12' });
+    expect(await screen.findByText('fiche')).toBeInTheDocument();
+  });
+
+  test('ouvre l\'accueil sans page demandee', async () => {
+    await connecter(undefined);
+    expect(await screen.findByText('accueil')).toBeInTheDocument();
   });
 });
 

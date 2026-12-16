@@ -248,8 +248,10 @@ NODE_ENV=production
 
 # Origine exacte du site : https, sans / final. Plusieurs origines : séparées par des virgules.
 CORS_ORIGIN="https://infra.example.com"
-# Base des liens des e-mails « mot de passe oublié »
+# Base des liens dans les e-mails (mot de passe oublié, tickets, alertes)
 APP_URL="https://infra.example.com"
+# Nouveaux tickets et alertes : par défaut tous les comptes IT_ADMIN actifs
+# ALERTES_EMAILS="support@example.com"
 
 # Apache est l'unique proxy devant l'API
 TRUST_PROXY=1
@@ -355,7 +357,22 @@ Connectez-vous ensuite sur `https://infra.example.com`. Les autres utilisateurs 
 
 ### 7.6 Configuration de l'envoi d'e-mails
 
-Dans l'application, page **Configuration E-mail** : renseignez l'adresse expéditrice IONOS, son mot de passe, les destinataires et les horaires des rapports, puis activez les robots voulus. Cette configuration sert aussi aux e-mails « mot de passe oublié ».
+Dans l'application, page **Configuration E-mail** : renseignez l'adresse expéditrice IONOS, son mot de passe, les destinataires et les horaires des rapports, puis activez les robots voulus. Cette configuration sert aussi aux e-mails « mot de passe oublié » et aux e-mails automatiques :
+
+| Événement | Destinataire |
+| --- | --- |
+| Ticket créé | la DSI |
+| Ticket assigné à un technicien | le demandeur |
+| Commentaire | l'autre partie (technicien assigné ou DSI, sinon le demandeur) |
+| Ticket résolu | le demandeur, avec la solution |
+| Produit passé sous son seuil (vérifié toutes les 5 minutes, e-mail groupé) | la DSI |
+| Document à 60, 30 et 7 jours de son échéance (à partir de 8 h) | la DSI |
+| Rapport automatique non envoyé | la DSI |
+| Sauvegarde en échec | la DSI |
+
+« La DSI » : les comptes IT_ADMIN actifs, ou les adresses de `ALERTES_EMAILS`. L'auteur d'une action n'est pas prévenu de sa propre action. `NOTIFICATIONS_EMAIL=off` coupe tous ces e-mails, sauf « mot de passe oublié » et les rapports : à utiliser sur un serveur de test alimenté par une copie de la production, sinon de vrais utilisateurs seraient prévenus.
+
+Au premier démarrage après la mise à jour, un e-mail liste tous les produits déjà sous leur seuil.
 
 ---
 
@@ -365,6 +382,7 @@ Dans l'application, page **Configuration E-mail** : renseignez l'adresse expédi
 | --- | --- | --- |
 | Service actif | `systemctl status infra-apps-api` | `active (running)`, « Base de données connectée » dans les journaux |
 | API locale | `curl -s http://127.0.0.1:4000/` | `{"service":"API Gestion Matériel","status":"Online"}` |
+| API et base de données | `curl -s http://127.0.0.1:4000/api/health` | `{"status":"ok","base":"ok"}` (503 si PostgreSQL ne répond pas) |
 | API via le domaine | `curl -si https://infra.example.com/api/auth/me` | `401` avec `{"error":"Accès refusé. Token manquant."}` |
 | Redirection HTTPS | `curl -sI http://infra.example.com` | `301` vers `https://` |
 | Routes de l'application | ouvrir `https://infra.example.com/Home` puis F5 | la page se recharge (pas de 404 Apache) |
@@ -400,6 +418,8 @@ journalctl -u infra-apps-api --since "1 hour ago"
 sudo tail -f /var/log/apache2/infra-apps-access.log /var/log/apache2/infra-apps-error.log
 ```
 
+**Surveillance.** `https://infra.example.com/api/health` répond 200 si l'API et PostgreSQL fonctionnent, 503 ou rien sinon. Faites-la vérifier toutes les minutes depuis **une autre machine** (Uptime Kuma, Zabbix, service en ligne…) : un serveur arrêté, ou dont la base est arrêtée, ne peut pas envoyer d'alerte lui-même.
+
 ### 9.3 Redémarrer / arrêter
 
 ```bash
@@ -414,6 +434,8 @@ Sauvegarde quotidienne à 2 h (base au format `pg_dump -Fc` + archive de `upload
 ```bash
 echo '0 2 * * * root bash /opt/infra-apps/deploy/sauvegarde.sh >> /var/log/infra-apps-sauvegarde.log 2>&1' | sudo tee /etc/cron.d/infra-apps-sauvegarde
 ```
+
+Si une sauvegarde échoue, les fichiers incomplets sont supprimés et la DSI reçoit un e-mail (pour le vérifier : `sudo DB_NAME=base_inexistante bash /opt/infra-apps/deploy/sauvegarde.sh`). La configuration d'envoi étant lue en base, cet e-mail ne part pas si PostgreSQL est arrêté : c'est la surveillance de `/api/health` qui le signale (§ 9.2).
 
 Copiez ces sauvegardes **hors du serveur** (NAS, autre serveur, stockage objet), par exemple depuis une autre machine :
 

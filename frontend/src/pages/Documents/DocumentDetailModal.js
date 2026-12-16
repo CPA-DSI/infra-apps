@@ -6,6 +6,7 @@ import { Button } from 'react-bootstrap';
 import AppModal from '../../components/AppModal/AppModal';
 import { getDocumentFileUrl, getPieceJointeFileUrl } from '../../services/api';
 import { CATEGORY_CONFIG } from './documentCategories';
+import { etatEcheance } from '../../utils/delais';
 import { toneClass } from '../../utils/tones';
 import './Documents.css';
 
@@ -202,6 +203,13 @@ const DocumentDetailModal = ({ show, onClose, doc, relationData, onEdit }) => {
         <div className="doc-details-grid">
           <InfoCard label="Catégorie" value={formatDocCategory()} name="categorie" />
           <InfoCard label="Version" value={doc.version || 1} name="version" />
+          {doc.date_echeance && (
+            <InfoCard
+              label="Échéance"
+              value={`${new Date(doc.date_echeance).toLocaleDateString('fr-FR', { timeZone: 'UTC' })} (${etatEcheance(doc.date_echeance).texte.toLowerCase()})`}
+              name="date_echeance"
+            />
+          )}
           <InfoCard label="Visibilité" value={doc.est_public ? 'Public' : 'Privé'} name="est_public" />
           <InfoCard label="Chemin" value={doc.chemin_stockage} name="chemin" />
         </div>

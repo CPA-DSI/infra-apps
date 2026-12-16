@@ -115,6 +115,11 @@ const FormItem = memo(({ label, name, type = 'text', options = [], formData, han
     );
 });
 
+const libelleDemandeur = ({ materiel }) =>
+    ` Matricule N° ${materiel?.id_n || 'Inconnu'} : ${materiel?.utilisateur || 'N/A'} (${materiel?.local?.nom_local || 'N/A'})`;
+
+// ticketData : ticket à modifier (type 'edit'), ou valeurs de départ d'un nouveau
+// ticket (type 'add', idMateriels seulement).
 const TicketModal = ({ show, onClose, type, ticketData, onSaveSuccess, onError }) => {
     const { user } = useAuth();
     const isRestrictedUser = user?.role === 'USER';
@@ -190,6 +195,13 @@ const TicketModal = ({ show, onClose, type, ticketData, onSaveSuccess, onError }
                             }));
                         }
                     }
+                } else if (type === 'add' && ticketData?.idMateriels && usersResult.status === 'fulfilled') {
+                    // Ticket ouvert depuis la fiche d'un poste : le demandeur proposé est son utilisateur
+                    const poste = materielsData.find(m => m.id_materiels === ticketData.idMateriels);
+                    const proprietaire = poste?.id_n && usersResult.value.find(u => u.id_n === poste.id_n);
+                    if (proprietaire) {
+                        setFormData(prev => ({ ...prev, idDemandeur: String(proprietaire.id_n), nomDemandeur: libelleDemandeur(proprietaire) }));
+                    }
                 }
             } else {
                 console.error("Erreur lors du chargement du matériel:", materielsResult.reason);
@@ -218,7 +230,7 @@ const TicketModal = ({ show, onClose, type, ticketData, onSaveSuccess, onError }
                     const formattedUsers = usersResult.value.map(item => ({
                         id_n: item.id_n,
                         id_user: item.id_user,
-                        nom_full: ` Matricule N° ${item.materiel?.id_n || 'Inconnu'} : ${item.materiel?.utilisateur || 'N/A'} (${item.materiel?.local?.nom_local || 'N/A'})`,
+                        nom_full: libelleDemandeur(item),
                     }));
                     setUsersList(formattedUsers);
                 } else {
@@ -258,7 +270,7 @@ const TicketModal = ({ show, onClose, type, ticketData, onSaveSuccess, onError }
                 description: '',
                 statut: 'NOUVEAU',
                 priorite: 'MOYENNE',
-                idMateriels: '',
+                idMateriels: ticketData?.idMateriels?.toString() || '',
                 idDemandeur: '',
                 idAssigne: '',
                 nomDemandeur: '',

@@ -1,6 +1,8 @@
 import React from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import UserDashboard from './UserDashboard';
+import HomeSynthese from './HomeSynthese';
 import '../../styles/dashboard.css';
 import './Home.css';
 import DashboardMarque from './DashboardMarque.js';
@@ -16,128 +18,69 @@ import DashboardMouvementsProduits from './DashboardMouvementsProduits.js';
 import TicketChartCount from '../Tickets/TicketChartCount.js';
 import DashboardInterventions from './DashboardInterventions.js';
 
+// Onglets de tableaux de bord. Seul l'onglet ouvert est monté : il charge ses
+// données à l'ouverture. « nu » : le tableau de bord porte déjà sa carte.
+const ONGLETS = [
+  { cle: 'support', libelle: 'Support', tableaux: [{ Tableau: TicketChartCount }, { Tableau: DashboardInterventions }] },
+  {
+    cle: 'parc',
+    libelle: 'Parc',
+    tableaux: [
+      { Tableau: DashboardParc, nu: true },
+      { Tableau: DashboardEtatPC, nu: true },
+      { Tableau: DashboardDisques, nu: true },
+      { Tableau: DashboardMarque, nu: true },
+      { Tableau: DashboardEcran, nu: true },
+      { Tableau: CountEquipe, nu: true, haut: true },
+    ],
+  },
+  { cle: 'stock', libelle: 'Stock', tableaux: [{ Tableau: DashboardHistoriqueChart }, { Tableau: DashboardMouvementsProduits }] },
+  { cle: 'administration', libelle: 'Administration', tableaux: [{ Tableau: MailChartFromAPI }, { Tableau: DashboardDocuments, nu: true }] },
+];
+
 const Home = () => {
   const { user } = useAuth();
+  // Onglet dans l'adresse (/Home?onglet=parc) : gardé au rechargement, partageable
+  const [searchParams, setSearchParams] = useSearchParams();
 
   if (user?.role === 'USER') {
     return <UserDashboard />;
   }
 
+  const onglet = ONGLETS.find(({ cle }) => cle === searchParams.get('onglet'));
+
   return (
     <div className="home-container">
-      <div className="home-header">
-        <div className="home-header-content">
-          <div className="home-header-text">
-            <h1 className="home-title">Tous les tableaux de bord</h1>
-            <p className="home-subtitle">Visualisez les statistiques et indicateurs clés de votre infrastructure</p>
-          </div>
-        </div>
-      </div>
+      <nav className="home-onglets" aria-label="Tableaux de bord">
+        {[{ cle: '', libelle: 'À traiter' }, ...ONGLETS].map(({ cle, libelle }) => (
+          <button
+            key={cle}
+            type="button"
+            className="home-onglet"
+            aria-current={cle === (onglet?.cle ?? '') ? 'page' : undefined}
+            onClick={() => setSearchParams(cle ? { onglet: cle } : {})}
+          >
+            {libelle}
+          </button>
+        ))}
+      </nav>
 
-      {/* 1. Support : demandes à traiter, puis travail réalisé */}
-      <div className="home-grid">
-        <div className="home-card">
-          <div className="home-card-content">
-            <TicketChartCount />
-          </div>
-        </div>
-      </div>
-
-      <div className="home-grid">
-        <div className="home-card">
-          <div className="home-card-content">
-            <DashboardInterventions />
-          </div>
-        </div>
-      </div>
-
-      {/* 2. Santé du parc : renouvellement et disques */}
-      <div className="home-grid">
-        <div className="home-card home-card--bare">
-          <div className="home-card-content">
-            <DashboardParc />
-          </div>
-        </div>
-      </div>
-
-      <div className="home-grid">
-        <div className="home-card home-card--bare">
-          <div className="home-card-content">
-            <DashboardEtatPC />
-          </div>
-        </div>
-      </div>
-
-      <div className="home-grid">
-        <div className="home-card home-card--bare">
-          <div className="home-card-content">
-            <DashboardDisques />
-          </div>
-        </div>
-      </div>
-
-      {/* 3. Composition du parc */}
-      <div className="home-grid">
-        <div className="home-card home-card--bare">
-          <div className="home-card-content">
-            <DashboardMarque />
-          </div>
-        </div>
-      </div>
-
-      <div className="home-grid">
-        <div className="home-card home-card--bare">
-          <div className="home-card-content">
-            <DashboardEcran />
-          </div>
-        </div>
-      </div>
-
-      <div className="home-grid">
-        <div className="home-card home-card--bare home-card--tall">
-          <div className="home-card-content">
-            <CountEquipe />
-          </div>
-        </div>
-      </div>
-
-      {/* 4. Stock : bilan des arrivées et sorties, puis mouvements par produit */}
-      <div className="home-grid">
-        <div className="home-card">
-          <div className="home-card-content">
-            <DashboardHistoriqueChart />
-          </div>
-        </div>
-      </div>
-
-      <div className="home-grid">
-        <div className="home-card">
-          <div className="home-card-content">
-            <DashboardMouvementsProduits />
-          </div>
-        </div>
-      </div>
-
-      {/* 5. Administration : emails et documents */}
-      <div className="home-grid">
-        <div className="home-card">
-          <div className="home-card-content">
-            <MailChartFromAPI />
-          </div>
-        </div>
-      </div>
-
-      <div className="home-grid">
-        <div className="home-card home-card--bare">
-          <div className="home-card-content">
-            <DashboardDocuments />
-          </div>
-        </div>
-      </div>
+      {onglet ? (
+        <>
+          <h1 className="visually-hidden">Tableaux de bord : {onglet.libelle}</h1>
+          {onglet.tableaux.map(({ Tableau, nu, haut }, i) => (
+            <div key={`${onglet.cle}-${i}`} className="home-grid">
+              <div className={['home-card', nu && 'home-card--bare', haut && 'home-card--tall'].filter(Boolean).join(' ')}>
+                <div className="home-card-content">
+                  <Tableau />
+                </div>
+              </div>
+            </div>
+          ))}
+        </>
+      ) : <HomeSynthese />}
     </div>
-
   );
 };
 
 export default Home;
-

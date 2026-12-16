@@ -32,6 +32,7 @@ import documentRoutes from './routes/documentRoutes.js';
 import userDashboardRoutes from './routes/userDashboardRoutes.js';
 import ecransRoutes from './routes/ecransRoutes.js';
 import interventionRoutes from './routes/interventionRoutes.js';
+import healthRoutes from './routes/healthRoutes.js';
 
 const app = express();
 
@@ -73,6 +74,7 @@ app.use((req, res, next) => {
     next();
 });
 
+app.use('/api/health', healthRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/cron', cronRoutes);
 // /api/materiels : statistiques des tableaux de bord ; /api/materiels_all : CRUD et affectations

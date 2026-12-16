@@ -1,46 +1,43 @@
 /* Home.css — page d'accueil (tableaux de bord) */
 
 .home-container {
-  padding: 40px 24px;
+  padding: 24px;
   background: linear-gradient(135deg, var(--color-bg-alt) 0%, var(--color-border) 100%);
   min-height: 100vh;
 }
 
-.home-header {
-  margin-bottom: 32px;
-  background: var(--gradient-brand);
-  border-radius: var(--radius-lg);
-  padding: 28px 32px;
-  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1), 0 10px 20px rgba(102, 126, 234, 0.2);
-}
-
-.home-header-content {
+/* Onglets des tableaux de bord ; défilent sur le côté s'ils ne tiennent pas */
+.home-onglets {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 20px;
+  gap: var(--space-1);
+  overflow-x: auto;
+  margin-bottom: var(--space-6);
+  border-bottom: 1px solid var(--color-border-strong);
 }
 
-.home-header-text {
-  flex: 1;
-  min-width: 200px;
+.home-onglet {
+  flex: none;
+  padding: var(--space-3) var(--space-4);
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: none;
+  color: var(--color-text-secondary);
+  font-weight: 500;
 }
 
-.home-title {
-  color: var(--color-white);
-  font-size: 2rem;
-  font-weight: 700;
-  margin-bottom: 8px;
-  letter-spacing: -0.5px;
-  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+.home-onglet:hover {
+  color: var(--color-text-main);
 }
 
-.home-subtitle {
-  color: rgba(255, 255, 255, 0.85);
-  font-size: 0.9375rem;
-  font-weight: 400;
-  margin: 0;
+.home-onglet[aria-current='page'] {
+  border-bottom-color: var(--color-primary-dark);
+  color: var(--color-primary-darker);
+  font-weight: 600;
+}
+
+.home-onglet:focus-visible {
+  outline: 3px solid var(--color-primary-light);
+  outline-offset: -3px;
 }
 
 .home-grid {
@@ -105,17 +102,8 @@
 }
 
 @media (max-width: 768px) {
-  .home-header {
-    padding: 20px;
-  }
-
-  .home-header-content {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
-  .home-title {
-    font-size: 1.5rem;
+  .home-container {
+    padding: 20px 12px;
   }
 
   .home-card {

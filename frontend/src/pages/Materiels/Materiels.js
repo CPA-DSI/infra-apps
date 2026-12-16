@@ -7,7 +7,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { hasPermission, canViewAllMateriels, PERMISSIONS } from '../../config/api';
 import { apiClient } from '../../services/api';
 import { Button, Form, InputGroup, Spinner, Card, Alert, Tabs, Tab } from 'react-bootstrap';
-import { FaEye, FaEdit, FaTrash, FaFileExcel, FaSearch, FaSync, FaTimes, FaDesktop, FaFileImport, FaPlus, FaFileUpload, FaHistory, FaInbox, FaUsers, FaMapMarkerAlt, FaCalendarAlt, FaUserCircle, FaBatteryFull, FaTags, FaTrashRestore, FaWindows } from 'react-icons/fa';
+import { FaEye, FaEdit, FaTrash, FaFileExcel, FaSearch, FaSync, FaTimes, FaDesktop, FaFileImport, FaPlus, FaFileUpload, FaHistory, FaInbox, FaUsers, FaMapMarkerAlt, FaCalendarAlt, FaUserCircle, FaBatteryFull, FaTags, FaTrashRestore, FaWindows, FaQrcode } from 'react-icons/fa';
 /// --- Importations des Modales ---
 import AddModal from './AddModal';
 import DetailsModal from './DetailsModal';
@@ -16,11 +16,12 @@ import AddMarque from './AddMarque';
 import HistoriqueModal from './HistoriqueModal';
 import EcransModal from './EcransModal';
 import CorbeilleModal from './CorbeilleModal';
+import EtiquettesModal from './EtiquettesModal';
 import SearchableSelect from '../../components/SearchableSelect/SearchableSelect';
 import DateRangeFilter, { EMPTY_RANGE, isRangeActive, matchesDateRange } from '../../components/DateRangeFilter/DateRangeFilter';
 import PageHeader from '../../components/PageHeader/PageHeader';
 import ExcelImportPanel from '../../components/ExcelImportPanel/ExcelImportPanel';
-import { paginationOptions } from '../../styles/dataTableTheme';
+import { paginationOptions, ACTIONS_COLUMN_ID } from '../../styles/dataTableTheme';
 import { materielsTableStyles, statusConfig, statutConfig, systemeConfig, ETATS_PHYSIQUES } from './materielsTableConfig';
 import { toneClass } from '../../utils/tones';
 import { useMaterielImportExport } from './useMaterielImportExport';
@@ -83,6 +84,7 @@ const [isAddModalOpen, setIsAddModalOpen] = useState(false);
 const [isAddMarqueOpen, setIsAddMarqueOpen] = useState(false);
 const [isEcransModalOpen, setIsEcransModalOpen] = useState(false);
 const [isCorbeilleOpen, setIsCorbeilleOpen] = useState(false);
+const [isEtiquettesOpen, setIsEtiquettesOpen] = useState(false);
 const [addMarqueKey] = useState(0);
 const [isHistoriqueModalOpen, setIsHistoriqueModalOpen] = useState(false);
 const [selectedMaterielForHistory, setSelectedMaterielForHistory] = useState(null);
@@ -383,15 +385,15 @@ const columns = useMemo(() => [
             )}
         </div>
     ) },
-    { name: 'Équipe', selector: row => row.equipe, sortable: true, minWidth: '150px', grow: 1, wrap: true },
-    { name: 'Date PC', selector: row => row.date_pc, sortable: true, width: '120px', grow: 0, cell: row => formatDate(row.date_pc) },
-    { name: 'Date Écran', selector: row => row.date_ecran, sortable: true, width: '130px', grow: 0, cell: row => formatDate(row.date_ecran) },
-    { name: 'Marque', cell: renderMarque, ignoreRowClick: true, allowOverflow: true, button: true, sortable: true, width: '90px', grow: 0 },
-    { name: 'Caractéristiques', selector: row => row.caracteristiques, minWidth: '260px', grow: 4, wrap: true },
-    { name: 'État', selector: row => row.etat_pc, sortable: true, width: '135px', grow: 0, center: true, cell: renderStatus },
+    { name: 'Équipe', selector: row => row.equipe, sortable: true, minWidth: '140px', grow: 1, wrap: true },
+    { name: 'Date PC', selector: row => row.date_pc, sortable: true, width: '100px', grow: 0, cell: row => formatDate(row.date_pc) },
+    { name: 'Date Écran', selector: row => row.date_ecran, sortable: true, width: '115px', grow: 0, cell: row => formatDate(row.date_ecran) },
+    { name: 'Marque', cell: renderMarque, ignoreRowClick: true, allowOverflow: true, button: true, sortable: true, width: '80px', grow: 0 },
+    { name: 'Caractéristiques', selector: row => row.caracteristiques, minWidth: '195px', grow: 4, wrap: true },
+    { name: 'État', selector: row => row.etat_pc, sortable: true, width: '120px', grow: 0, center: true, cell: renderStatus },
     { name: 'Système', selector: row => row.systeme || '', sortable: true, width: '130px', grow: 0, center: true, cell: renderSysteme },
     { name: 'Local(s)', selector: row => row.nom_local || 'Non attribué', sortable: true, minWidth: '90px', grow: 0, wrap: true },
-    { name: 'Actions', cell: renderActions, ignoreRowClick: true, allowOverflow: true, button: true, width: '150px', grow: 0, center: true },
+    { id: ACTIONS_COLUMN_ID, name: 'Actions', cell: renderActions, ignoreRowClick: true, allowOverflow: true, button: true, width: '150px', grow: 0, center: true },
 ], [formatDate, renderMarque, renderStatus, renderSysteme, renderActions]);
 
 // --- Carte matériel (vue en cartes, rôle USER) ---
@@ -515,6 +517,13 @@ return (
                     <Button className="btn-pill btn-pill-info" onClick={() => setIsEcransModalOpen(true)} title="Liste des écrans et ajout en stock">
                         <FaDesktop size={14} />
                         <span className="ms-2">Écrans</span>
+                    </Button>
+                    )}
+
+                    {peutModifier && (
+                    <Button className="btn-pill btn-pill-secondary" onClick={() => setIsEtiquettesOpen(true)} disabled={loading} title="Imprimer les étiquettes QR des PC affichés (selon les filtres)">
+                        <FaQrcode size={14} />
+                        <span className="ms-2">Étiquettes</span>
                     </Button>
                     )}
 
@@ -788,6 +797,7 @@ return (
         
         {isEcransModalOpen && <EcransModal onClose={() => setIsEcransModalOpen(false)} />}
         {isCorbeilleOpen && <CorbeilleModal onClose={() => setIsCorbeilleOpen(false)} onRestored={fetchMateriels} />}
+        {isEtiquettesOpen && <EtiquettesModal materiels={filteredMateriels} onClose={() => setIsEtiquettesOpen(false)} />}
 
         <div className={isAddMarqueOpen ? undefined : 'd-none'}>
             <AddMarque

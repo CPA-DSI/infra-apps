@@ -5,6 +5,7 @@ import prisma from '../prismaClient.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { toDateOnly } from './dateOnly.js';
 
 export class DocumentError extends Error {
   constructor(message, status = 400) {
@@ -149,6 +150,16 @@ const { pieces_jointes: _pj, ...DOCUMENT_INCLUDE_SANS_PJ } = DOCUMENT_INCLUDE;
 
 const documentIntrouvable = (id) => new DocumentError(`Document avec ID ${id} non trouvé`, 404);
 const pieceJointeIntrouvable = (id) => new DocumentError(`Pièce jointe avec ID ${id} non trouvée`, 404);
+
+// Échéance facultative (AAAA-MM-JJ). undefined = champ non envoyé (inchangé),
+// vide = pas d'échéance.
+const lireEcheance = (valeur) => {
+  if (valeur === undefined) return undefined;
+  if (valeur === null || valeur === '') return null;
+  const date = toDateOnly(valeur);
+  if (!date) throw new DocumentError("Date d'échéance invalide.", 400);
+  return date;
+};
 
 /**
  * Valide les liaisons envoyées dans le FormData (matériels, produits, marque,
@@ -301,6 +312,7 @@ export async function createDocument(body, file, userId) {
     throw new DocumentError('Le fichier du document est obligatoire.', 400);
   }
 
+  const date_echeance = lireEcheance(body.date_echeance);
   const chemin_stockage = `/uploads/${file.filename}`;
   const taille = file.size;
   const type_mime = getStoredMimeType(file.originalname);
@@ -331,6 +343,7 @@ export async function createDocument(body, file, userId) {
         ticket: parsedIdTicket ? { connect: { idTicket: parsedIdTicket } } : undefined,
         est_public: est_public === 'true' || est_public === true,
         version: version !== undefined ? parseInt(version, 10) : 1,
+        date_echeance,
         uploader: { connect: { id_n: user.id_n } },
       },
       select: { id: true },
@@ -374,6 +387,11 @@ export async function updateDocument(id, body, file) {
 
   if (!existing) throw documentIntrouvable(documentId);
 
+  const date_echeance = lireEcheance(body.date_echeance);
+  // Nouvelle échéance : les rappels repartent de zéro
+  const echeanceChangee = date_echeance !== undefined
+    && date_echeance?.getTime() !== existing.date_echeance?.getTime();
+
   let chemin_stockage = existing.chemin_stockage;
   let taille = existing.taille;
   let type_mime = existing.type_mime;
@@ -398,6 +416,8 @@ export async function updateDocument(id, body, file) {
         taille,
         type_mime,
         version: version !== undefined ? parseInt(version, 10) : undefined,
+        date_echeance,
+        ...(echeanceChangee && { dernier_rappel_jours: null }),
         marque: parsedIdMarque ? { connect: { id_marque: parsedIdMarque } } : { disconnect: true },
         ticket: parsedIdTicket ? { connect: { idTicket: parsedIdTicket } } : { disconnect: true },
         est_public: est_public === 'true' || est_public === true,

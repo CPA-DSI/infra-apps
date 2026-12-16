@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate, Navigate, useLocation } from 'react-router-dom';
 import { forceChangePassword } from '../../services/api.js';
 import { useAuth } from '../../contexts/AuthContext';
+import { pageDeRetour } from '../../utils/pageDeRetour';
 import Tilt from 'react-parallax-tilt';
 import Swal from 'sweetalert2';
 import { FaLock, FaEye, FaEyeSlash, FaSpinner, FaCheckCircle, FaTimesCircle } from 'react-icons/fa';
@@ -170,7 +171,7 @@ const FirstLoginPasswordChange = () => {
         showConfirmButton: false,
         timerProgressBar: true,
       }).then(() => {
-        navigate('/Home');
+        navigate(pageDeRetour(location.state));
       });
     } catch (err) {
       const errorMessage = err.response?.data?.error || err.response?.data?.message || err.message || 'Une erreur est survenue';

@@ -6,6 +6,7 @@ import { PERMISSIONS } from '../constants/roles.js';
 import { validateIdParam } from '../middleware/validateIdParam.js';
 import { checkTicketAccess, isTicketAdmin } from '../middleware/ownershipMiddleware.js';
 import { nomAuteurCommentaire } from '../services/ticketService.js';
+import { notifierCommentaire } from '../services/notificationService.js';
 
 const router = express.Router();
 router.param('id', validateIdParam);
@@ -72,6 +73,7 @@ router.post('/', requirePermission(PERMISSIONS.TICKETS_WRITE), async (req, res) 
             }
         });
         res.status(201).json(nouveauCommentaire);
+        notifierCommentaire(nouveauCommentaire.idCommentaire);
     } catch (error) {
         console.error("Erreur Prisma:", error);
         res.status(500).json({ error: "Erreur lors de la création du commentaire" });

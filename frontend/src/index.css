@@ -30,6 +30,22 @@ code {
   }
 }
 
+/* ---- Tableaux : colonne Actions figée à droite (ACTIONS_COLUMN_ID) ----
+   Le fond suit celui de la ligne (survol compris) pour masquer les colonnes
+   qui défilent dessous. Pas sur téléphone : elle couvrirait le tableau. */
+@media (min-width: 768px) {
+  .rdt_TableCol[data-column-id='actions'],
+  .rdt_TableCell[data-column-id='actions'] {
+    position: sticky;
+    right: 0;
+    z-index: 1;
+    box-shadow: -1px 0 0 var(--color-border-light);
+  }
+  .rdt_TableCell[data-column-id='actions'] {
+    background-color: inherit;
+  }
+}
+
 /* SweetAlert doit rester au-dessus de toutes les modales, y compris
    lorsqu'il est ouvert depuis une modale. */
 .swal2-container {

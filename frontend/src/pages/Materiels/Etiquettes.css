@@ -1,0 +1,101 @@
+/* Étiquettes QR des PC (EtiquettesModal.js) : 62 × 32 mm, 3 par ligne sur A4. */
+
+.etq-aide {
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+.etq-alerte {
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-warning-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-warning-subtle);
+  color: var(--color-warning-fg);
+  font-size: var(--text-sm);
+}
+
+.etq-planche {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 62mm);
+  gap: 2mm;
+  justify-content: center;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.etq-etiquette {
+  display: flex;
+  align-items: center;
+  gap: 1mm;
+  box-sizing: border-box;
+  width: 62mm;
+  height: 32mm;
+  padding: 1mm;
+  border: 1px dashed var(--color-border-strong);
+  background: var(--color-white);
+  color: black;
+  break-inside: avoid;
+}
+
+.etq-qr {
+  flex: none;
+  width: 29mm;
+  height: 29mm;
+}
+
+.etq-texte {
+  display: flex;
+  flex-direction: column;
+  gap: 1mm;
+  min-width: 0;
+  font-size: var(--text-2xs);
+  line-height: 1.25;
+}
+
+.etq-code {
+  overflow-wrap: anywhere;
+  font-size: var(--text-sm);
+}
+
+/* Impression : la planche seule, sur autant de pages que nécessaire */
+@media print {
+  @page {
+    size: A4;
+    margin: 8mm;
+  }
+
+  body:has(> .etq-overlay) {
+    overflow: visible !important;
+    background: none;
+  }
+
+  body:has(> .etq-overlay) > :not(.etq-overlay),
+  .etq-overlay .add-modal-header,
+  .etq-overlay .add-modal-footer,
+  .etq-overlay .etq-aide,
+  .etq-overlay .etq-alerte {
+    display: none !important;
+  }
+
+  .etq-overlay.add-modal-overlay,
+  .etq-overlay .add-modal-content,
+  .etq-overlay .add-modal-body {
+    position: static;
+    display: block;
+    overflow: visible;
+    width: auto;
+    max-width: none;
+    height: auto;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    backdrop-filter: none;
+    animation: none;
+    transform: none;
+  }
+}

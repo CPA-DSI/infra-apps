@@ -113,6 +113,7 @@ const AddDocModal = ({ show, onClose, onDocumentAdded, onDocumentUpdated, editDo
   const [categorie, setCategorie] = useState(CATEGORY_OPTIONS[8]); // AUTRE par défaut
   const [description, setDescription] = useState('');
   const [version, setVersion] = useState(1);
+  const [dateEcheance, setDateEcheance] = useState(''); // AAAA-MM-JJ, facultative
   const [estPublic, setEstPublic] = useState(false);
   const [marque, setMarque] = useState(null);
   const [ticket, setTicket] = useState(null);
@@ -134,6 +135,7 @@ const AddDocModal = ({ show, onClose, onDocumentAdded, onDocumentUpdated, editDo
     setExistingPieces([]);
     setDescription('');
     setVersion(1);
+    setDateEcheance('');
     setEstPublic(false);
     setMarque(null);
     setTicket(null);
@@ -148,6 +150,7 @@ const AddDocModal = ({ show, onClose, onDocumentAdded, onDocumentUpdated, editDo
       setCategorie(CATEGORY_OPTIONS.find(c => c.value === editDocument.categorie) || CATEGORY_OPTIONS[8]);
       setVersion(editDocument.version || 1);
       setEstPublic(Boolean(editDocument.est_public));
+      setDateEcheance((editDocument.date_echeance || '').slice(0, 10));
       setMarque(editDocument.marque ? { value: editDocument.marque.id_marque, label: editDocument.marque.nom_marque } : null);
       setTicket(editDocument.ticket ? { value: editDocument.ticket.idTicket, label: `${editDocument.ticket.numeroTicket} — ${editDocument.ticket.titre}` } : null);
       const mats = (editDocument.materiels_lies || []).map(rel => ({
@@ -275,6 +278,7 @@ const AddDocModal = ({ show, onClose, onDocumentAdded, onDocumentUpdated, editDo
       fd.append('description', description);
       fd.append('est_public', estPublic ? 'true' : 'false');
       fd.append('version', String(version));
+      fd.append('date_echeance', dateEcheance);
       if (marque) fd.append('id_marque', String(marque.value));
       if (ticket) fd.append('id_ticket', String(ticket.value));
       fd.append('id_materiels', JSON.stringify(materiels.map(m => m.value)));
@@ -438,6 +442,21 @@ const AddDocModal = ({ show, onClose, onDocumentAdded, onDocumentUpdated, editDo
               />
             </div>
           </div>
+        </div>
+
+        <div className="add-doc-field">
+          <label className="add-doc-label" htmlFor="date_echeance">Date d'échéance</label>
+          <input
+            id="date_echeance"
+            type="date"
+            className="add-doc-input"
+            value={dateEcheance}
+            onChange={(e) => setDateEcheance(e.target.value)}
+            aria-describedby="date_echeance_aide"
+          />
+          <span id="date_echeance_aide" className="add-doc-section-sub">
+            Facultative : fin de garantie, de contrat ou de licence. La DSI est prévenue par e-mail 60, 30 et 7 jours avant.
+          </span>
         </div>
 
         <div className="add-doc-field">

@@ -35,6 +35,7 @@ import {
     bornesPlage, grillePlage, grillePeriode, entierOptionnel, validerChamps,
     PORTEES, normaliserPortee, resoudreCible, releverPostes, ciblesCollectives,
 } from '../services/interventionService.js';
+import { notifierTicketResolu } from '../services/notificationService.js';
 import { SOURCE_IMPORT, importerInterventions } from '../services/importInterventions.js';
 
 const router = express.Router();
@@ -233,7 +234,7 @@ const enregistrer = async (req, existante = null) => {
         data.cloture_ticket = true;
     }
 
-    return prisma.$transaction(async (tx) => {
+    const enregistree = await prisma.$transaction(async (tx) => {
         if (nouvelleCloture) {
             await fermerTicketDepuisIntervention(tx, {
                 idTicket: data.id_ticket,
@@ -262,6 +263,8 @@ const enregistrer = async (req, existante = null) => {
         await releverPostes(tx, it);
         return tx.intervention.findUnique({ where: { id_intervention: it.id_intervention }, include: INCLUDE });
     });
+    if (nouvelleCloture) notifierTicketResolu(data.id_ticket);
+    return enregistree;
 };
 
 router.post('/', requirePermission(PERMISSIONS.INTERVENTIONS_WRITE), asyncHandler(async (req, res) => {

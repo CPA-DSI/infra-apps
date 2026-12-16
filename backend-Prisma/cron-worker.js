@@ -12,6 +12,7 @@
 import cron from 'node-cron';
 import { generateExcelReport, getDebutPeriode, sendEmail, getCurrentDate, getCurrentMonth } from './services/reportService.js';
 import { CRON_TIMEZONE } from './constants/cron.js';
+import { alerterDsi, lienApplication } from './services/notificationService.js';
 
 export { CRON_TIMEZONE };
 
@@ -144,6 +145,28 @@ function getMonthlyDay(config) {
 // ============================================================
 // PLANIFICATION
 // ============================================================
+/**
+ * Envoie le rapport d'un robot. En cas d'échec, la DSI est prévenue : le rapport
+ * n'est pas renvoyé automatiquement. Ne lève jamais d'erreur.
+ */
+export const envoyerRapport = async (prisma, type, config) => {
+    const { label, send } = ROBOTS[type];
+    console.log(`[${new Date().toLocaleString('fr-FR', { timeZone: CRON_TIMEZONE })}] Démarrage de l'envoi ${label}...`);
+    try {
+        await send(prisma, config);
+        console.log(`✅ Rapport ${label} envoyé à ${config.email_dest}`);
+    } catch (e) {
+        console.error(`❌ Erreur critique Cron ${label}:`, e);
+        await alerterDsi(`Le rapport ${type} n'est pas parti`, {
+            titre: `Le rapport ${type} n'est pas parti`,
+            paragraphes: ["L'envoi automatique du rapport a échoué. Il ne sera pas retenté avant la prochaine échéance."],
+            bloc: { titre: 'Erreur', texte: e?.message || 'Erreur inconnue' },
+            note: 'Vérifiez la configuration, puis envoyez le rapport à la main depuis la page E-mail.',
+            bouton: { texte: 'Ouvrir la page E-mail', url: lienApplication('/EmailHome') },
+        });
+    }
+};
+
 const scheduleRobot = (prisma, type, config) => {
     const robot = ROBOTS[type];
     if (!parseHeureEnvoi(config.heure_envoi)) {
@@ -171,9 +194,7 @@ const scheduleRobot = (prisma, type, config) => {
             }
             lastSendKeys[type] = sendKey;
 
-            console.log(`[${new Date().toLocaleString('fr-FR', { timeZone: CRON_TIMEZONE })}] Démarrage de l'envoi ${robot.label}...`);
-            await robot.send(prisma, current);
-            console.log(`✅ Rapport ${robot.label} envoyé à ${current.email_dest}`);
+            await envoyerRapport(prisma, type, current);
         } catch (e) {
             console.error(`❌ Erreur critique Cron ${robot.label}:`, e);
         }

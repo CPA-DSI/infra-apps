@@ -1,6 +1,7 @@
 // src/pages/Documents/Documents.js
 // --- Importations React et Bibliothèques ---
 import React, { useEffect, useState, useMemo, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import DataTable from 'react-data-table-component';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
@@ -15,18 +16,19 @@ import {
 } from 'react-icons/fa';
 import { CATEGORY_CONFIG, CATEGORY_OPTIONS } from './documentCategories';
 import { toneClass } from '../../utils/tones';
+import { comparerEcheances, echeanceAnnoncee, etatEcheance } from '../../utils/delais';
 import AddDocModal from './AddDocModal';
 import DocumentDetailModal from './DocumentDetailModal';
 import QuickPreviewModal from './QuickPreviewModal';
 import { fetchDocuments, fetchMateriels, fetchAMarques, fetchProduits, getTickets, deleteDocument, getDocumentFileUrl, getPieceJointeFileUrl } from '../../services/api';
 import PageHeader from '../../components/PageHeader/PageHeader';
-import { tableStyles, stickyHeadRow, paginationOptions } from '../../styles/dataTableTheme';
+import { tableStyles, stickyHeadRow, compactColumns, paginationOptions, ACTIONS_COLUMN_ID } from '../../styles/dataTableTheme';
 import './Documents.css';
 
 // --- Thème commun des tableaux ---
 // Pas de fixedHeader sur ce DataTable : il défile avec la page, l'en-tête
 // colle donc juste sous la navbar fixe (stickyHeadRow, via --navbar-height).
-const tableCustomStyles = tableStyles(stickyHeadRow);
+const tableCustomStyles = tableStyles({ ...stickyHeadRow, ...compactColumns });
 
 // ==========================================================
 // --- Composant principal Documents ---
@@ -37,6 +39,9 @@ function Documents() {
   const [loading, setLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [filterPublic, setFilterPublic] = useState('');
+  // Lien de l'accueil et des e-mails de rappel : /Documents?echeances=1
+  const [searchParams] = useSearchParams();
+  const [filterEcheance, setFilterEcheance] = useState(searchParams.get('echeances') === '1');
   const [activeTab, setActiveTab] = useState('');
   const [selectedDoc, setSelectedDoc] = useState(null);
   const [successMessage] = useState(null);
@@ -94,6 +99,9 @@ function Documents() {
     return isNaN(d.getTime()) ? '—' : d.toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' });
   };
 
+  // Date sans heure (minuit UTC) : affichée telle quelle, quel que soit le fuseau
+  const formatEcheance = (date) => (date ? new Date(date).toLocaleDateString('fr-FR', { timeZone: 'UTC' }) : '—');
+
   const formatSize = (bytes) => {
     if (bytes === null || bytes === undefined) return '—';
     if (bytes < 1024) return `${bytes} o`;
@@ -142,9 +150,11 @@ function Documents() {
         (filterPublic === 'public' && doc.est_public) ||
         (filterPublic === 'prive' && !doc.est_public);
 
-      return searchMatch && catMatch && pubMatch;
-    });
-  }, [documents, searchTerm, activeTab, filterPublic]);
+      return searchMatch && catMatch && pubMatch && (!filterEcheance || echeanceAnnoncee(doc));
+    }).sort((a, b) => (filterEcheance ? comparerEcheances(a, b) : 0));
+  }, [documents, searchTerm, activeTab, filterPublic, filterEcheance]);
+
+  const nbEcheances = useMemo(() => documents.filter(doc => echeanceAnnoncee(doc)).length, [documents]);
 
   // --- Gestion des modales ---
   const handleOpenAdd = useCallback(() => {
@@ -196,7 +206,7 @@ function Documents() {
   }, [handleDeleteConfirm]);
 
   const handleResetFilters = useCallback(() => {
-    setSearchTerm(''); setActiveTab(''); setFilterPublic('');
+    setSearchTerm(''); setActiveTab(''); setFilterPublic(''); setFilterEcheance(false);
   }, []);
 
   // --- Export Excel ---
@@ -208,6 +218,7 @@ function Documents() {
       'Type MIME': doc.type_mime || '—',
       'Taille': formatSize(doc.taille),
       'Version': doc.version,
+      'Échéance': formatEcheance(doc.date_echeance),
       'Public': doc.est_public ? 'Oui' : 'Non',
       'Description': doc.description || '—',
       'Matériel(s)': getRelatedNames(doc, 'materiels_lies', relationData.materiels, 'id_materiels', 'code_pc').join(', ') || '—',
@@ -286,6 +297,17 @@ function Documents() {
       );
     };
 
+    const renderEcheance = (row) => {
+      const etat = etatEcheance(row.date_echeance);
+      if (!etat) return <span className="text-muted">—</span>;
+      return (
+        <span className="doc-echeance">
+          <span>{formatEcheance(row.date_echeance)}</span>
+          <span className={`doc-chip tone-chip ${toneClass(etat.tone)}`}>{etat.texte}</span>
+        </span>
+      );
+    };
+
     const renderPublic = (row) => (
       <span className={`doc-chip ${row.est_public ? 'doc-chip--public' : 'doc-chip--private'}`}>
         {row.est_public ? <FaGlobe size={10} aria-hidden="true" /> : <FaLock size={10} aria-hidden="true" />}
@@ -294,7 +316,7 @@ function Documents() {
     );
 
     const renderFile = (row) => (
-      <div className="d-flex align-items-center gap-2">
+      <div className="doc-file-cell" title={row.nom_fichier}>
         <div className="doc-file-icon" aria-hidden="true">
           <FaFileAlt size={14} />
         </div>
@@ -393,11 +415,12 @@ function Documents() {
 
     return [
       { name: 'Document', cell: renderFile, sortable: true, grow: 2, minWidth: '260px' },
-      { name: 'Catégorie', selector: row => row.categorie, sortable: true, grow: 1, cell: renderCategorie, width: '200px' },
-      { name: 'Matériel(s)', cell: renderMateriels, sortable: false, grow: 1, minWidth: '140px'},
-      { name: 'Produit', cell: renderProduit, sortable: false, grow: 1, minWidth: '120px'},
+      { name: 'Catégorie', selector: row => row.categorie, sortable: true, grow: 1, cell: renderCategorie, width: '190px' },
+      { name: 'Échéance', cell: renderEcheance, sortable: true, sortFunction: comparerEcheances, grow: 0, width: '130px' },
+      { name: 'Matériel(s)', cell: renderMateriels, sortable: false, grow: 1, minWidth: '110px'},
+      { name: 'Produit', cell: renderProduit, sortable: false, grow: 1, minWidth: '100px'},
       { name: 'Ticket', cell: renderTicket, sortable: false, grow: 0.2, minWidth: '90px'},
-      { name: 'PJ', cell: renderFilesCount, sortable: false, grow: 1, minWidth: '60', center: true },
+      { name: 'PJ', cell: renderFilesCount, sortable: false, grow: 1, minWidth: '60px', center: true },
       { name: 'Version', selector: row => row.version, sortable: true, grow: 1, width: '100px', center: true },
       { name: 'Visibilité', selector: row => row.est_public, sortable: true, grow: 1, cell: renderPublic, width: '110px', center: true },
       {
@@ -418,11 +441,11 @@ function Documents() {
           </span>
         ),
       },
-      { name: 'Actions', cell: renderActions, ignoreRowClick: true, allowOverflow: true, button: true, width: '110px', grow: 0, center: true },
+      { id: ACTIONS_COLUMN_ID, name: 'Actions', cell: renderActions, ignoreRowClick: true, allowOverflow: true, button: true, width: '150px', grow: 0, center: true },
     ];
   }, [handleView, handleEdit, confirmDelete, relationData, openQuickPreview]);
 
-  const hasActiveFilters = searchTerm || activeTab || filterPublic;
+  const hasActiveFilters = searchTerm || activeTab || filterPublic || filterEcheance;
 
   return (
     <div className="container-fluid py-2 px-2 doc-page">
@@ -503,6 +526,18 @@ function Documents() {
                 <option value="">Tous les accès</option>
                 <option value="public">Public</option>
                 <option value="prive">Privé</option>
+              </Form.Select>
+            </div>
+
+            <div className="col-md-auto">
+              <Form.Select
+                value={filterEcheance ? 'proche' : ''}
+                onChange={(e) => setFilterEcheance(e.target.value === 'proche')}
+                className={`filter-pill rounded-pill border-0 shadow-sm ${filterEcheance ? 'is-active' : ''}`.trim()}
+                aria-label="Filtrer par échéance"
+              >
+                <option value="">Toutes les échéances</option>
+                <option value="proche">Échues ou sous 60 jours ({nbEcheances})</option>
               </Form.Select>
             </div>
 

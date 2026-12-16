@@ -3,6 +3,7 @@ import 'dotenv/config';
 import './timezone.js';
 import prisma from './prismaClient.js';
 import { reloadCronTasks } from './cron-worker.js';
+import { demarrerVeille } from './services/veilleService.js';
 import { assertPassMailEncryptionKeyConfigured } from './services/passMailCrypto.js';
 import { chiffrerMotsDePasseSmtp } from './services/smtpService.js';
 import { chiffrerMotsDePasseEnClair } from './services/secretsService.js';
@@ -43,6 +44,8 @@ app.listen(PORT, HOST, async () => {
         await chiffrerMotsDePasseEnClair();
         // Planifier les robots d'envoi selon les configs en base
         await reloadCronTasks(prisma);
+        // Alertes de stock bas et rappels d'échéance par e-mail
+        demarrerVeille();
         console.log('✅ Base de données connectée.');
         console.log(`🚀 Serveur actif sur http://${HOST}:${PORT}`);
     } catch (error) {

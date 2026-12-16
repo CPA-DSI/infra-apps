@@ -8,6 +8,7 @@ import { hasPermission, PERMISSIONS } from '../../config/api';
 import { toneClass } from '../../utils/tones';
 import { formatDuree } from '../../utils/duree';
 import { STATUS_CONFIG, PRIORITY_CONFIG } from './ticketConfig';
+import { etatDelai } from '../../utils/delais';
 import './Tickets.css';
 import {
     FaTicketAlt, FaCalendarAlt, FaUser, FaLaptop,
@@ -79,6 +80,8 @@ const TicketDetailsModal = ({ show, handleClose, ticketId }) => {
 
     const statutConfig = ticket ? (STATUS_CONFIG[ticket.statut] || STATUS_CONFIG.NOUVEAU) : STATUS_CONFIG.NOUVEAU;
     const prioriteConfig = ticket ? (PRIORITY_CONFIG[ticket.priorite] || PRIORITY_CONFIG.MOYENNE) : PRIORITY_CONFIG.MOYENNE;
+    // Délai cible : suivi interne, affiché à la DSI seulement
+    const delai = ticket && hasPermission(user?.role, PERMISSIONS.TICKETS_CLOSE) ? etatDelai(ticket) : null;
     const StatusIcon = statutConfig.icon;
     const PriorityIcon = prioriteConfig.icon;
     const hasFermeture = ticket && ticket.fermeture && Object.keys(ticket.fermeture).length > 0;
@@ -127,6 +130,14 @@ const TicketDetailsModal = ({ show, handleClose, ticketId }) => {
                         <span className={`tck-priority-badge tone-chip ${toneClass(prioriteConfig.tone)}`}>
                             <PriorityIcon size={12} className="tck-badge-icon" aria-hidden="true" /> {prioriteConfig.label}
                         </span>
+                        {delai && (
+                            <span
+                                className={`tck-priority-badge tone-chip ${toneClass(delai.tone)}`}
+                                title={`À résoudre avant le ${new Date(ticket.dateLimite).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}`}
+                            >
+                                {delai.texte}
+                            </span>
+                        )}
                     </div>
 
                     <div className="tck-details-dates">

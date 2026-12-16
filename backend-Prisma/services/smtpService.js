@@ -13,6 +13,24 @@ export const creerTransporteurSmtp = (config) => nodemailer.createTransport({
 });
 
 /**
+ * Configurations SMTP utilisables, par ordre de préférence (quotidien, hebdomadaire,
+ * mensuel), une seule par adresse d'expédition.
+ */
+export const listerConfigsSmtp = async (prisma) => {
+    const configs = await Promise.all([
+        prisma.configEmailQuotidien.findUnique({ where: { id: 1 } }),
+        prisma.configEmailHebdomadaire.findUnique({ where: { id: 1 } }),
+        prisma.configEmailMensuel.findUnique({ where: { id: 1 } }),
+    ]);
+    const vues = new Set();
+    return configs.filter((config) => {
+        if (!config?.email_exp || vues.has(config.email_exp)) return false;
+        vues.add(config.email_exp);
+        return true;
+    });
+};
+
+/**
  * Chiffre les mots de passe SMTP enregistrés en clair avant la mise en place du
  * chiffrement. Appelé au démarrage du serveur ; sans effet s'ils sont déjà chiffrés.
  * @returns {Promise<number>} nombre de configurations chiffrées

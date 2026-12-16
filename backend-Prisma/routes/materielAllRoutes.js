@@ -23,6 +23,7 @@ import { validateIdParam } from '../middleware/validateIdParam.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { sendError } from '../middleware/errorHandler.js';
 import { SYSTEMES } from '../services/etatParcService.js';
+import { formatTicket } from '../services/ticketService.js';
 
 
 const router = express.Router();
@@ -227,6 +228,62 @@ router.get('/:id', requirePermission(PERMISSIONS.MATERIELS_READ), asyncHandler(a
     res.json(signalerMotsDePassePC(materiel, req.user?.role));
     
     // --- FIN DE LA CORRECTION ---
+}));
+
+// 2ter. GET fiche d'un poste ouverte depuis son étiquette QR (page /m/:id).
+// La DSI voit les derniers tickets et interventions ; un utilisateur ne voit que
+// son propre poste et ses propres tickets (403 sur le poste d'un autre).
+const FICHE_DERNIERS = 10;
+router.get('/:id/fiche', requirePermission(PERMISSIONS.MATERIELS_READ), asyncHandler(async (req, res) => {
+    const idMateriels = parseInt(req.params.id, 10);
+    const gereLeParc = canViewAllMateriels(req.user?.role);
+
+    const materiel = await prisma.materiels.findFirst({
+        where: { id_materiels: idMateriels, date_suppression: null },
+        select: {
+            id_materiels: true, code_pc: true, utilisateur: true, id_n: true, equipe: true, salle: true,
+            caracteristiques: true, systeme: true, etat_pc: true, etat_batterie: true, date_pc: true,
+            code_ecran: true, ecran: true, est_actif: true, est_vide: true,
+            local: { select: { nom_local: true } },
+            marque: { select: { nom_marque: true } },
+        },
+    });
+    if (!materiel) return res.status(404).json({ error: "Ce poste n'existe pas ou a été supprimé du parc." });
+    if (!gereLeParc && materiel.id_n !== req.user?.id_n) {
+        return res.status(403).json({ error: "Ce poste n'est pas le vôtre : sa fiche est réservée à la DSI." });
+    }
+
+    const [tickets, interventions] = await Promise.all([
+        prisma.ticket.findMany({
+            where: { idMateriels, ...(!gereLeParc && { idDemandeur: req.user.id_n }) },
+            include: { fermeture: { select: { dateFermeture: true } } },
+            orderBy: { dateCreation: 'desc' },
+            take: FICHE_DERNIERS,
+        }),
+        gereLeParc
+            ? prisma.intervention.findMany({
+                where: {
+                    date_suppression: null,
+                    OR: [{ id_materiels: idMateriels }, { postes: { some: { id_materiels: idMateriels } } }],
+                },
+                select: {
+                    id_intervention: true, date_intervention: true, type: true, sous_type: true,
+                    description: true, solution: true, nom_technicien: true, duree_minutes: true,
+                },
+                orderBy: { date_intervention: 'desc' },
+                take: FICHE_DERNIERS,
+            })
+            : [],
+    ]);
+
+    const { local, marque, ...poste } = materiel;
+    res.json({
+        ...poste,
+        nom_local: local?.nom_local ?? null,
+        nom_marque: marque?.nom_marque ?? null,
+        tickets: tickets.map(formatTicket),
+        interventions,
+    });
 }));
 
 // 2bis. POST mot de passe d'un PC en clair (body : { champ: 'mdp_pc' | 'mdp_admin' }).

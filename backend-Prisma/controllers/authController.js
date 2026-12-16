@@ -4,7 +4,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import { TOKEN_EXPIRES_IN } from '../config/authToken.js';
-import { creerTransporteurSmtp } from '../services/smtpService.js';
+import { creerTransporteurSmtp, listerConfigsSmtp } from '../services/smtpService.js';
 import { annulerLiensReinitialisation } from '../services/motDePasseService.js';
 import { getAuthCookieOptions, renouvelerSession } from '../middleware/authMiddleware.js';
 
@@ -19,21 +19,10 @@ const ensureJwtSecret = () => {
 };
 
 const buildMailTransporter = async () => {
-  const configQuotidien = await prisma.configEmailQuotidien.findUnique({ where: { id: 1 } });
-  const configHebdo = await prisma.configEmailHebdomadaire.findUnique({ where: { id: 1 } });
-  const configMensuel = await prisma.configEmailMensuel.findUnique({ where: { id: 1 } });
+  const [config] = await listerConfigsSmtp(prisma);
 
-  let config = null;
-  if (configQuotidien && configQuotidien.email_exp) {
-    config = configQuotidien;
-  } else if (configHebdo && configHebdo.email_exp) {
-    config = configHebdo;
-  } else if (configMensuel && configMensuel.email_exp) {
-    config = configMensuel;
-  }
-
-  if (!config || !config.email_exp) {
-    console.error('Configuration email manquante :', config ? { id: config.id, email_exp: config.email_exp, hasPass: !!config.email_pass } : 'aucune config trouvée (configEmailQuotidien, configEmailHebdomadaire, configEmailMensuel)');
+  if (!config) {
+    console.error('Configuration email manquante : aucune config trouvée (configEmailQuotidien, configEmailHebdomadaire, configEmailMensuel)');
     throw new Error('Configuration email manquante.');
   }
 

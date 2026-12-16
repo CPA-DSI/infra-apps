@@ -107,6 +107,18 @@ export const stickyHeadRow = {
   },
 };
 
+/** Marges latérales réduites, pour les tableaux à nombreuses colonnes. */
+export const compactColumns = {
+  headCells: { style: { paddingLeft: '10px', paddingRight: '10px' } },
+  cells: { style: { paddingLeft: '10px', paddingRight: '10px' } },
+};
+
+/**
+ * Identifiant de la colonne Actions : elle reste visible à droite quand le
+ * tableau défile horizontalement (cf. index.css).
+ */
+export const ACTIONS_COLUMN_ID = 'actions';
+
 /** Thème par défaut, prêt à l'emploi. */
 export const defaultTableStyles = tableStyles();
 

@@ -1,0 +1,147 @@
+/* Fiche d'un poste ouverte depuis son étiquette QR (téléphone d'abord) */
+
+.fiche-poste {
+  display: grid;
+  gap: var(--space-4);
+  max-width: 720px;
+  margin: 0 auto;
+  padding: var(--space-6) var(--space-4);
+}
+
+.fiche-message {
+  padding: var(--space-12) var(--space-4);
+  color: var(--color-text-sub);
+  text-align: center;
+}
+
+.fiche-erreur {
+  margin: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--color-danger-border);
+  border-radius: var(--radius-md);
+  background: var(--color-danger-subtle);
+  color: var(--color-danger-fg);
+}
+
+.fiche-entete {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.fiche-icone {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--radius-md);
+  background: var(--color-primary-soft);
+  color: var(--color-primary-dark);
+  font-size: var(--text-xl);
+}
+
+.fiche-titre {
+  margin: 0;
+  color: var(--color-text-main);
+  font-size: var(--text-2xl);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.fiche-sous-titre {
+  margin: 0;
+  color: var(--color-text-sub);
+}
+
+.fiche-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+}
+
+.fiche-carte {
+  padding: var(--space-5);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg);
+}
+
+.fiche-section {
+  margin: 0 0 var(--space-3);
+  color: var(--color-text-main);
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+
+.fiche-infos {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.fiche-infos dt {
+  color: var(--color-text-sub);
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+
+.fiche-infos dd {
+  margin: 0;
+  color: var(--color-text-main);
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 576px) {
+  .fiche-infos {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.fiche-liste {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fiche-liste li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--color-border-light);
+}
+
+.fiche-liste li:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.fiche-badge {
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+}
+
+.fiche-detail,
+.fiche-texte {
+  flex-basis: 100%;
+  font-size: var(--text-sm);
+}
+
+.fiche-detail,
+.fiche-vide {
+  color: var(--color-text-sub);
+}
+
+.fiche-vide {
+  margin: 0;
+}
+
+.fiche-texte {
+  color: var(--color-text-body);
+  white-space: pre-line;
+}

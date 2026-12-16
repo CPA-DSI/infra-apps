@@ -1,10 +1,10 @@
 // Configuration statique du DataTable (react-data-table-component) de la page Matériels.
 
-import { tableStyles, stickyHeadRow } from '../../styles/dataTableTheme';
+import { tableStyles, stickyHeadRow, compactColumns } from '../../styles/dataTableTheme';
 
 // Le tableau défile avec la page (pas de fixedHeader) : l'en-tête colle
 // juste sous la navbar fixe (cf. stickyHeadRow et --navbar-height).
-export const materielsTableStyles = tableStyles(stickyHeadRow);
+export const materielsTableStyles = tableStyles({ ...stickyHeadRow, ...compactColumns });
 
 // États physiques d'un PC (materiels.etat_pc), dans l'ordre d'affichage.
 // Même liste que ETATS_PHYSIQUES côté backend (affectationService).

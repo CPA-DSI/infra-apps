@@ -19,3 +19,8 @@ if (!/^[0-9a-fA-F]{64}$/.test(process.env.PASS_MAIL_ENCRYPTION_KEY || '')) {
 // requêtes mutantes des tests portent une origine acceptée.
 process.env.CORS_ORIGIN = 'http://localhost:3000';
 process.env.NODE_ENV = 'test';
+
+// Les réglages d'e-mail du .env du poste ne doivent pas changer le résultat des
+// tests. Vides plutôt que supprimés : un rechargement de .env les remettrait.
+process.env.NOTIFICATIONS_EMAIL = '';
+process.env.ALERTES_EMAILS = '';

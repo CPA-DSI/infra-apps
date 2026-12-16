@@ -1,0 +1,199 @@
+/* Accueil : ce qui demande une action (HomeSynthese.js) */
+
+.syn {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.syn-entete,
+.syn-liste-entete {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+/* Sans cela, le bouton rond est écrasé par le titre sur téléphone. */
+.syn-entete .btn-refresh {
+  flex: none;
+}
+
+.syn-titre {
+  margin: 0;
+  color: var(--color-text-main);
+  font-size: var(--text-2xl);
+  font-weight: 700;
+  text-wrap: balance;
+}
+
+.syn-date {
+  margin: var(--space-1) 0 0;
+  color: var(--color-text-sub);
+}
+
+.syn-date::first-letter {
+  text-transform: uppercase;
+}
+
+.syn-erreur {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-danger-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-danger-subtle);
+  color: var(--color-danger-fg);
+}
+
+.syn-indicateurs {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: var(--space-3);
+}
+
+.syn-indicateur {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--tone-border, var(--color-border));
+  border-radius: var(--radius-md);
+  background: var(--tone-bg, var(--color-bg));
+  color: var(--tone-fg, var(--color-text-sub));
+  text-decoration: none;
+}
+
+.syn-indicateur:hover {
+  border-color: var(--tone-solid, var(--color-border-strong));
+}
+
+.syn-indicateur-valeur {
+  font-size: var(--text-3xl);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.syn-indicateur-libelle {
+  font-size: var(--text-sm);
+}
+
+.syn-colonnes {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.syn-carte {
+  min-width: 0;
+  padding: var(--space-5);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+}
+
+.syn-carte-titre {
+  margin: 0 0 var(--space-3);
+  color: var(--color-text-main);
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+
+.syn-listes {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.syn-liste {
+  min-width: 0;
+}
+
+.syn-liste-titre {
+  margin: 0 0 var(--space-1);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.syn-liste-entete a {
+  flex: none;
+  font-size: var(--text-sm);
+}
+
+.syn-lignes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.syn-lignes li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--color-border-light);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.syn-lignes li:first-child {
+  border-top: 0;
+}
+
+.syn-lignes .syn-ticket {
+  align-items: center;
+}
+
+.syn-ticket-texte {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.syn-detail {
+  color: var(--color-text-sub);
+  font-size: var(--text-xs);
+}
+
+/* Une échéance (« échu depuis 4 j ») reste sur une ligne. */
+.syn-lignes li > .syn-detail {
+  flex: none;
+  max-width: 60%;
+}
+
+.syn-badge {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.syn-vide {
+  margin: 0;
+  color: var(--color-text-sub);
+  font-size: var(--text-sm);
+}
+
+@media (min-width: 768px) {
+  .syn-indicateurs {
+    grid-template-columns: repeat(4, 1fr);
+  }
+
+  .syn-listes {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .syn-badge--delai {
+    min-width: 84px;
+    text-align: center;
+  }
+}
+
+@media (min-width: 1200px) {
+  .syn-colonnes {
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+  }
+}

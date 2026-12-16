@@ -58,11 +58,11 @@ systemctl restart "$SERVICE"
 
 etape "Contrôle de santé"
 for _ in $(seq 1 20); do
-    if curl -fsS http://127.0.0.1:4000/ >/dev/null 2>&1; then
+    if curl -fsS http://127.0.0.1:4000/api/health >/dev/null 2>&1; then
         echo "✅ API en ligne. Version déployée : $(en_app "cd '$APP_DIR' && git rev-parse --short HEAD 2>/dev/null" || echo archive)"
         exit 0
     fi
     sleep 1
 done
-echo "❌ L'API ne répond pas. Journaux : journalctl -u $SERVICE -n 50 --no-pager"
+echo "❌ L'API ou la base de données ne répond pas. Journaux : journalctl -u $SERVICE -n 50 --no-pager"
 exit 1

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import DataTable from 'react-data-table-component';
 import { Button, Alert, Spinner } from 'react-bootstrap';
 import {
@@ -6,13 +7,14 @@ import {
   FaDownload, FaSyncAlt, FaPlus, FaSearch, FaTimes,
   FaClock, FaPaperPlane,
   FaUser, FaUndo, FaLaptop,
-  FaArrowRight, FaInfoCircle, FaTicketAlt, FaCommentDots
+  FaArrowRight, FaInfoCircle, FaTicketAlt, FaCommentDots, FaStopwatch
 } from 'react-icons/fa';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import { MySwal, swalButtons } from '../../utils/swal';
 import { toneClass } from '../../utils/tones';
 import { dateDuJour } from '../../utils/dateDuJour';
+import { comparerDelais, estEnRetard, etatDelai, resolusATemps } from '../../utils/delais';
 import { STATUS_CONFIG, PRIORITY_CONFIG, TICKET_STATUSES, typeTicket } from './ticketConfig';
 import TicketModal from './TicketModal';
 import TicketDetailsModal from './TicketDetailsModal';
@@ -21,13 +23,14 @@ import AssignTicketModal from './AssignTicketModal';
 import './Tickets.css';
 import AppModal from '../../components/AppModal/AppModal';
 import PageHeader from '../../components/PageHeader/PageHeader';
-import { tableStyles, paginationOptions } from '../../styles/dataTableTheme';
+import { tableStyles, compactColumns, paginationOptions, ACTIONS_COLUMN_ID } from '../../styles/dataTableTheme';
 import { getTickets, deleteTicket, updateTicket, fetchCommentairesByTicket, addCommentaire, deleteCommentaire } from '../../services/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { hasPermission, PERMISSIONS } from '../../config/api';
 
 // Thème commun des tableaux + spécificités de la page
 const tableCustomStyles = tableStyles({
+  ...compactColumns,
   rows: { style: { fontSize: '13px', minHeight: '60px' } },
 });
 
@@ -166,13 +169,32 @@ const TicketList = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
-  const [searchTerm, setSearchTerm] = useState('');
-  const [filterStatut, setFilterStatut] = useState('');
-  const [filterPriorite, setFilterPriorite] = useState('');
-  const [filterAssignation, setFilterAssignation] = useState('');
+  // Liens entrants, lus une seule fois puis retirés de l'adresse :
+  //   ?ticket=12                  e-mails : détail du ticket
+  //   ?nouveau=1&materiel=7       fiche d'un poste (QR) : nouveau ticket sur ce poste
+  //   ?suivi=EN_RETARD, ?statut=  accueil : liste filtrée
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [lien] = useState(() => ({
+    ticketId: parseInt(searchParams.get('ticket'), 10) || null,
+    nouveau: searchParams.get('nouveau') === '1',
+    materielId: parseInt(searchParams.get('materiel'), 10) || null,
+    suivi: ['EN_RETARD', 'NON_ASSIGNES'].includes(searchParams.get('suivi')) ? searchParams.get('suivi') : '',
+    statut: TICKET_STATUSES.includes(searchParams.get('statut')) ? searchParams.get('statut') : '',
+  }));
+  useEffect(() => {
+    if (searchParams.toString()) setSearchParams({}, { replace: true });
+  }, [searchParams, setSearchParams]);
 
-  const [showModal, setShowModal] = useState({ show: false, type: '', data: null });
-  const [showDetailsModal, setShowDetailsModal] = useState({ show: false, ticketId: null });
+  const [searchTerm, setSearchTerm] = useState('');
+  const [filterStatut, setFilterStatut] = useState(lien.statut);
+  const [filterPriorite, setFilterPriorite] = useState('');
+  // '' | 'NON_ASSIGNES' | 'EN_RETARD'
+  const [filterSuivi, setFilterSuivi] = useState(canManageTickets ? lien.suivi : '');
+
+  const [showModal, setShowModal] = useState(lien.nouveau
+    ? { show: true, type: 'add', data: lien.materielId ? { idMateriels: lien.materielId } : null }
+    : { show: false, type: '', data: null });
+  const [showDetailsModal, setShowDetailsModal] = useState({ show: Boolean(lien.ticketId), ticketId: lien.ticketId });
   const [showCloseModal, setShowCloseModal] = useState({ show: false, ticketId: null });
   const [assignTicketData, setAssignTicketData] = useState(null);
   const [deleteId, setDeleteId] = useState(null);
@@ -219,7 +241,7 @@ const TicketList = () => {
   }, []);
 
   const handleResetFilters = useCallback(() => {
-    setSearchTerm(''); setFilterStatut(''); setFilterPriorite(''); setFilterAssignation('');
+    setSearchTerm(''); setFilterStatut(''); setFilterPriorite(''); setFilterSuivi('');
   }, []);
 
   // --- Suppression ---
@@ -277,11 +299,16 @@ const TicketList = () => {
       const statutMatch = !filterStatut || t.statut === filterStatut;
       const prioriteMatch = !filterPriorite || t.priorite === filterPriorite;
 
-      const assignationMatch = !filterAssignation || estNonAssigne(t);
+      const suiviMatch = !filterSuivi
+        || (filterSuivi === 'EN_RETARD' ? estEnRetard(t) : estNonAssigne(t));
 
-      return searchMatch && statutMatch && prioriteMatch && assignationMatch;
+      return searchMatch && statutMatch && prioriteMatch && suiviMatch;
+    }).sort((a, b) => {
+      if (filterSuivi === 'EN_RETARD') return comparerDelais(a, b);
+      // Ticket ouvert depuis un e-mail : en tête, discussion dépliée sous le détail
+      return Number(b.idTicket === lien.ticketId) - Number(a.idTicket === lien.ticketId);
     });
-  }, [tickets, searchTerm, filterStatut, filterPriorite, filterAssignation]);
+  }, [tickets, searchTerm, filterStatut, filterPriorite, filterSuivi, lien.ticketId]);
 
   // --- Export Excel ---
   const parseFormattedNameExport = (formatted) => {
@@ -312,6 +339,8 @@ const TicketList = () => {
         'ID Assigné': parsedAssigne?.id_n || t.assigneA?.id_n || '',
         'Équipe assigné': parsedAssigne?.equipe || t.assigne?.materiel?.equipe || '',
         'Créé le': t.dateCreation ? new Date(t.dateCreation).toLocaleDateString('fr-FR') : '',
+        'À résoudre avant le': t.dateLimite ? new Date(t.dateLimite).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : '',
+        'Délai': etatDelai(t)?.texte || '',
         'Mis à jour le': t.dateMaj ? new Date(t.dateMaj).toLocaleDateString('fr-FR') : '',
       };
     });
@@ -325,7 +354,7 @@ const TicketList = () => {
     worksheet['!cols'] = [
       { wch: 12 }, { wch: 30 }, { wch: 45 }, { wch: 12 }, { wch: 12 },
       { wch: 20 }, { wch: 12 }, { wch: 20 }, { wch: 25 }, { wch: 18 },
-      { wch: 20 }, { wch: 12 }, { wch: 20 }, { wch: 14 }, { wch: 16 },
+      { wch: 20 }, { wch: 12 }, { wch: 20 }, { wch: 14 }, { wch: 20 }, { wch: 14 }, { wch: 16 },
     ];
 
     const workbook = XLSX.utils.book_new();
@@ -371,14 +400,30 @@ const TicketList = () => {
       );
     };
 
+    // Suivi du délai cible, avec la date de création dessous
+    const renderDelai = (row) => {
+      const delai = etatDelai(row);
+      const creation = formatDate(row.dateCreation);
+      if (!delai) return creation;
+      const limite = new Date(row.dateLimite).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
+      return (
+        <span className="tck-delai" title={`Créé le ${creation}, à résoudre avant le ${limite}`}>
+          <span className={`tck-delai-badge tone-chip ${toneClass(delai.tone)}`}>{delai.texte}</span>
+          <span className="tck-delai-creation">{creation}</span>
+        </span>
+      );
+    };
+
     const renderMateriel = (row) => {
       const materielLabel = row.materiels?.caracteristiques || row.materiels?.nom_materiel;
       const idMat = row.idMateriels ? `ID: ${row.idMateriels}` : null;
       const label = materielLabel || idMat || '—';
+      // « HP EliteBook 840 G8 / i5-1145G7 / 16Go RAM » : le modèle seul, le reste au survol
+      const modele = label.split('/')[0].trim() || label;
       return (
-        <span className="tck-materiel">
+        <span className="tck-materiel" title={label}>
           <FaLaptop size={12} className="tck-materiel-icon" aria-hidden="true" />
-          {label}
+          <span className="tck-materiel-nom">{modele}</span>
         </span>
       );
     };
@@ -454,7 +499,7 @@ const TicketList = () => {
       const isClosed = estFerme(row);
       const libelleAssigner = row.idAssigne ? 'Réassigner' : 'Prendre en charge';
       return (
-        <div className="d-flex align-items-center gap-2" role="group" aria-label="Actions">
+        <div className="d-flex align-items-center gap-1" role="group" aria-label="Actions">
           <button type="button" className="btn-icon btn-icon--info" onClick={() => handleOpenDetails(row)} title="Voir détails" aria-label="Voir détails">
             <FaInfoCircle size={14} aria-hidden="true" />
           </button>
@@ -493,25 +538,29 @@ const TicketList = () => {
     };
 
     return [
-      { name: 'N° Ticket', selector: (row) => row.numeroTicket, sortable: true, minWidth: '130px', grow: 1 },
-      { name: 'Type', selector: (row) => row.titre, cell: renderType, sortable: true, minWidth: '220px', grow: 2 },
+      { name: 'N° Ticket', selector: (row) => row.numeroTicket, sortable: true, minWidth: '145px', grow: 0 },
+      { name: 'Type', selector: (row) => row.titre, cell: renderType, sortable: true, minWidth: '135px', grow: 2 },
       { name: 'Demandeur', cell: renderDemandeur, sortable: true, sortFunction: (a, b) => {
           const na = a.nomDemandeurFormate || a.nomDemandeur || a.demandeur?.utilisateur || a.demandeur?.email_1 || '';
           const nb = b.nomDemandeurFormate || b.nomDemandeur || b.demandeur?.utilisateur || b.demandeur?.email_1 || '';
           return na.localeCompare(nb, 'fr', { sensitivity: 'base' });
-        }, minWidth: '200px', grow: 1 },
-      { name: 'Matériel', cell: renderMateriel, sortable: true, minWidth: '180px', grow: 1.5 },
-      { name: 'Local', cell: (row) => row.materiels?.local?.nom_local || '—', sortable: true, minWidth: '140px', grow: 1 },
-      { name: 'Assigné à', cell: renderAssigne, sortable: true, minWidth: '160px', grow: 1 },
-      { name: 'Statut', cell: renderStatus, sortable: true, minWidth: '120px', grow: 1, center: true },
-      { name: 'Priorité', cell: renderPriority, sortable: true, minWidth: '120px', grow: 1, center: true },
-      { name: 'Créé le', cell: (row) => formatDate(row.dateCreation), sortable: true, minWidth: '110px', grow: 0.8, center: true },
-      { name: 'Actions', cell: renderActions, ignoreRowClick: true, allowOverflow: true, button: true, width: '200px', grow: 0, center: true },
+        }, minWidth: '134px', grow: 1 },
+      { name: 'Matériel', cell: renderMateriel, sortable: true, minWidth: '115px', grow: 1.5 },
+      { name: 'Local', cell: (row) => row.materiels?.local?.nom_local || '—', sortable: true, minWidth: '88px', grow: 1 },
+      { name: 'Assigné à', cell: renderAssigne, sortable: true, minWidth: '128px', grow: 1 },
+      { name: 'Statut', cell: renderStatus, sortable: true, minWidth: '110px', grow: 0, center: true },
+      { name: 'Priorité', cell: renderPriority, sortable: true, minWidth: '108px', grow: 0, center: true },
+      canManageTickets
+        ? { name: 'Délai', cell: renderDelai, sortable: true, sortFunction: comparerDelais, minWidth: '98px', grow: 0, center: true }
+        : { name: 'Créé le', selector: (row) => row.dateCreation, cell: (row) => formatDate(row.dateCreation), sortable: true, minWidth: '98px', grow: 0, center: true },
+      { id: ACTIONS_COLUMN_ID, name: 'Actions', cell: renderActions, ignoreRowClick: true, allowOverflow: true, button: true, width: '184px', grow: 0, center: true },
     ];
   }, [handleOpenDetails, handleOpenEdit, handleOpenClose, handleReopen, confirmDelete, canManageTickets]);
 
   const totalTickets = tickets.length;
   const ticketsNonAssignes = tickets.filter(estNonAssigne).length;
+  const ticketsEnRetard = tickets.filter((t) => estEnRetard(t)).length;
+  const aTemps = resolusATemps(tickets);
   const openTickets = tickets.filter((t) => t.statut !== 'RESOLU').length;
   const inProgressTickets = tickets.filter((t) => t.statut === 'EN_COURS').length;
   const resolvedTickets = tickets.filter((t) => t.statut === 'RESOLU').length;
@@ -578,6 +627,17 @@ const TicketList = () => {
             </div>
           </div>
         </div>
+        {canManageTickets && (
+          <div className="col-12 col-md">
+            <div className="tck-stat-card" title="Tickets résolus avant la date limite de leur priorité, sur les 30 derniers jours">
+              <div className="tck-stat-icon tck-stat-delai" aria-hidden="true"><FaStopwatch /></div>
+              <div>
+                <div className="tck-stat-value">{aTemps.pourcentage === null ? '—' : `${aTemps.pourcentage} %`}</div>
+                <div className="tck-stat-label">À temps (30 jours)</div>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Filtres */}
@@ -623,8 +683,9 @@ const TicketList = () => {
           {canManageTickets && (
             <div className="col-12 col-md-3">
               <div className="tck-select-wrapper">
-                <select className="form-select tck-select" value={filterAssignation} onChange={(e) => setFilterAssignation(e.target.value)} aria-label="Filtrer par assignation">
-                  <option value="">Toutes les assignations</option>
+                <select className="form-select tck-select" value={filterSuivi} onChange={(e) => setFilterSuivi(e.target.value)} aria-label="Filtrer par suivi">
+                  <option value="">Tous les suivis</option>
+                  <option value="EN_RETARD">En retard ({ticketsEnRetard})</option>
                   <option value="NON_ASSIGNES">Non assignés ({ticketsNonAssignes})</option>
                 </select>
               </div>
@@ -663,6 +724,7 @@ const TicketList = () => {
             pointerOnHover
             responsive
             expandableRows
+            expandableRowExpanded={(row) => row.idTicket === lien.ticketId}
             expandableRowsComponent={ExpandableComments}
             expandableRowIcon={<span className="tck-expand-icon"><FaArrowRight size={12} /><FaCommentDots size={12} className="tck-expand-icon__comments" /></span>}
             expandableRowCollapsedIcon={<span className="tck-expand-icon tck-expand-icon--open"><FaArrowRight size={12} className="tck-expand-icon__arrow" /><FaCommentDots size={12} className="tck-expand-icon__comments" /></span>}

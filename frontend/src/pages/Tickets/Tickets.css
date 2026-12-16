@@ -39,6 +39,7 @@
 .tck-stat-open { background: linear-gradient(135deg, var(--color-warning), var(--color-warning-dark)); }
 .tck-stat-inprogress { background: linear-gradient(135deg, var(--color-info), var(--color-info-dark)); }
 .tck-stat-resolved { background: linear-gradient(135deg, var(--color-secondary), var(--color-secondary-dark)); }
+.tck-stat-delai { background: linear-gradient(135deg, var(--color-success), var(--color-success-dark)); }
 .tck-stat-value { font-size: 1.6rem; font-weight: 700; color: var(--color-text-main); line-height: 1; }
 .tck-stat-label { font-size: 0.8rem; color: var(--color-text-sub); margin-top: 4px; }
 
@@ -150,6 +151,23 @@
 .tck-btn-icon {
   margin-right: 6px;
 }
+.tck-delai {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.tck-delai-badge {
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.tck-delai-creation {
+  font-size: var(--text-2xs);
+  color: var(--color-text-sub);
+}
 .tck-materiel, .tck-user {
   display: inline-flex;
   align-items: center;
@@ -159,21 +177,35 @@
   margin-right: 6px;
   color: var(--color-text-sub);
 }
+.tck-materiel-icon {
+  flex-shrink: 0;
+}
+/* Libellé saisi librement : deux lignes au plus */
+.tck-materiel-nom {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
 .tck-user {
-  max-width: 100%;
+  width: 100%;
   gap: 8px;
 }
 .tck-user-info {
   display: flex;
+  flex: 1;
   flex-direction: column;
   align-items: flex-start;
   justify-content: center;
   min-width: 0;
   gap: 2px;
 }
+/* width: 0 + min-width: 100 % : un nom long est tronqué à la largeur de la
+   colonne au lieu d'élargir tout le tableau. */
 .tck-user-name {
   font-weight: 600;
-  max-width: 140px;
+  width: 0;
+  min-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

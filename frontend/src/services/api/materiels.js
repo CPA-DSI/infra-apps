@@ -231,3 +231,13 @@ export const restaurerMateriel = async (id) => {
   }
 };
 
+
+// Fiche d'un poste ouverte depuis son étiquette QR (page /m/:id)
+export const fetchFichePoste = async (id) => {
+  try {
+    const response = await apiClient.get(`/materiels_all/${id}/fiche`);
+    return response.data;
+  } catch (error) {
+    throw new Error(getErrorMessage(error));
+  }
+};

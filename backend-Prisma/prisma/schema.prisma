@@ -308,6 +308,8 @@ model Produits {
   quantite_en_stock  Int?
   seuil_alerte       Int?
   last_date          DateTime?          @db.Date
+  // Dernière alerte « stock bas » envoyée ; NULL si le stock est au-dessus du seuil
+  alerte_stock_le    DateTime?          @db.Timestamp(6)
   historiqueArrivees HistoriqueArrive[]
   mouvements         Mouvement[]
   documents_lies     ProduitDocument[]
@@ -500,6 +502,10 @@ model Document {
   upload_par      Int                @map("upload_par")
   date_upload     DateTime           @default(now()) @map("date_upload") @db.Timestamp(6)
   derniere_modif  DateTime           @updatedAt @map("derniere_modif") @db.Timestamp(6)
+  // Fin de garantie, de contrat ou de licence (facultatif) et dernier palier de
+  // rappel envoyé (60, 30 ou 7 jours), cf. services/veilleService.js
+  date_echeance        DateTime?     @map("date_echeance") @db.Date
+  dernier_rappel_jours Int?          @map("dernier_rappel_jours")
   marque          Marques?           @relation(fields: [id_marque], references: [id_marque])
   ticket          Ticket?            @relation(fields: [id_ticket], references: [idTicket])
   uploader        Users              @relation(fields: [upload_par], references: [id_n])
@@ -512,6 +518,7 @@ model Document {
   @@index([id_marque])
   @@index([upload_par])
   @@index([date_upload(sort: Desc)])
+  @@index([date_echeance])
   @@map("documents")
 }
 

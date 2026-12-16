@@ -9,6 +9,7 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 import { formatTicket } from '../services/ticketService.js';
 import { creerInterventionDepuisFermeture, creerCommentaireFermeture, nomTechnicien, STATUTS_FERMES, InterventionError } from '../services/interventionService.js';
 import { lireTypeTicket } from '../services/ticketTypes.js';
+import { notifierPriseEnCharge, notifierTicketCree, notifierTicketResolu } from '../services/notificationService.js';
 
 const router = express.Router();
 router.param('id', validateIdParam);
@@ -182,6 +183,7 @@ router.post('/', requirePermission(PERMISSIONS.TICKETS_WRITE), asyncHandler(asyn
   });
 
   res.status(201).json(formatTicket(newTicket));
+  notifierTicketCree(newTicket.idTicket, req.user?.id_n);
 }));
 
 // PUT /api/tickets/:id/assign : Prise en charge d'un ticket ouvert (réservé IT_ADMIN/DIRECTION) :
@@ -200,7 +202,7 @@ router.put('/:id/assign', requirePermission(PERMISSIONS.TICKETS_CLOSE), asyncHan
 
   const existingTicket = await prisma.ticket.findUnique({
     where: { idTicket: parseInt(id, 10) },
-    select: { statut: true },
+    select: { statut: true, idAssigne: true },
   });
   if (!existingTicket) return ticketIntrouvable(res, id);
   if (STATUTS_FERMES.includes(existingTicket.statut)) {
@@ -221,6 +223,7 @@ router.put('/:id/assign', requirePermission(PERMISSIONS.TICKETS_CLOSE), asyncHan
       include: TICKET_INCLUDE,
     });
     res.json(formatTicket(updatedTicket));
+    if (assigneId !== existingTicket.idAssigne) notifierPriseEnCharge(updatedTicket.idTicket, req.user?.id_n);
   } catch (error) {
     if (error.code === 'P2025') return ticketIntrouvable(res, id);
     throw error;
@@ -294,6 +297,7 @@ router.put('/:id/close', requirePermission(PERMISSIONS.TICKETS_CLOSE), asyncHand
     });
 
     res.json(formatTicket(updatedTicket));
+    notifierTicketResolu(ticketId);
   } catch (error) {
     if (error.code === 'P2002') {
       return res.status(409).json({ error: "Ce ticket est déjà fermé." });
@@ -406,6 +410,9 @@ router.put('/:id', requirePermission(PERMISSIONS.TICKETS_WRITE), requireTicketOw
     });
 
     res.json(formatTicket(updatedTicket));
+    if (updatedTicket.idAssigne !== existingTicket.idAssigne) {
+      notifierPriseEnCharge(updatedTicket.idTicket, req.user?.id_n);
+    }
   } catch (error) {
     if (error.code === 'P2025') return ticketIntrouvable(res, id);
     throw error;

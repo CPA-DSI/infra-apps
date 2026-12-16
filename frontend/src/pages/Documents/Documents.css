@@ -179,6 +179,14 @@
   font-weight: 600;
 }
 
+.doc-file-cell {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  min-width: 0;
+}
+
 .doc-file-icon {
   width: 34px;
   height: 34px;
@@ -576,4 +584,11 @@
   .doc-details-grid {
     grid-template-columns: 1fr;
   }
+}
+
+.doc-echeance {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
 }

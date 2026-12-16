@@ -1,7 +1,8 @@
 import React, { useState, useCallback, useRef } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { login } from '../../services/api.js';
 import { useAuth } from '../../contexts/AuthContext';
+import { pageDeRetour } from '../../utils/pageDeRetour';
 import Tilt from 'react-parallax-tilt';
 import {
   FaEnvelope,
@@ -37,6 +38,7 @@ const prefersReducedMotion = () =>
 
 const Login = () => {
   const navigate = useNavigate();
+  const retour = pageDeRetour(useLocation().state);
   const { checkAuth } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -115,9 +117,9 @@ const Login = () => {
       const mustChangePwd = Boolean(authData?.must_change_password) || Boolean(data?.user?.must_change_password);
 
       if (mustChangePwd) {
-        navigate('/change-password', { state: { mustChangePassword: mustChangePwd } });
+        navigate('/change-password', { state: { mustChangePassword: mustChangePwd, retour } });
       } else {
-        navigate('/Home');
+        navigate(retour);
       }
     } catch (err) {
       const errorMessage = err.response?.data?.error || err.message || 'Adresse e-mail ou mot de passe incorrect.';
