@@ -452,7 +452,7 @@ const FixedNavbarWithLogo = () => {
                 <div className="user-nav-info d-flex align-items-center ms-lg-3" onMouseEnter={() => setIsUserDropdownOpen(true)} onMouseLeave={() => setIsUserDropdownOpen(false)} >
                   <NavDropdown
                     title={
-                      <div className="user-badge-modern d-flex align-items-center gap-2 px-3 py-2">
+                      <div title={displayName} className="user-badge-modern d-flex align-items-center gap-2 px-3 py-2">
                         <div className="user-avatar-wrapper">
                           {avatarSrc ? (
                             <img src={avatarSrc} alt="Avatar" className="user-avatar-img" />

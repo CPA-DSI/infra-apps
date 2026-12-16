@@ -23,13 +23,25 @@
 }
 
 .home-onglet {
+  display: inline-flex;
   flex: none;
+  align-items: center;
+  gap: var(--space-2);
   padding: var(--space-3) var(--space-4);
   border: 0;
   border-bottom: 3px solid transparent;
   background: none;
   color: var(--color-text-secondary);
   font-weight: 500;
+}
+
+.home-onglet svg {
+  color: var(--color-text-muted);
+}
+
+.home-onglet:hover svg,
+.home-onglet[aria-current='page'] svg {
+  color: inherit;
 }
 
 .home-onglet:hover {

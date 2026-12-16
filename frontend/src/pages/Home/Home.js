@@ -1,5 +1,6 @@
 import React from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { FaBoxes, FaClipboardCheck, FaCog, FaLaptopCode, FaTicketAlt } from 'react-icons/fa';
 import { useAuth } from '../../contexts/AuthContext';
 import UserDashboard from './UserDashboard';
 import HomeSynthese from './HomeSynthese';
@@ -19,12 +20,13 @@ import TicketChartCount from '../Tickets/TicketChartCount.js';
 import DashboardInterventions from './DashboardInterventions.js';
 
 // Onglets de tableaux de bord. Seul l'onglet ouvert est monté : il charge ses
-// données à l'ouverture. « nu » : le tableau de bord porte déjà sa carte.
+// données à l'ouverture. Icônes : les mêmes que dans la barre du haut. « nu » : le tableau de bord porte déjà sa carte.
 const ONGLETS = [
-  { cle: 'support', libelle: 'Support', tableaux: [{ Tableau: TicketChartCount }, { Tableau: DashboardInterventions }] },
+  { cle: 'support', libelle: 'Support', Icone: FaTicketAlt, tableaux: [{ Tableau: TicketChartCount }, { Tableau: DashboardInterventions }] },
   {
     cle: 'parc',
     libelle: 'Parc',
+    Icone: FaLaptopCode,
     tableaux: [
       { Tableau: DashboardParc, nu: true },
       { Tableau: DashboardEtatPC, nu: true },
@@ -34,8 +36,8 @@ const ONGLETS = [
       { Tableau: CountEquipe, nu: true, haut: true },
     ],
   },
-  { cle: 'stock', libelle: 'Stock', tableaux: [{ Tableau: DashboardHistoriqueChart }, { Tableau: DashboardMouvementsProduits }] },
-  { cle: 'administration', libelle: 'Administration', tableaux: [{ Tableau: MailChartFromAPI }, { Tableau: DashboardDocuments, nu: true }] },
+  { cle: 'stock', libelle: 'Stock', Icone: FaBoxes, tableaux: [{ Tableau: DashboardHistoriqueChart }, { Tableau: DashboardMouvementsProduits }] },
+  { cle: 'administration', libelle: 'Administration', Icone: FaCog, tableaux: [{ Tableau: MailChartFromAPI }, { Tableau: DashboardDocuments, nu: true }] },
 ];
 
 const Home = () => {
@@ -52,7 +54,7 @@ const Home = () => {
   return (
     <div className="home-container">
       <nav className="home-onglets" aria-label="Tableaux de bord">
-        {[{ cle: '', libelle: 'À traiter' }, ...ONGLETS].map(({ cle, libelle }) => (
+        {[{ cle: '', libelle: 'À traiter', Icone: FaClipboardCheck }, ...ONGLETS].map(({ cle, libelle, Icone }) => (
           <button
             key={cle}
             type="button"
@@ -60,7 +62,7 @@ const Home = () => {
             aria-current={cle === (onglet?.cle ?? '') ? 'page' : undefined}
             onClick={() => setSearchParams(cle ? { onglet: cle } : {})}
           >
-            {libelle}
+            <Icone aria-hidden="true" /> {libelle}
           </button>
         ))}
       </nav>

@@ -243,6 +243,25 @@
   text-transform: capitalize;
 }
 
+/* Nom long : sur deux lignes plutôt que hors de la barre (complet au survol) */
+@media (min-width: 992px) {
+  .custom-navbar .user-nav {
+    flex: none;
+  }
+
+  .custom-navbar .user-name-text {
+    display: -webkit-box;
+    max-width: 160px;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    font-size: 0.82rem;
+    line-height: 1.2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
 @media (max-width: 991.98px) {
   .custom-navbar .user-badge-modern {
     border: none;
@@ -608,6 +627,24 @@
 
 .custom-navbar .nav-active .nav-item-label {
   font-weight: 600;
+}
+
+/* De 1200 à 1400px, les liens se resserrent progressivement pour laisser la
+   place au nom de l'utilisateur ; au-delà, gabarit normal. */
+@media (min-width: 1200px) {
+  .custom-navbar .nav-item-wrapper,
+  .custom-navbar .dropdown-title-wrapper {
+    gap: clamp(5px, calc(5px + (100vw - 1200px) * 0.02), 9px);
+    padding-inline: clamp(6px, calc(6px + (100vw - 1200px) * 0.05), 16px);
+  }
+
+  .custom-navbar .nav-item-label {
+    font-size: var(--text-sm);
+  }
+
+  .custom-navbar .navbar-brand {
+    margin-right: 8px;
+  }
 }
 
 /* Écrans moyens (992–1200px) : icônes seules pour éviter le débordement.
