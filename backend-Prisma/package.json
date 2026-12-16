@@ -13,7 +13,9 @@
     "test:db:setup": "node scripts/setup-test-db.js",
     "systeme:remplir": "node scripts/remplir-systeme.js",
     "admin:creer": "node scripts/creer-admin.js",
-    "demo:peupler": "node scripts/peupler-demo.js"
+    "demo:peupler": "node scripts/peupler-demo.js",
+    "demo:completer": "node scripts/completer-demo.js",
+    "demo:retirer": "node scripts/completer-demo.js --retirer"
   },
   "keywords": [],
   "author": "",
