@@ -16,6 +16,16 @@ export const fetchEcrans = async (statut) => {
   }
 };
 
+// Fiche d'un écran ouverte depuis son étiquette QR (page /e/:id)
+export const fetchFicheEcran = async (id) => {
+  try {
+    const response = await apiClient.get(`/ecrans/${id}/fiche`);
+    return response.data;
+  } catch (error) {
+    throw new Error(getErrorMessage(error));
+  }
+};
+
 export const addEcran = async (ecranData) => {
   try {
     const response = await apiClient.post('/ecrans', ecranData);

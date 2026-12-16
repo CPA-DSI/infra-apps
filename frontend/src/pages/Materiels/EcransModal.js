@@ -4,9 +4,10 @@
 // et formulaire d'ajout d'écrans en stock.
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { FaDesktop, FaSearch, FaPlus } from 'react-icons/fa';
+import { FaDesktop, FaSearch, FaPlus, FaQrcode } from 'react-icons/fa';
 import { fetchEcrans, addEcran, STATUTS_ECRAN_LABELS } from '../../services/api';
 import AppModal from '../../components/AppModal/AppModal';
+import EtiquettesModal from './EtiquettesModal';
 import './MaterielsModals.css';
 
 const StatutBadge = ({ statut }) => (
@@ -98,6 +99,7 @@ const EcransModal = ({ onClose }) => {
     const [error, setError] = useState(null);
     const [filtreStatut, setFiltreStatut] = useState('');
     const [recherche, setRecherche] = useState('');
+    const [etiquettesOuvertes, setEtiquettesOuvertes] = useState(false);
 
     const chargerEcrans = useCallback(() => {
         return fetchEcrans()
@@ -134,6 +136,11 @@ const EcransModal = ({ onClose }) => {
         value: s, label: STATUTS_ECRAN_LABELS[s], count: compteurs[s] || 0,
     }))];
 
+    // À la place de la liste, qui revient à la fermeture avec ses filtres
+    if (etiquettesOuvertes) {
+        return <EtiquettesModal ecrans={ecransFiltres} onClose={() => setEtiquettesOuvertes(false)} />;
+    }
+
     return (
         <AppModal
             show
@@ -151,6 +158,15 @@ const EcransModal = ({ onClose }) => {
                     </span>
                     <button type="button" onClick={onClose} className="add-modal-cancel-btn">
                         Fermer
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setEtiquettesOuvertes(true)}
+                        disabled={ecransFiltres.length === 0}
+                        className="add-modal-submit-btn"
+                        title="Étiquettes QR des écrans affichés"
+                    >
+                        <FaQrcode aria-hidden="true" /> Étiquettes
                     </button>
                 </>
             }

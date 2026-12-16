@@ -20,6 +20,7 @@ const ProduitLocaux = lazy(() => import('./pages/ProduitLocaux/ProduitLocaux'));
 const TicketList = lazy(() => import('./pages/Tickets/TicketList'));
 const EmailHome = lazy(() => import('./pages/email/EmailHome'));
 const FichePoste = lazy(() => import('./pages/FichePoste/FichePoste'));
+const FicheEcran = lazy(() => import('./pages/FichePoste/FicheEcran'));
 const Documents = lazy(() => import('./pages/Documents/Documents'));
 const NotFound = lazy(() => import('./pages/NotFound/NotFound'));
 
@@ -116,6 +117,10 @@ function AppInner() {
               <Route
                 path="/m/:id"
                 element={<RequirePermission permission={PERMISSIONS.MATERIELS_READ}><FichePoste /></RequirePermission>}
+              />
+              <Route
+                path="/e/:id"
+                element={<RequirePermission permission={PERMISSIONS.MATERIELS_READ}><FicheEcran /></RequirePermission>}
               />
               <Route
                 path="/Tickets"

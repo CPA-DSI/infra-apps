@@ -81,8 +81,10 @@ const FormItem = memo(({ label, name, type = 'text', options = [], formData, han
         }
 
         if (type === 'textarea') {
+            // Texte déjà présent (« Écran ECR-12 : ») : on écrit à la suite, pas devant
+            const curseurALaFin = (e) => e.target.setSelectionRange(e.target.value.length, e.target.value.length);
             return (
-                <textarea name={name} value={formData[name] || ''} onChange={handleChange} className="add-modal-textarea" placeholder={`Entrez ${label.toLowerCase()}`} rows={3} />
+                <textarea name={name} value={formData[name] || ''} onChange={handleChange} onFocus={curseurALaFin} className="add-modal-textarea" placeholder={`Entrez ${label.toLowerCase()}`} rows={3} />
             );
         }
 
@@ -267,7 +269,7 @@ const TicketModal = ({ show, onClose, type, ticketData, onSaveSuccess, onError }
                 titre: '',
                 type: '',
                 sous_type: '',
-                description: '',
+                description: ticketData?.description || '',
                 statut: 'NOUVEAU',
                 priorite: 'MOYENNE',
                 idMateriels: ticketData?.idMateriels?.toString() || '',

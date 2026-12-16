@@ -1,6 +1,6 @@
-// Étiquettes QR des PC : aperçu et impression. Chaque code ouvre la fiche du poste
-// (/m/:id, pages/FichePoste), après connexion. Le code PC n'étant ni obligatoire ni
-// unique, le lien utilise l'identifiant de la fiche.
+// Étiquettes QR des PC ou des écrans : aperçu et impression. Chaque code ouvre la
+// fiche du poste (/m/:id) ou de l'écran (/e/:id), après connexion (pages/FichePoste).
+// Le code PC n'étant ni obligatoire ni unique, le lien utilise l'identifiant.
 import React, { useMemo } from 'react';
 import { create } from 'qrcode';
 import { FaQrcode, FaPrint, FaExclamationTriangle } from 'react-icons/fa';
@@ -8,6 +8,7 @@ import AppModal from '../../components/AppModal/AppModal';
 import './Etiquettes.css';
 
 export const lienFiche = (idMateriels, origine = window.location.origin) => `${origine}/m/${idMateriels}`;
+export const lienFicheEcran = (idEcran, origine = window.location.origin) => `${origine}/e/${idEcran}`;
 
 // Adresse qui ne marche que depuis cet ordinateur : des étiquettes inutilisables
 const estAdresseLocale = (hote) => ['localhost', '127.0.0.1', '[::1]'].includes(hote);
@@ -34,9 +35,17 @@ export const CodeQr = ({ texte }) => {
   );
 };
 
-const EtiquettesModal = ({ onClose, materiels }) => {
-  // Une fiche « Sans poste » n'a pas de PC à étiqueter
-  const postes = materiels.filter((m) => !m.est_vide);
+// Une fiche « Sans poste » n'a pas de PC à étiqueter
+const etiquettesPc = (materiels) => materiels.filter((m) => !m.est_vide)
+  .map((m) => ({ id: m.id_materiels, code: m.code_pc || `Fiche ${m.id_materiels}`, lien: lienFiche(m.id_materiels) }));
+// Un écran réformé a quitté le parc
+const etiquettesEcran = (ecrans) => ecrans.filter((e) => e.statut !== 'REFORME')
+  .map((e) => ({ id: e.id_ecran, code: e.code_ecran, lien: lienFicheEcran(e.id_ecran) }));
+
+/** Étiquettes des PC (`materiels`) ou, si `ecrans` est fourni, des écrans. */
+const EtiquettesModal = ({ onClose, materiels, ecrans }) => {
+  const etiquettes = ecrans ? etiquettesEcran(ecrans) : etiquettesPc(materiels);
+  const n = etiquettes.length;
 
   return (
     <AppModal
@@ -45,21 +54,21 @@ const EtiquettesModal = ({ onClose, materiels }) => {
       portal
       size="xl"
       icon={<FaQrcode />}
-      title="Étiquettes QR"
-      subtitle={`${postes.length} PC, selon les filtres de la page`}
+      title={ecrans ? 'Étiquettes QR des écrans' : 'Étiquettes QR des PC'}
+      subtitle={ecrans ? `${n} écran${n > 1 ? 's' : ''}, selon les filtres de la liste` : `${n} PC, selon les filtres de la page`}
       overlayClassName="etq-overlay"
       footer={
         <>
           <button type="button" className="add-modal-cancel-btn" onClick={onClose}>Fermer</button>
-          <button type="button" className="add-modal-submit-btn" onClick={() => window.print()} disabled={postes.length === 0}>
+          <button type="button" className="add-modal-submit-btn" onClick={() => window.print()} disabled={n === 0}>
             <FaPrint aria-hidden="true" /> Imprimer
           </button>
         </>
       }
     >
       <p className="etq-aide">
-        Collez l&apos;étiquette sur le PC. Scannée avec un téléphone, elle ouvre la fiche du poste :
-        son utilisateur y signale un problème, la DSI y lit l&apos;historique.
+        Collez l&apos;étiquette sur {ecrans ? "l'écran" : 'le PC'}. Scannée avec un téléphone, elle ouvre la fiche
+        {ecrans ? " de l'écran" : ' du poste'} : son utilisateur y signale un problème, la DSI y lit l&apos;historique.
       </p>
       {estAdresseLocale(window.location.hostname) && (
         <p className="etq-alerte" role="alert">
@@ -67,15 +76,15 @@ const EtiquettesModal = ({ onClose, materiels }) => {
           valable sur cet ordinateur seulement. Ouvrez l&apos;application par son adresse définitive avant d&apos;imprimer.
         </p>
       )}
-      {postes.length === 0 ? (
-        <p className="etq-aide">Aucun PC à étiqueter avec ces filtres.</p>
+      {n === 0 ? (
+        <p className="etq-aide">{ecrans ? 'Aucun écran' : 'Aucun PC'} à étiqueter avec ces filtres.</p>
       ) : (
         <ul className="etq-planche">
-          {postes.map((m) => (
-            <li key={m.id_materiels} className="etq-etiquette">
-              <CodeQr texte={lienFiche(m.id_materiels)} />
+          {etiquettes.map(({ id, code, lien }) => (
+            <li key={id} className="etq-etiquette">
+              <CodeQr texte={lien} />
               <span className="etq-texte">
-                <strong className="etq-code">{m.code_pc || `Fiche ${m.id_materiels}`}</strong>
+                <strong className="etq-code">{code}</strong>
                 <span>Un problème ? Scannez ce code.</span>
               </span>
             </li>

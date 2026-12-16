@@ -172,12 +172,14 @@ const TicketList = () => {
   // Liens entrants, lus une seule fois puis retirés de l'adresse :
   //   ?ticket=12                  e-mails : détail du ticket
   //   ?nouveau=1&materiel=7       fiche d'un poste (QR) : nouveau ticket sur ce poste
+  //   &ecran=ECR-12              fiche d'un écran (QR) : code rappelé dans la description
   //   ?suivi=EN_RETARD, ?statut=  accueil : liste filtrée
   const [searchParams, setSearchParams] = useSearchParams();
   const [lien] = useState(() => ({
     ticketId: parseInt(searchParams.get('ticket'), 10) || null,
     nouveau: searchParams.get('nouveau') === '1',
     materielId: parseInt(searchParams.get('materiel'), 10) || null,
+    ecran: (searchParams.get('ecran') || '').slice(0, 200),
     suivi: ['EN_RETARD', 'NON_ASSIGNES'].includes(searchParams.get('suivi')) ? searchParams.get('suivi') : '',
     statut: TICKET_STATUSES.includes(searchParams.get('statut')) ? searchParams.get('statut') : '',
   }));
@@ -192,7 +194,9 @@ const TicketList = () => {
   const [filterSuivi, setFilterSuivi] = useState(canManageTickets ? lien.suivi : '');
 
   const [showModal, setShowModal] = useState(lien.nouveau
-    ? { show: true, type: 'add', data: lien.materielId ? { idMateriels: lien.materielId } : null }
+    ? { show: true, type: 'add', data: lien.materielId
+        ? { idMateriels: lien.materielId, description: lien.ecran ? `Écran ${lien.ecran} : ` : '' }
+        : null }
     : { show: false, type: '', data: null });
   const [showDetailsModal, setShowDetailsModal] = useState({ show: Boolean(lien.ticketId), ticketId: lien.ticketId });
   const [showCloseModal, setShowCloseModal] = useState({ show: false, ticketId: null });

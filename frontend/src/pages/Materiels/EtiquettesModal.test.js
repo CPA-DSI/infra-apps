@@ -1,6 +1,6 @@
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
-import EtiquettesModal, { lienFiche } from './EtiquettesModal';
+import EtiquettesModal, { lienFiche, lienFicheEcran } from './EtiquettesModal';
 
 const PC = [
   { id_materiels: 4, code_pc: 'PC-004' },
@@ -16,6 +16,17 @@ test('une étiquette par PC, sans les fiches « Sans poste »', () => {
   expect(screen.getByText('Fiche 5')).toBeInTheDocument();
   // Tests sur localhost : l'avertissement doit s'afficher
   expect(screen.getByRole('alert')).toHaveTextContent('valable sur cet ordinateur seulement');
+});
+
+test('étiquettes des écrans, sans les réformés', () => {
+  const ecrans = [
+    { id_ecran: 7, code_ecran: 'ECR-007', statut: 'EN_STOCK' },
+    { id_ecran: 8, code_ecran: 'ECR-008', statut: 'REFORME' },
+  ];
+  render(<EtiquettesModal ecrans={ecrans} onClose={() => {}} />);
+  expect(screen.getAllByRole('listitem')).toHaveLength(1);
+  expect(screen.getByRole('img', { name: `Code QR : ${lienFicheEcran(7)}` })).toBeInTheDocument();
+  expect(screen.getByText('ECR-007')).toBeInTheDocument();
 });
 
 test('Imprimer ouvre l\'impression du navigateur ; inactif sans PC', () => {

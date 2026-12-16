@@ -65,5 +65,7 @@ export default defineConfig({
     globals: true,
     setupFiles: ['./src/setupTests.js'],
     css: false,
+    // Les pages complètes dépassent 5 s quand tous les fichiers tournent ensemble
+    testTimeout: 20000,
   },
 });

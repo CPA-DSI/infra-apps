@@ -36,6 +36,7 @@ const FixedNavbarWithLogo = () => {
 
   const getPageTitle = () => {
     if (location.pathname.startsWith('/m/')) return 'Fiche du poste';
+    if (location.pathname.startsWith('/e/')) return 'Fiche de l\'écran';
     return PAGE_TITLES[location.pathname] || 'Accueil';
   };
 

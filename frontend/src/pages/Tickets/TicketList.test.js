@@ -11,7 +11,7 @@ vi.mock('../../services/api', async (importOriginal) => {
   return Object.fromEntries(Object.keys(original).map((nom) => [nom, vi.fn().mockResolvedValue([])]));
 });
 vi.mock('./TicketModal', () => ({
-  default: ({ show, type, ticketData }) => (show ? <p>{`modale ${type} ${ticketData?.idMateriels ?? ''}`}</p> : null),
+  default: ({ show, type, ticketData }) => (show ? <p>{`modale ${type} ${ticketData?.idMateriels ?? ''} ${ticketData?.description ?? ''}`}</p> : null),
 }));
 vi.mock('./TicketDetailsModal', () => ({ default: ({ show, ticketId }) => (show ? <p>{`détail ${ticketId}`}</p> : null) }));
 
@@ -58,6 +58,11 @@ test('lien d\'un e-mail : détail ouvert, ticket en tête avec sa discussion', a
 test('fiche d\'un poste : nouveau ticket sur ce poste', async () => {
   await afficher('/Tickets?nouveau=1&materiel=7');
   expect(screen.getByText('modale add 7')).toBeInTheDocument();
+});
+
+test('fiche d\'un écran : le code de l\'écran est rappelé dans la description', async () => {
+  await afficher('/Tickets?nouveau=1&materiel=7&ecran=ECR-12');
+  expect(screen.getByText('modale add 7 Écran ECR-12 :')).toBeInTheDocument();
 });
 
 test('un utilisateur voit la date de création, pas le suivi interne', async () => {

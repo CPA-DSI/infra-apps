@@ -75,6 +75,38 @@ describe('Échéance d\'un document', () => {
     });
 });
 
+describe('Fiche d\'un écran (QR)', () => {
+    const creer = (data) => prisma.ecran.create({ data: { code_ecran: 'ECR-1', modele: 'HP E24', commentaire: 'note interne', ...data } });
+    const fiche = (qui, id) => as(qui).get(`/api/ecrans/${id}/fiche`);
+
+    it('la DSI voit le poste et l\'historique, l\'utilisateur son seul écran', async () => {
+        const { id_ecran } = await creer({ id_materiels: user.materiel.id_materiels });
+        await prisma.affectationMateriel.create({
+            data: { type_affectation: 'ECRAN', id_ecran, id_materiels: user.materiel.id_materiels, id_n: 10, nom_utilisateur: 'Alice' },
+        });
+        const dsi = await fiche(admin, id_ecran);
+        expect(dsi.status).toBe(200);
+        expect(dsi.body.materiel.id_materiels).toBe(user.materiel.id_materiels);
+        expect(dsi.body.affectations).toHaveLength(1);
+        expect(dsi.body.commentaire).toBe('note interne');
+
+        const proprietaire = await fiche(user, id_ecran);
+        expect(proprietaire.status).toBe(200);
+        expect(proprietaire.body.affectations).toEqual([]);
+        expect(proprietaire.body).not.toHaveProperty('commentaire');
+        expect((await fiche(autre, id_ecran)).status).toBe(403);
+    });
+
+    it('écran en stock : DSI seulement ; inconnu : 404 ; la liste reste réservée à la DSI', async () => {
+        const { id_ecran } = await creer({ statut: 'EN_STOCK' });
+        expect((await fiche(admin, id_ecran)).body.materiel).toBeNull();
+        expect((await fiche(user, id_ecran)).status).toBe(403);
+        expect((await fiche(admin, 9999)).status).toBe(404);
+        expect((await as(user).get('/api/ecrans')).status).toBe(403);
+        expect((await as(user).get(`/api/ecrans/${id_ecran}/affectations`)).status).toBe(403);
+    });
+});
+
 describe('Fiche d\'un poste (QR)', () => {
     const fiche = (qui, poste) => as(qui).get(`/api/materiels_all/${poste.materiel.id_materiels}/fiche`);
 

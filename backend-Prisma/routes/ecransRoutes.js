@@ -2,8 +2,8 @@
 // Gestion des écrans et de leurs affectations (URL de base : /api/ecrans).
 import express from 'express';
 import prisma from '../prismaClient.js';
-import { authenticateToken, ensureActiveUser, requireRole } from '../middleware/authMiddleware.js';
-import { UserRole } from '../constants/roles.js';
+import { authenticateToken, ensureActiveUser, requireRole, requirePermission } from '../middleware/authMiddleware.js';
+import { UserRole, PERMISSIONS, canViewAllMateriels } from '../constants/roles.js';
 import { STATUTS_ECRAN, affecterEcran, repondreErreurAffectation } from '../services/affectationService.js';
 import { validateIdParam } from '../middleware/validateIdParam.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -11,7 +11,48 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 const router = express.Router();
 router.param('id', validateIdParam);
 
-router.use(authenticateToken, ensureActiveUser, requireRole(UserRole.IT_ADMIN, UserRole.DIRECTION));
+router.use(authenticateToken, ensureActiveUser);
+
+// GET /api/ecrans/:id/fiche - Fiche ouverte depuis l'étiquette QR (page /e/:id).
+// Placée avant la restriction de rôle : un utilisateur y lit l'écran de son propre
+// poste (403 sinon), sans l'historique réservé à la DSI.
+const FICHE_DERNIERS = 10;
+router.get('/:id/fiche', requirePermission(PERMISSIONS.MATERIELS_READ), asyncHandler(async (req, res) => {
+    const id_ecran = parseInt(req.params.id, 10);
+    const gereLeParc = canViewAllMateriels(req.user?.role);
+
+    const ecran = await prisma.ecran.findUnique({
+        where: { id_ecran },
+        select: {
+            id_ecran: true, code_ecran: true, modele: true, date_ecran: true, statut: true, commentaire: gereLeParc,
+            materiel: {
+                select: {
+                    id_materiels: true, code_pc: true, id_n: true, utilisateur: true, equipe: true, salle: true,
+                    local: { select: { nom_local: true } },
+                },
+            },
+        },
+    });
+    if (!ecran) return res.status(404).json({ error: "Cet écran n'existe pas." });
+    if (!gereLeParc && (!ecran.materiel || ecran.materiel.id_n !== req.user?.id_n)) {
+        return res.status(403).json({ error: "Cet écran n'est pas le vôtre : sa fiche est réservée à la DSI." });
+    }
+
+    const affectations = gereLeParc
+        ? await prisma.affectationMateriel.findMany({
+            where: { id_ecran, type_affectation: 'ECRAN' },
+            select: {
+                id_affectation: true, nom_utilisateur: true, date_debut: true, date_fin: true, motif: true,
+                materiel: { select: { code_pc: true } },
+            },
+            orderBy: [{ date_debut: 'desc' }, { id_affectation: 'desc' }],
+            take: FICHE_DERNIERS,
+        })
+        : [];
+    res.json({ ...ecran, affectations });
+}));
+
+router.use(requireRole(UserRole.IT_ADMIN, UserRole.DIRECTION));
 
 // GET /api/ecrans?statut=EN_STOCK
 router.get('/', asyncHandler(async (req, res) => {
