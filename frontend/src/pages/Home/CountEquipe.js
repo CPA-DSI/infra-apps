@@ -147,8 +147,8 @@ const CountEquipe = () => {
     },
     title: {
       text: equipeAggregates.length > TOP_N
-        ? `👥 Top ${TOP_N} équipes par nombre d'équipements`
-        : "👥 Équipes par nombre d'équipements",
+        ? `👥 Top ${TOP_N} équipes par nombre d'ordinateurs`
+        : "👥 Équipes par nombre d'ordinateurs",
       align: 'center',
       style: { ...darkTitleStyle(t), fontSize: '15px' },
     },
@@ -168,20 +168,20 @@ const CountEquipe = () => {
       theme: 'dark',
       y: {
         formatter: (val) =>
-          `${val} équipement(s)${totalEquipements ? ` (${((val / totalEquipements) * 100).toFixed(1)}%)` : ''}`,
+          `${val} ordinateur(s)${totalEquipements ? ` (${((val / totalEquipements) * 100).toFixed(1)}%)` : ''}`,
       },
     },
   }), [t, chartData, equipeAggregates.length, totalEquipements]);
 
   const chartSeries = useMemo(
-    () => [{ name: "Nombre d'équipements", data: chartData.data }],
+    () => [{ name: "Nombre d'ordinateurs", data: chartData.data }],
     [chartData]
   );
 
   const tableColumns = useMemo(() => [
     { name: 'Équipe', selector: (row) => row.equipe || 'Non renseigné', sortable: true, grow: 2 },
     { name: 'Local', selector: (row) => row.nom_local || 'Non renseigné', sortable: true, grow: 2 },
-    { name: 'Équipements', selector: (row) => row.nombre_equipe || 0, sortable: true, right: true, grow: 1 },
+    { name: 'Ordinateurs', selector: (row) => row.nombre_equipe || 0, sortable: true, right: true, grow: 1 },
   ], []);
 
   if (loading) {
@@ -210,8 +210,8 @@ const CountEquipe = () => {
         <div className="count-equipe-header-title">
           <span className="count-equipe-header-icon">👥</span>
           <div>
-            <h2>Équipements par équipe</h2>
-            <p className="count-equipe-header-subtitle">Répartition des équipements par équipe et par local</p>
+            <h2>Ordinateurs par équipe</h2>
+            <p className="count-equipe-header-subtitle">Répartition des ordinateurs par équipe et par local</p>
           </div>
         </div>
         <button
@@ -231,12 +231,12 @@ const CountEquipe = () => {
         </div>
         <div className="count-equipe-stat-card highlight">
           <div className="count-equipe-stat-value">{totalEquipements}</div>
-          <div className="count-equipe-stat-label">Équipements total</div>
+          <div className="count-equipe-stat-label">Ordinateurs total</div>
         </div>
         <div className="count-equipe-stat-card">
           <div className="count-equipe-stat-value">{topEquipe?.equipe || '-'}</div>
           <div className="count-equipe-stat-label">Équipe en tête</div>
-          {topEquipe && <div className="count-equipe-stat-percentage">{topEquipe.total} équipement(s)</div>}
+          {topEquipe && <div className="count-equipe-stat-percentage">{topEquipe.total} ordinateur(s)</div>}
         </div>
         <div className="count-equipe-stat-card">
           <div className="count-equipe-stat-value">{nombreLocaux}</div>

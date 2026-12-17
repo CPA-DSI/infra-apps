@@ -80,7 +80,7 @@ const DashboardMarque = () => {
       animations: { enabled: true, easing: 'easeinout', speed: 800 },
     },
     title: {
-      text: '📊 Nombre d\'équipements par marque',
+      text: '📊 Nombre d\'ordinateurs par marque',
       align: 'center',
       style: { color: t.text, fontSize: '16px', fontWeight: '600' }
     },
@@ -89,7 +89,7 @@ const DashboardMarque = () => {
       labels: { rotate: -45, style: { colors: t.textSub, fontSize: '11px' } }
     },
     yaxis: {
-      title: { text: 'Nombre d\'équipements', style: { color: t.textSub } },
+      title: { text: 'Nombre d\'ordinateurs', style: { color: t.textSub } },
       labels: { style: { colors: t.textSub } }
     },
     plotOptions: {
@@ -97,13 +97,13 @@ const DashboardMarque = () => {
     },
     dataLabels: { enabled: true, offsetY: -20, style: { colors: [t.text], fontSize: '11px' } },
     grid: { borderColor: t.grid, strokeDashArray: 5 },
-    tooltip: { theme: 'dark', y: { formatter: (val) => `${val} équipement(s)` } },
+    tooltip: { theme: 'dark', y: { formatter: (val) => `${val} ordinateur(s)` } },
     colors: [COLORS[0]],
     legend: { position: 'top', labels: { colors: t.textSub } }
   };
 
   const barChartSeries = [{
-    name: 'Nombre d\'équipements',
+    name: 'Nombre d\'ordinateurs',
     data: marques.slice(0, 10).map(m => m.nombre_equipements || 0)
   }];
 
@@ -111,7 +111,7 @@ const DashboardMarque = () => {
   const pieChartOptions = {
     chart: { type: 'donut', background: 'transparent', animations: { enabled: true, speed: 800 } },
     title: {
-      text: '🥧 Répartition des équipements par marque',
+      text: '🥧 Répartition des ordinateurs par marque',
       align: 'center',
       style: { color: t.text, fontSize: '16px', fontWeight: '600' }
     },
@@ -120,7 +120,7 @@ const DashboardMarque = () => {
     legend: { position: 'bottom', labels: { colors: t.textSub }, formatter: (val, opts) => `${val} (${marques[opts.seriesIndex]?.nombre_equipements || 0})` },
     plotOptions: { pie: { donut: { size: '55%', labels: { show: true, total: { show: true, label: 'Total', color: t.text, formatter: () => totalEquipements } } } } },
     dataLabels: { enabled: true, style: { colors: ['#fff'], fontSize: '11px' } },
-    tooltip: { theme: 'dark', y: { formatter: (val) => `${val} équipement(s) (${((val / totalEquipements) * 100).toFixed(1)}%)` } },
+    tooltip: { theme: 'dark', y: { formatter: (val) => `${val} ordinateur(s) (${((val / totalEquipements) * 100).toFixed(1)}%)` } },
     responsive: [{ breakpoint: 480, options: { chart: { width: '100%' }, legend: { position: 'bottom' } } }]
   };
 
@@ -131,15 +131,15 @@ const DashboardMarque = () => {
     chart: { type: 'bar', height: 350, background: 'transparent', animations: { enabled: true } },
     title: { text: '🏆 Top 5 des marques', align: 'center', style: { color: t.text, fontSize: '16px', fontWeight: '600' } },
     xaxis: { categories: topMarques.map(m => m.nom_marque || 'Sans nom'), labels: { style: { colors: t.textSub } } },
-    yaxis: { title: { text: 'Nombre d\'équipements', style: { color: t.textSub } }, labels: { style: { colors: t.textSub } } },
+    yaxis: { title: { text: 'Nombre d\'ordinateurs', style: { color: t.textSub } }, labels: { style: { colors: t.textSub } } },
     plotOptions: { bar: { borderRadius: 6, horizontal: false, dataLabels: { position: 'top' } } },
     dataLabels: { enabled: true, offsetY: -20, style: { colors: [t.warning], fontSize: '12px', fontWeight: 'bold' } },
     colors: [t.warning],
     grid: { borderColor: t.grid },
-    tooltip: { theme: 'dark', y: { formatter: (val) => `${val} équipement(s)` } }
+    tooltip: { theme: 'dark', y: { formatter: (val) => `${val} ordinateur(s)` } }
   };
 
-  const top5BarSeries = [{ name: 'Équipements', data: topMarques.map(m => m.nombre_equipements || 0) }];
+  const top5BarSeries = [{ name: 'Ordinateurs', data: topMarques.map(m => m.nombre_equipements || 0) }];
 
   // Configuration Graphique 4: Bar horizontal - Équipes (Top 10 + Reste)
   const equipeBarData = useMemo(() => {
@@ -183,23 +183,23 @@ const DashboardMarque = () => {
     grid: { borderColor: t.grid, strokeDashArray: 5 },
     tooltip: {
       theme: 'dark',
-      y: { formatter: (val) => `${val} équipement(s) (${((val / (statsEquipes?.totalEquipements || 1)) * 100).toFixed(1)}%)` }
+      y: { formatter: (val) => `${val} ordinateur(s) (${((val / (statsEquipes?.totalEquipements || 1)) * 100).toFixed(1)}%)` }
     }
   };
 
-  const equipeBarSeries = [{ name: 'Équipements', data: equipeBarData.data }];
+  const equipeBarSeries = [{ name: 'Ordinateurs', data: equipeBarData.data }];
 
   // Configuration Graphique 5: Pie - États des PC
   const etatsPieOptions = {
     chart: { type: 'pie', background: 'transparent', animations: { enabled: true } },
-    title: { text: '💻 États des équipements', align: 'center', style: { color: t.text, fontSize: '16px', fontWeight: '600' } },
+    title: { text: '💻 États des ordinateurs', align: 'center', style: { color: t.text, fontSize: '16px', fontWeight: '600' } },
     labels: statsEquipes?.etatsCount ? Object.keys(statsEquipes.etatsCount) : ['Aucune donnée'],
     colors: [t.success, t.warning, t.danger, t.primary, t.secondary, t.palette[5]],
     legend: { position: 'bottom', labels: { colors: t.textSub } },
     dataLabels: { enabled: true, style: { colors: ['#fff'], fontSize: '11px' } },
     tooltip: { theme: 'dark', y: { formatter: (val, { seriesIndex }) => {
       const total = statsEquipes?.totalEquipements || 1;
-      return `${val} équipement(s) (${((val / total) * 100).toFixed(1)}%)`;
+      return `${val} ordinateur(s) (${((val / total) * 100).toFixed(1)}%)`;
     } } }
   };
 
@@ -208,17 +208,17 @@ const DashboardMarque = () => {
   // Configuration Graphique 6: Bar - Localisation
   const localBarOptions = {
     chart: { type: 'bar', height: 350, background: 'transparent', animations: { enabled: true } },
-    title: { text: '📍 Équipements par localisation', align: 'center', style: { color: t.text, fontSize: '16px', fontWeight: '600' } },
+    title: { text: '📍 Ordinateurs par localisation', align: 'center', style: { color: t.text, fontSize: '16px', fontWeight: '600' } },
     xaxis: { categories: locauxData.map(l => l.nom_local || 'Sans nom'), labels: { rotate: -45, style: { colors: t.textSub, fontSize: '11px' } } },
-    yaxis: { title: { text: 'Nombre d\'équipements', style: { color: t.textSub } }, labels: { style: { colors: t.textSub } } },
+    yaxis: { title: { text: 'Nombre d\'ordinateurs', style: { color: t.textSub } }, labels: { style: { colors: t.textSub } } },
     plotOptions: { bar: { borderRadius: 8, horizontal: false, dataLabels: { position: 'top' } } },
     dataLabels: { enabled: true, offsetY: -15, style: { colors: [t.text], fontSize: '10px' } },
     colors: [t.cyan],
     grid: { borderColor: t.grid },
-    tooltip: { theme: 'dark', y: { formatter: (val) => `${val} équipement(s)` } }
+    tooltip: { theme: 'dark', y: { formatter: (val) => `${val} ordinateur(s)` } }
   };
 
-  const localBarSeries = [{ name: 'Équipements', data: locauxData.map(l => l.nombre_materiels || 0) }];
+  const localBarSeries = [{ name: 'Ordinateurs', data: locauxData.map(l => l.nombre_materiels || 0) }];
 
   if (loading) {
     return (
@@ -252,7 +252,7 @@ const DashboardMarque = () => {
           <span className="dm-header-icon">💻</span>
           <div>
             <h2>Dashboard Marques</h2>
-            <p className="dm-header-subtitle">Analyse des équipements par marque, équipe et localisation</p>
+            <p className="dm-header-subtitle">Analyse des ordinateurs par marque, équipe et localisation</p>
           </div>
         </div>
         <div className="dm-header-actions">
@@ -286,7 +286,7 @@ const DashboardMarque = () => {
           <div className="dm-stat-icon-wrapper">🖥️</div>
           <div className="dm-stat-content">
             <div className="dm-stat-value">{totalEquipements}</div>
-            <div className="dm-stat-label">Équipements total</div>
+            <div className="dm-stat-label">Ordinateurs total</div>
           </div>
         </div>
         <div className="dm-stat-card">
@@ -294,7 +294,7 @@ const DashboardMarque = () => {
           <div className="dm-stat-content">
             <div className="dm-stat-value">{topMarques[0]?.nom_marque || '-'}</div>
             <div className="dm-stat-label">Marque la plus utilisée</div>
-            <div className="dm-stat-percentage">{topMarques[0]?.nombre_equipements || 0} équipements</div>
+            <div className="dm-stat-percentage">{topMarques[0]?.nombre_equipements || 0} ordinateurs</div>
           </div>
         </div>
         <div className="dm-stat-card">
@@ -361,7 +361,7 @@ const DashboardMarque = () => {
                 </div>
                 <div className="marque-info">
                   <span className="marque-name">{marque.nom_marque || 'Sans nom'}</span>
-                  <span className="marque-count">{marque.nombre_equipements} équipements</span>
+                  <span className="marque-count">{marque.nombre_equipements} ordinateurs</span>
                 </div>
                 <div className="marque-bar">
                   <div 
