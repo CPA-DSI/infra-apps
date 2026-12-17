@@ -11,7 +11,7 @@ import {
 } from 'react-icons/fa';
 import FormItem from '../../components/FormItem/FormItem';
 import { getMaterielFieldIcon } from './materielFieldIcons';
-import { etatPhysiqueOptions, systemeOptions } from './materielsTableConfig';
+import { batterieOptions, etatPhysiqueOptions, systemeOptions } from './materielsTableConfig';
 import AppModal from '../../components/AppModal/AppModal';
 import { afficherMotDePasseGenere } from '../../utils/motsDePasseGeneres';
 import './MaterielsModals.css';
@@ -40,7 +40,7 @@ const AddModal = ({ onClose, onMaterialAdded }) => {
         date_ecran: getFormattedTodayDate(),
         salle: 'Autres', 
         etat_pc: 'Bon', 
-        etat_batterie: 'Bon',
+        etat_batterie: '',
         systeme: '',
         code_pc: '', 
         code_ecran: '', 
@@ -391,7 +391,8 @@ const AddModal = ({ onClose, onMaterialAdded }) => {
                     <FormItem label="Local(s)" name="id_local" type="select" options={localOptions} formData={formData} handleChange={handleChange} disabled={isLoadingLocaux} icon={getMaterielFieldIcon("id_local")} />
                 </div>
                 <div>
-                    <FormItem label="État Batterie" name="etat_batterie" formData={formData} handleChange={handleChange} icon={getMaterielFieldIcon("etat_batterie")} />
+                    <FormItem label="État Batterie" name="etat_batterie" type="select" options={batterieOptions} formData={formData}
+                        handleChange={handleChange} isClearable icon={getMaterielFieldIcon("etat_batterie")} />
                 </div>
                 <div>
                     <FormItem label="Système" name="systeme" type="select" options={systemeOptions} formData={formData}

@@ -31,6 +31,12 @@ export const etatPhysiqueOptions = ETATS_PHYSIQUES.map(etat => ({
 export const SYSTEMES = ['Windows 10', 'Windows 11', 'Autre'];
 export const systemeOptions = SYSTEMES.map(systeme => ({ value: systeme, label: systeme }));
 
+// Autonomie de la batterie (materiels.etat_batterie) ; vide = non renseigné ou PC
+// fixe. Le serveur en lit les heures (lireBatterie, etatParcService) : 0H = à
+// remplacer, moins de 3H = faible.
+export const ETATS_BATTERIE = ['0H', 'Plus de 1H', 'Plus de 2H', 'Plus de 3H'];
+export const batterieOptions = ETATS_BATTERIE.map(etat => ({ value: etat, label: etat }));
+
 // Badges de système dans le tableau : Windows 10 n'est plus mis à jour
 // (octobre 2025), d'où la tonalité d'alerte.
 export const systemeConfig = {

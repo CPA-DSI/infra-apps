@@ -7,7 +7,7 @@ import { escapeHtml } from '../../utils/escapeHtml';
 import { FaVideo, FaNetworkWired, FaUsb, FaPlug, FaTimes, FaEdit, FaSave, FaInfoCircle, FaKey, FaShieldAlt, FaKeyboard as FaKeyboardIcon } from 'react-icons/fa';
 import FormItem from '../../components/FormItem/FormItem';
 import { getMaterielFieldIcon } from './materielFieldIcons';
-import { ETATS_PHYSIQUES, etatPhysiqueOptions, systemeOptions } from './materielsTableConfig';
+import { ETATS_BATTERIE, ETATS_PHYSIQUES, batterieOptions, etatPhysiqueOptions, systemeOptions } from './materielsTableConfig';
 import AffectationModal from './AffectationModal';
 import AppModal from '../../components/AppModal/AppModal';
 import ChampMotDePasse from '../../components/MotDePasse/ChampMotDePasse';
@@ -97,6 +97,9 @@ const EditModal = ({ isOpen, onClose, data, onUpdateSuccess }) => {
     const etatOptions = data?.etat_pc && !ETATS_PHYSIQUES.includes(data.etat_pc)
         ? [...etatPhysiqueOptions, { value: data.etat_pc, label: data.etat_pc }]
         : etatPhysiqueOptions;
+    const batterieOptionsFiche = data?.etat_batterie && !ETATS_BATTERIE.includes(data.etat_batterie)
+        ? [...batterieOptions, { value: data.etat_batterie, label: data.etat_batterie }]
+        : batterieOptions;
 
     const showNotification = (message, type = 'success') => {
         notify(message, type);
@@ -441,7 +444,15 @@ const EditModal = ({ isOpen, onClose, data, onUpdateSuccess }) => {
                     <FormItem label="Local(s)" name="id_local" type="select" options={localOptions} formData={formData} handleChange={handleChange} onSelectChange={handleSelectChange} disabled={isLoadingLocaux} isClearable selectStyles={customSelectStyles} noOptionsMessage={() => "Aucune option disponible"} icon={getMaterielFieldIcon("id_local")} />
                 </div>
                 <div>
-                    <FormItem label="État Batterie" name="etat_batterie" formData={formData} handleChange={handleChange} icon={getMaterielFieldIcon("etat_batterie")} />
+                    <FormItem label="État Batterie" name="etat_batterie" type="select" icon={getMaterielFieldIcon("etat_batterie")}
+                        options={batterieOptionsFiche}
+                        formData={formData}
+                        handleChange={handleChange}
+                        onSelectChange={handleSelectChange}
+                        isClearable
+                        selectStyles={customSelectStyles}
+                        noOptionsMessage={() => "Aucune option disponible"}
+                    />
                 </div>
 
                 <div>
