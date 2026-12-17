@@ -6,32 +6,37 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import Chart from 'react-apexcharts';
 import {
-  FaLaptop, FaWindows, FaHdd, FaMemory, FaClipboardList,
+  FaLaptop, FaWindows, FaHdd, FaMemory,
   FaExclamationCircle, FaExclamationTriangle, FaTools, FaCheckCircle, FaQuestionCircle,
-  FaArrowCircleUp, FaBatteryQuarter,
+  FaArrowCircleUp, FaBatteryQuarter, FaBan,
 } from 'react-icons/fa';
 import { fetchEtatParc } from '../../services/api';
 import { getChartTheme, darkChartBase } from '../../styles/chartTheme';
 import './DashboardParc.css';
 
-// Palette de statut (rouge, orange, jaune, vert) + bleu pour la migration
-// Windows 11 (logicielle, sans achat) et gris pour « à compléter ».
+// Palette de statut (rouge, orange, jaune, vert) + violet pour les processeurs
+// non compatibles Windows 11, bleu pour la migration (logicielle, sans achat) et gris pour « à compléter ».
 // Couleurs fixes : la couleur suit la priorité, jamais son rang dans la liste.
 export const PRIORITES = [
   { cle: 'remplacer', libelle: 'À remplacer en priorité', couleur: '#dc3c3d', Icone: FaExclamationCircle,
-    aide: 'Intel 5e génération ou plus ancien, 4 Go de RAM, ou PC hors service (HS)' },
+    aide: 'PC en mauvais état ou hors service (HS)' },
   { cle: 'remplacer_ensuite', libelle: 'À remplacer ensuite', couleur: '#f18a59', Icone: FaExclamationTriangle,
-    aide: 'Intel 6e ou 7e génération (non pris en charge par Windows 11, et Windows 10 n\'est plus mis à jour), ou PC en mauvais état' },
+    aide: 'PC en état moyen' },
+  { cle: 'non_compatible_win11', libelle: 'Non compatible Windows 11', couleur: '#9b6ee0', Icone: FaBan,
+    aide: 'PC en bon état, mais processeur non pris en charge par Windows 11 (Intel 7e génération ou plus ancien), et Windows 10 n\'est plus mis à jour' },
   { cle: 'migrer_win11', libelle: 'À migrer vers Windows 11', couleur: '#2f7fd8', Icone: FaArrowCircleUp,
     aide: 'Processeur compatible, mais encore sous Windows 10 : mise à jour gratuite, sans racheter de PC' },
   { cle: 'mettre_a_niveau', libelle: 'À mettre à niveau', couleur: '#fbb315', Icone: FaTools,
     aide: 'Processeur compatible, mais SSD de 128 Go ou moins, moins de 8 Go de RAM, ou batterie à remplacer (0H)' },
   { cle: 'ok', libelle: 'OK', couleur: '#0aac23', Icone: FaCheckCircle,
-    aide: 'Compatible Windows 11, pas sous Windows 10, SSD, RAM et batterie suffisants' },
+    aide: 'PC en bon état, compatible Windows 11, pas sous Windows 10, SSD, RAM et batterie suffisants' },
   { cle: 'a_completer', libelle: 'À compléter', couleur: '#94a3b8', Icone: FaQuestionCircle,
     aide: 'Processeur non identifié dans les caractéristiques' },
 ];
 const PRIORITE_PAR_CLE = Object.fromEntries(PRIORITES.map(p => [p.cle, p]));
+// « À compléter » n'a pas de carte ; la barre et le graphique ne le montrent que
+// s'il y a des PC concernés, pour que les totaux restent justes.
+const PRIORITES_CARTES = PRIORITES.filter(p => p.cle !== 'a_completer');
 
 const INDICATEURS = [
   { cle: 'non_compatibles_win11', libelle: 'PC non compatibles Windows 11', Icone: FaWindows,
@@ -43,9 +48,7 @@ const INDICATEURS = [
   { cle: 'ram_faible', libelle: '4 Go de RAM ou moins', Icone: FaMemory,
     filtre: { type: 'ram', libelle: 'PC avec 4 Go de RAM ou moins' } },
   { cle: 'batterie_faible', libelle: 'Batteries faibles', Icone: FaBatteryQuarter,
-    filtre: { type: 'batterie', libelle: 'PC avec une batterie à remplacer (0H) ou faible (moins de 3H)' } },
-  { cle: 'a_completer', libelle: 'Fiches à compléter', Icone: FaClipboardList,
-    filtre: { type: 'priorite', valeur: 'a_completer', libelle: 'Fiches à compléter' } },
+    filtre: { type: 'batterie', libelle: 'PC avec une batterie à remplacer (0H) ou faible (moins de 30 mn)' } },
 ];
 
 const filtrePriorite = (cle) => ({ type: 'priorite', valeur: cle, libelle: PRIORITE_PAR_CLE[cle].libelle });
@@ -96,10 +99,12 @@ const DashboardParc = () => {
 
   const groupes = useMemo(() => donnees?.par_processeur ?? [], [donnees]);
 
+  const priorites = donnees?.par_priorite.a_completer > 0 ? PRIORITES : PRIORITES_CARTES;
+
   const graphique = useMemo(() => {
     const base = darkChartBase(theme);
     return {
-      series: PRIORITES.map(p => ({ name: p.libelle, data: groupes.map(g => g[p.cle]) })),
+      series: priorites.map(p => ({ name: p.libelle, data: groupes.map(g => g[p.cle]) })),
       options: {
         ...base,
         chart: {
@@ -111,13 +116,13 @@ const DashboardParc = () => {
           events: {
             dataPointSelection: (_e, _ctx, { seriesIndex, dataPointIndex }) => {
               const groupe = groupes[dataPointIndex]?.groupe;
-              const priorite = PRIORITES[seriesIndex];
+              const priorite = priorites[seriesIndex];
               if (!groupe || !priorite) return;
               setFiltre({ type: 'groupe', groupe, valeur: priorite.cle, libelle: `${groupe} — ${priorite.libelle}` });
             },
           },
         },
-        colors: PRIORITES.map(p => p.couleur),
+        colors: priorites.map(p => p.couleur),
         plotOptions: {
           bar: {
             columnWidth: '55%',
@@ -151,7 +156,7 @@ const DashboardParc = () => {
         states: { active: { filter: { type: 'none' } } },
       },
     };
-  }, [groupes, theme]);
+  }, [groupes, priorites, theme]);
 
   const liste = useMemo(
     () => (donnees?.postes ?? []).filter(pc => correspond(filtre, pc)),
@@ -199,7 +204,7 @@ const DashboardParc = () => {
             <h3 className="dash-title">État du parc</h3>
             <p className="dash-subtitle">
               Renouvellement et mises à niveau des PC — {total} PC analysés
-              {equipe ? ` dans l'équipe ${equipe}` : ' d\'après leurs caractéristiques'}
+              {equipe ? ` dans l'équipe ${equipe}` : ' d\'après leur état et leurs caractéristiques'}
             </p>
           </div>
         </div>
@@ -241,8 +246,8 @@ const DashboardParc = () => {
       <div className="dparc-section">
         <h4 className="dparc-section-titre">Priorité de renouvellement</h4>
         <div className="dparc-barre" role="img"
-          aria-label={PRIORITES.map(p => `${p.libelle} : ${donnees.par_priorite[p.cle]}`).join(', ')}>
-          {PRIORITES.filter(p => donnees.par_priorite[p.cle] > 0).map(p => (
+          aria-label={priorites.map(p => `${p.libelle} : ${donnees.par_priorite[p.cle]}`).join(', ')}>
+          {priorites.filter(p => donnees.par_priorite[p.cle] > 0).map(p => (
             <div
               key={p.cle}
               className="dparc-barre-segment"
@@ -252,7 +257,7 @@ const DashboardParc = () => {
           ))}
         </div>
         <div className="dparc-priorites">
-          {PRIORITES.map(p => {
+          {PRIORITES_CARTES.map(p => {
             const f = filtrePriorite(p.cle);
             const n = donnees.par_priorite[p.cle];
             return (

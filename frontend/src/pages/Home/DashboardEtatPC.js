@@ -197,7 +197,7 @@ const DashboardEtatPC = () => {
             <span className="dparc-indicateur-libelle">{libelle}</span>
             <span className="dparc-indicateur-part">
               {cle === 'batterie_hs'
-                ? `${indicateurs.batterie_faible} autres faibles (moins de 3H)`
+                ? `${indicateurs.batterie_faible} autres faibles (moins de 30 mn)`
                 : `${pourcentage(indicateurs[cle], total)} % du parc`}
             </span>
           </button>

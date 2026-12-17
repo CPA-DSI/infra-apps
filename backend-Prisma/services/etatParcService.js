@@ -4,9 +4,10 @@
 // l'état physique (etat_pc) et l'autonomie de la batterie (etat_batterie).
 //
 // Règles (Windows 11 exige un Intel de 8e génération ou plus, un AMD Ryzen 2000 ou plus) :
-//   remplacer          : Intel 5e génération ou plus ancien, 4 Go de RAM ou moins,
-//                        ou PC hors service (état « HS »)
-//   remplacer_ensuite  : Intel 6e ou 7e génération, ou PC en « Mauvais » état
+// L'état physique décide seul du remplacement ; le matériel ne classe que les autres PC.
+//   remplacer          : PC en « Mauvais » état ou hors service (« HS »)
+//   remplacer_ensuite  : PC en état « Moyen »
+//   non_compatible_win11 : processeur non pris en charge par Windows 11
 //   migrer_win11       : processeur compatible, mais encore sous Windows 10
 //                        (plus de mises à jour de sécurité depuis octobre 2025)
 //   mettre_a_niveau    : processeur compatible, mais SSD <= 128 Go, RAM < 8 Go
@@ -14,7 +15,7 @@
 //   a_completer        : processeur non identifié dans la fiche
 //   ok                 : le reste
 
-export const PRIORITES = ['remplacer', 'remplacer_ensuite', 'migrer_win11', 'mettre_a_niveau', 'a_completer', 'ok'];
+export const PRIORITES = ['remplacer', 'remplacer_ensuite', 'non_compatible_win11', 'migrer_win11', 'mettre_a_niveau', 'a_completer', 'ok'];
 
 // Valeurs du champ « systeme » d'une fiche matériel (NULL = non renseigné).
 export const SYSTEMES = ['Windows 10', 'Windows 11', 'Autre'];
@@ -40,20 +41,27 @@ export const GENERATION_LIVREE_WIN11 = 12;
 // États physiques (etat_pc) qui pèsent sur le renouvellement.
 export const ETAT_HS = 'HS';
 export const ETAT_MAUVAIS = 'Mauvais';
+export const ETAT_MOYEN = 'Moyen';
 
-// Autonomie de la batterie (texte libre : « 0H », « Plus de 1H », « Plus de 3H »...).
-// 'hs' : à remplacer (0 heure, « HS », « morte ») ; 'faible' : moins de 3 heures ;
+// Autonomie de la batterie (texte libre : « 0H », « Moins de 30 mn », « Plus de 1H »...).
+// 'hs' : à remplacer (0 heure, « HS », « morte ») ; 'faible' : moins de 30 minutes ;
 // null : correcte ou non renseignée.
-export const SEUIL_BATTERIE_H = 3;
+export const SEUIL_BATTERIE_MN = 30;
 export const lireBatterie = (etatBatterie) => {
     const texte = typeof etatBatterie === 'string' ? etatBatterie.trim() : '';
     if (!texte) return null;
     if (/\b(?:hs|morte|hors service)\b/i.test(texte)) return 'hs';
-    const heures = texte.match(/(\d+(?:[.,]\d+)?)\s*h/i);
-    if (!heures) return null;
-    const n = parseFloat(heures[1].replace(',', '.'));
-    if (n === 0) return 'hs';
-    return n < SEUIL_BATTERIE_H ? 'faible' : null;
+    // « 2H », « 1,5 H », « 0h20 », sinon « 30 mn », « 45 min »
+    const heures = texte.match(/(\d+(?:[.,]\d+)?)\s*h(?:\s*(\d{1,2}))?/i);
+    const minutes = texte.match(/(\d+)\s*(?:mn|min)/i);
+    if (!heures && !minutes) return null;
+    const duree = heures
+        ? parseFloat(heures[1].replace(',', '.')) * 60 + Number(heures[2] ?? 0)
+        : Number(minutes[1]);
+    if (duree === 0) return 'hs';
+    // « Moins de 30 mn » : la durée écrite est un maximum, seuil compris.
+    const faible = /\bmoins\b/i.test(texte) ? duree <= SEUIL_BATTERIE_MN : duree < SEUIL_BATTERIE_MN;
+    return faible ? 'faible' : null;
 };
 
 export const SEUIL_SSD_GO = 128;
@@ -152,6 +160,7 @@ export const evaluerPC = (analyse, { systeme = null, etat_pc = null, etat_batter
 
     if (etat_pc === ETAT_HS) raisons.push('PC hors service (état HS)');
     if (etat_pc === ETAT_MAUVAIS) raisons.push('PC en mauvais état');
+    if (etat_pc === ETAT_MOYEN) raisons.push('PC en état moyen');
     if (win11 === false) {
         raisons.push(marque === 'Intel'
             ? `Processeur Intel ${ordinal(generation)} génération, non pris en charge par Windows 11`
@@ -169,12 +178,12 @@ export const evaluerPC = (analyse, { systeme = null, etat_pc = null, etat_batter
     if (win11 === null) raisons.push('Processeur non identifié dans les caractéristiques');
 
     let priorite;
-    if (etat_pc === ETAT_HS
-        || (marque === 'Intel' && generation && generation <= 5)
-        || (ram_go !== null && ram_go <= RAM_CRITIQUE_GO)) {
+    if (etat_pc === ETAT_HS || etat_pc === ETAT_MAUVAIS) {
         priorite = 'remplacer';
-    } else if (win11 === false || etat_pc === ETAT_MAUVAIS) {
+    } else if (etat_pc === ETAT_MOYEN) {
         priorite = 'remplacer_ensuite';
+    } else if (win11 === false) {
+        priorite = 'non_compatible_win11';
     } else if (win11 === null) {
         priorite = 'a_completer';
     } else if (sousWindows10) {

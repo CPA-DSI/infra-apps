@@ -16,14 +16,14 @@ const choix = () => {
   fireEvent.keyDown(champ().getByRole('combobox'), { key: 'ArrowDown' });
   return champ().getAllByRole('option').map((option) => option.textContent);
 };
-const CHOIX = ['0H', 'Plus de 1H', 'Plus de 2H', 'Plus de 3H'];
+const CHOIX = ['0H', 'Moins de 30 mn', 'Plus de 1H', 'Plus de 2H', 'Plus de 3H'];
 const modifier = async (etat_batterie) => {
   const data = { id_materiels: 1, id_n: 10, utilisateur: 'Alice', etat_pc: 'Bon', etat_batterie };
   render(<EditModal isOpen onClose={() => {}} data={data} onUpdateSuccess={() => {}} />);
   await waitFor(() => expect(champ().getByRole('combobox')).toBeInTheDocument());
 };
 
-test('ajout : rien par défaut, quatre choix', async () => {
+test('ajout : rien par défaut, cinq choix', async () => {
   render(<AddModal onClose={() => {}} onMaterialAdded={() => {}} />);
   await waitFor(() => expect(champ().getByText('Sélectionner...')).toBeInTheDocument());
   expect(choix()).toEqual(CHOIX);

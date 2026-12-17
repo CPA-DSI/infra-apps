@@ -14,12 +14,12 @@ const pc = (id, priorite, extra = {}) => ({
 });
 
 const reponse = {
-  total: 6,
+  total: 7,
   indicateurs: {
-    non_compatibles_win11: 2, sous_windows10: 3, ssd_petit: 1, ram_faible: 1, batterie_faible: 1, a_completer: 0,
+    non_compatibles_win11: 3, sous_windows10: 4, ssd_petit: 1, ram_faible: 1, batterie_faible: 1, a_completer: 0,
   },
   equipes: ['Compta', 'RH'],
-  par_priorite: { remplacer: 1, remplacer_ensuite: 1, migrer_win11: 1, mettre_a_niveau: 1, a_completer: 0, ok: 2 },
+  par_priorite: { remplacer: 1, remplacer_ensuite: 1, non_compatible_win11: 1, migrer_win11: 1, mettre_a_niveau: 1, a_completer: 0, ok: 2 },
   par_processeur: [],
   postes: [
     pc(1, 'remplacer', { compatible_win11: false, ram_go: 4, generation: 4, groupe: 'Intel 4e',
@@ -27,6 +27,7 @@ const reponse = {
       raisons: ['Processeur Intel 4e génération, non pris en charge par Windows 11', '4 Go de RAM'] }),
     pc(2, 'remplacer_ensuite', { compatible_win11: false, generation: 7, groupe: 'Intel 7e',
       systeme: 'Windows 10', systeme_deduit: true }),
+    pc(7, 'non_compatible_win11', { compatible_win11: false, generation: 6, groupe: 'Intel 6e', systeme: 'Windows 10' }),
     pc(5, 'migrer_win11', { systeme: 'Windows 10' }),
     pc(3, 'mettre_a_niveau', { ssd_go: 120, batterie: 'hs', raisons: ['SSD de 120 Go', 'Batterie à remplacer (0H)'] }),
     pc(4, 'ok'),
@@ -62,7 +63,7 @@ describe('DashboardParc', () => {
     render(<DashboardParc />);
 
     expect(await screen.findByText('PC non compatibles Windows 11')).toBeTruthy();
-    expect(screen.getByText(/6 PC analysés/)).toBeTruthy();
+    expect(screen.getByText(/7 PC analysés/)).toBeTruthy();
     expect(screen.getByRole('heading', { name: /À remplacer en priorité \(1\)/ })).toBeTruthy();
     expect(lignes()).toEqual(['1']);
     expect(screen.getByText(/4 Go de RAM$/)).toBeTruthy();
@@ -74,7 +75,10 @@ describe('DashboardParc', () => {
     await screen.findByText('PC non compatibles Windows 11');
 
     fireEvent.click(screen.getByText('PC non compatibles Windows 11').closest('button'));
-    expect(lignes()).toEqual(['1', '2']);
+    expect(lignes()).toEqual(['1', '2', '7']);
+
+    fireEvent.click(screen.getByText('Non compatible Windows 11', { selector: '.dparc-priorite-libelle' }).closest('button'));
+    expect(lignes()).toEqual(['7']);
 
     fireEvent.click(screen.getByText('SSD de 128 Go ou moins').closest('button'));
     expect(lignes()).toEqual(['3']);
@@ -94,7 +98,7 @@ describe('DashboardParc', () => {
     expect(lignes()).toEqual(['5']);
 
     fireEvent.click(screen.getByText('PC encore sous Windows 10').closest('button'));
-    expect(lignes()).toEqual(['1', '2', '5']);
+    expect(lignes()).toEqual(['1', '2', '7', '5']);
     // Système non saisi : la colonne indique qu'il est déduit du processeur.
     expect(within(screen.getByRole('table')).getAllByText('(déduit)')).toHaveLength(2);
   });
@@ -126,13 +130,19 @@ describe('DashboardParc', () => {
   });
 
   test('catégorie vide : message à la place du tableau', async () => {
-    fetchEtatParc.mockResolvedValue(reponse);
+    fetchEtatParc.mockResolvedValue({ ...reponse, postes: reponse.postes.filter(p => p.priorite !== 'mettre_a_niveau') });
     render(<DashboardParc />);
-    await screen.findByText('Fiches à compléter');
-
-    fireEvent.click(screen.getByText('Fiches à compléter').closest('button'));
+    fireEvent.click((await screen.findByText('À mettre à niveau')).closest('button'));
     expect(screen.getByText('Aucun PC dans cette catégorie.')).toBeTruthy();
     expect(screen.queryByRole('table')).toBeNull();
+  });
+
+  test('pas de carte « À compléter » ni « Fiches à compléter »', async () => {
+    fetchEtatParc.mockResolvedValue(reponse);
+    render(<DashboardParc />);
+    await screen.findByText('Batteries faibles');
+    expect(screen.queryByText('Fiches à compléter')).toBeNull();
+    expect(screen.queryByText('À compléter')).toBeNull();
   });
 
   test('erreur : message et bouton Réessayer qui relance le chargement', async () => {

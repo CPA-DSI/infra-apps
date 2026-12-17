@@ -56,7 +56,7 @@ describe('construireEtatPhysique', () => {
     const postes = [
         { id_materiels: 1, id_n: 1, equipe: 'COMPTA', caracteristiques: 'x', etat_pc: 'Très Bon', date_pc: ilYa(1) },
         { id_materiels: 2, id_n: 2, equipe: 'COMPTA', caracteristiques: 'x', etat_pc: 'HS', date_pc: ilYa(8), etat_batterie: '0H' },
-        { id_materiels: 3, id_n: 3, equipe: 'AUDIT', etat_pc: 'Mauvais', date_pc: ilYa(4), etat_batterie: 'Plus de 1H' },
+        { id_materiels: 3, id_n: 3, equipe: 'AUDIT', etat_pc: 'Mauvais', date_pc: ilYa(4), etat_batterie: 'Moins de 30 mn' },
         { id_materiels: 4, id_n: 4, equipe: 'AUDIT', etat_pc: 'Bon', date_pc: ilYa(6) },
         { id_materiels: 5, id_n: null, equipe: null, etat_pc: null, date_pc: null },
     ];

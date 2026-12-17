@@ -49,9 +49,9 @@ describe('analyserCaracteristiques', () => {
 });
 
 describe('evaluerPC', () => {
-    it('Intel 5e génération ou plus ancien : à remplacer en priorité', () => {
+    it('Intel 5e génération ou plus ancien : non compatible Windows 11', () => {
         const r = evaluer('ASUS / i5 4em Gen / 8Go RAM / 120Go SSD + 500Go HDD');
-        expect(r).toMatchObject({ priorite: 'remplacer', compatible_win11: false });
+        expect(r).toMatchObject({ priorite: 'non_compatible_win11', compatible_win11: false });
         expect(r.raisons).toEqual([
             'Processeur Intel 4e génération, non pris en charge par Windows 11',
             'Sous Windows 10, plus mis à jour',
@@ -59,13 +59,13 @@ describe('evaluerPC', () => {
         ]);
     });
 
-    it('4 Go de RAM : à remplacer en priorité, même avec un processeur récent', () => {
-        expect(evaluer('DELL / i5 8em Gen / 4Go RAM / 250Go SSD').priorite).toBe('remplacer');
+    it('4 Go de RAM avec un processeur compatible : à mettre à niveau', () => {
+        expect(evaluer('DELL / i5 8em Gen / 4Go RAM / 250Go SSD', 'Windows 11').priorite).toBe('mettre_a_niveau');
     });
 
-    it('Intel 6e ou 7e génération : à remplacer ensuite', () => {
+    it('Intel 6e ou 7e génération : non compatible Windows 11', () => {
         expect(evaluer('DELL Latitude 5580 / i5 7em Gen / 8Go RAM / 250Go SSD'))
-            .toMatchObject({ priorite: 'remplacer_ensuite', compatible_win11: false });
+            .toMatchObject({ priorite: 'non_compatible_win11', compatible_win11: false });
     });
 
     it('processeur compatible mais SSD de 128 Go ou moins : à mettre à niveau', () => {
@@ -100,7 +100,7 @@ describe('evaluerPC', () => {
 
     it('système non renseigné : déduit du processeur', () => {
         expect(evaluer('DELL / i5 7em Gen / 8Go RAM / 250Go SSD'))
-            .toMatchObject({ priorite: 'remplacer_ensuite', systeme: 'Windows 10', systeme_deduit: true });
+            .toMatchObject({ priorite: 'non_compatible_win11', systeme: 'Windows 10', systeme_deduit: true });
         expect(evaluer('HP / i5 13em Gen / 8Go RAM / 500Go SSD'))
             .toMatchObject({ priorite: 'ok', systeme: 'Windows 11', systeme_deduit: true, raisons: [] });
         expect(evaluer('HP / i5 8em Gen / 8Go RAM / 500Go SSD'))
@@ -121,9 +121,15 @@ describe('état physique et batterie', () => {
         ['0 h', 'hs'],
         ['HS', 'hs'],
         ['Batterie morte', 'hs'],
-        ['Plus de 1H', 'faible'],
-        ['2h30', 'faible'],
-        ['1,5 H', 'faible'],
+        ['0 mn', 'hs'],
+        ['Moins de 30 mn', 'faible'],
+        ['20 min', 'faible'],
+        ['0h20', 'faible'],
+        ['0,25 H', 'faible'],
+        ['30 mn', null],
+        ['0h30', null],
+        ['Plus de 1H', null],
+        ['2h30', null],
         ['Plus de 3H', null],
         ['5H', null],
         ['Bon', null],
@@ -138,13 +144,25 @@ describe('état physique et batterie', () => {
             .toMatchObject({ priorite: 'remplacer', raisons: ['PC hors service (état HS)'] });
     });
 
-    it('PC en mauvais état : à remplacer ensuite, même récent', () => {
+    it('PC en mauvais état : à remplacer en priorité, même récent', () => {
         expect(evaluer(PC_OK, 'Windows 11', { etat_pc: 'Mauvais' }))
-            .toMatchObject({ priorite: 'remplacer_ensuite', raisons: ['PC en mauvais état'] });
+            .toMatchObject({ priorite: 'remplacer', raisons: ['PC en mauvais état'] });
     });
 
-    it('états Très Bon, Bon, Moyen : sans effet', () => {
-        for (const etat_pc of ['Très Bon', 'Bon', 'Moyen']) {
+    it('PC en état moyen : à remplacer ensuite, même récent', () => {
+        expect(evaluer(PC_OK, 'Windows 11', { etat_pc: 'Moyen' }))
+            .toMatchObject({ priorite: 'remplacer_ensuite', raisons: ['PC en état moyen'] });
+    });
+
+    it('l\'état physique prime sur un processeur ancien', () => {
+        const ancien = 'ASUS / i5 4em Gen / 4Go RAM / 120Go SSD';
+        expect(evaluer(ancien, null, { etat_pc: 'Mauvais' }).priorite).toBe('remplacer');
+        expect(evaluer(ancien, null, { etat_pc: 'Moyen' }).priorite).toBe('remplacer_ensuite');
+        expect(evaluer(ancien, null, { etat_pc: 'Bon' }).priorite).toBe('non_compatible_win11');
+    });
+
+    it('états Très Bon et Bon : sans effet', () => {
+        for (const etat_pc of ['Très Bon', 'Bon']) {
             expect(evaluer(PC_OK, 'Windows 11', { etat_pc })).toMatchObject({ priorite: 'ok', raisons: [] });
         }
     });
@@ -156,14 +174,14 @@ describe('état physique et batterie', () => {
     });
 
     it('batterie faible : signalée sans changer la priorité', () => {
-        expect(evaluer(PC_OK, 'Windows 11', { etat_batterie: 'Plus de 1H' })).toMatchObject({
-            priorite: 'ok', batterie: 'faible', raisons: ['Batterie faible (Plus de 1H)'],
+        expect(evaluer(PC_OK, 'Windows 11', { etat_batterie: 'Moins de 30 mn' })).toMatchObject({
+            priorite: 'ok', batterie: 'faible', raisons: ['Batterie faible (Moins de 30 mn)'],
         });
     });
 
     it('une priorité plus urgente reste prioritaire sur la batterie', () => {
         expect(evaluer('DELL / i5 7em Gen / 8Go RAM / 250Go SSD', null, { etat_batterie: '0H' }))
-            .toMatchObject({ priorite: 'remplacer_ensuite', batterie: 'hs' });
+            .toMatchObject({ priorite: 'non_compatible_win11', batterie: 'hs' });
     });
 });
 
@@ -219,7 +237,7 @@ describe('construireEtatParc', () => {
             non_compatibles_win11: 3, sous_windows10: 3, ssd_petit: 2, ram_faible: 1, batterie_faible: 0, a_completer: 0,
         });
         expect(r.par_priorite).toEqual({
-            remplacer: 2, remplacer_ensuite: 1, migrer_win11: 0, mettre_a_niveau: 0, a_completer: 0, ok: 1,
+            remplacer: 0, remplacer_ensuite: 0, non_compatible_win11: 3, migrer_win11: 0, mettre_a_niveau: 0, a_completer: 0, ok: 1,
         });
         expect(r.par_processeur.map(g => g.groupe)).toEqual(['Intel 1re', 'Intel 4e', 'Intel 7e', 'Intel 13e']);
         expect(r.postes.map(p => p.id_materiels)).toEqual([2, 4, 3, 1]);
@@ -239,9 +257,10 @@ describe('construireEtatParc', () => {
         const r = construireEtatParc([
             { id_materiels: 1, caracteristiques: PC_OK, systeme: 'Windows 11', etat_pc: 'HS' },
             { id_materiels: 2, caracteristiques: PC_OK, systeme: 'Windows 11', etat_batterie: '0H' },
-            { id_materiels: 3, caracteristiques: PC_OK, systeme: 'Windows 11', etat_batterie: 'Plus de 1H' },
+            { id_materiels: 3, caracteristiques: PC_OK, systeme: 'Windows 11', etat_batterie: 'Moins de 30 mn' },
+            { id_materiels: 4, caracteristiques: PC_OK, systeme: 'Windows 11', etat_pc: 'Moyen', etat_batterie: 'Plus de 1H' },
         ]);
-        expect(r.par_priorite).toMatchObject({ remplacer: 1, mettre_a_niveau: 1, ok: 1 });
+        expect(r.par_priorite).toMatchObject({ remplacer: 1, remplacer_ensuite: 1, mettre_a_niveau: 1, ok: 1 });
         expect(r.indicateurs.batterie_faible).toBe(2);
     });
 });
@@ -271,7 +290,7 @@ describe('GET /api/materiels/etat-parc', () => {
         expect(res.status).toBe(200);
         expect(res.body.total).toBe(1);
         expect(res.body.postes[0]).toMatchObject({
-            id_n: 1, code_pc: 'PC-001', priorite: 'remplacer', generation: 4, groupe: 'Intel 4e',
+            id_n: 1, code_pc: 'PC-001', priorite: 'non_compatible_win11', generation: 4, groupe: 'Intel 4e',
             systeme: 'Windows 10', systeme_deduit: true,
         });
     });
@@ -308,7 +327,7 @@ describe('GET /api/materiels/etat-parc', () => {
 
         const compta = await as(admin).get('/api/materiels/etat-parc').query({ equipe: 'COMPTA' });
         expect(compta.body).toMatchObject({ total: 2, equipes: ['COMPTA', 'OPTIQUE'] });
-        expect(compta.body.par_priorite.remplacer).toBe(0);
+        expect(compta.body.par_priorite.non_compatible_win11).toBe(0);
         expect(compta.body.postes.every(p => p.equipe === 'COMPTA')).toBe(true);
     });
 

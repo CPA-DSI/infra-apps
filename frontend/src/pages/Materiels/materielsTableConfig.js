@@ -33,8 +33,8 @@ export const systemeOptions = SYSTEMES.map(systeme => ({ value: systeme, label: 
 
 // Autonomie de la batterie (materiels.etat_batterie) ; vide = non renseigné ou PC
 // fixe. Le serveur en lit les heures (lireBatterie, etatParcService) : 0H = à
-// remplacer, moins de 3H = faible.
-export const ETATS_BATTERIE = ['0H', 'Plus de 1H', 'Plus de 2H', 'Plus de 3H'];
+// remplacer, moins de 30 mn = faible.
+export const ETATS_BATTERIE = ['0H', 'Moins de 30 mn', 'Plus de 1H', 'Plus de 2H', 'Plus de 3H'];
 export const batterieOptions = ETATS_BATTERIE.map(etat => ({ value: etat, label: etat }));
 
 // Badges de système dans le tableau : Windows 10 n'est plus mis à jour

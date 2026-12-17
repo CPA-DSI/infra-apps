@@ -167,6 +167,7 @@ const HomeSynthese = () => {
     { titre: 'PC à remplacer', nombre: aRemplacer.length, vers: '/Home?onglet=parc' },
     { titre: 'PC à passer sous Windows 11', nombre: postesA('migrer_win11').length, vers: '/Home?onglet=parc' },
     { titre: 'PC à remplacer ensuite', nombre: postesA('remplacer_ensuite').length, vers: '/Home?onglet=parc' },
+    { titre: 'PC non compatibles Windows 11', nombre: postesA('non_compatible_win11').length, vers: '/Home?onglet=parc' },
     { titre: 'PC sans code, donc sans étiquette', nombre: postes?.filter((p) => !p.code_pc?.trim()).length, vers: '/Materiels?etiquettes=1' },
   ].filter(({ nombre }) => nombre > 0);
 
