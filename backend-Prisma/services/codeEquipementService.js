@@ -24,6 +24,16 @@ export const codePcDejaPris = async (db, code, saufIdMateriels = null) => {
     return `Le code PC ${autre.code_pc} est déjà utilisé (PC ${ou}). Chaque PC doit avoir son propre code.`;
 };
 
+/** Message d'erreur si un autre écran porte déjà ce code (majuscules ignorées), sinon null. */
+export const codeEcranDejaPris = async (db, code, saufIdEcran = null) => {
+    const candidats = await db.ecran.findMany({
+        where: { code_ecran: { equals: String(code).trim(), mode: 'insensitive' } },
+        select: { id_ecran: true, code_ecran: true },
+    });
+    const autre = candidats.find((e) => e.id_ecran !== saufIdEcran && cle(e.code_ecran) === cle(code));
+    return autre ? `Le code écran ${autre.code_ecran} est déjà utilisé. Chaque écran doit avoir son propre code.` : null;
+};
+
 // Référence d'étiquette : le code d'abord ; sinon l'identifiant de la fiche
 // (poste sans code, étiquettes imprimées avant l'usage des codes).
 const commeIdentifiant = (reference) => (/^\d{1,9}$/.test(reference.trim()) ? parseInt(reference, 10) : null);

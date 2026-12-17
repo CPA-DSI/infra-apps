@@ -10,7 +10,7 @@
 // - un poste porte au plus un écran (ecrans.id_materiels unique) ;
 // - materiels.ecran / code_ecran / date_ecran sont une copie de l'écran actuel.
 
-import { codePcDejaPris } from './codeEquipementService.js';
+import { codeEcranDejaPris, codePcDejaPris } from './codeEquipementService.js';
 
 export const STATUTS_ECRAN = ['EN_STOCK', 'AFFECTE', 'EN_REPARATION', 'REFORME'];
 const STATUTS_HORS_POSTE = ['EN_STOCK', 'EN_REPARATION', 'REFORME'];
@@ -81,6 +81,34 @@ const syncColonnesEcran = async (tx, id_materiels) => {
             date_ecran: ecran?.date_ecran ?? null,
         },
     });
+};
+
+/**
+ * Corrige la fiche d'un écran (code, modèle, date, commentaire) sans le déplacer.
+ * Le poste qui le porte reçoit la copie à jour et la trace du changement de code.
+ */
+export const modifierEcran = async (tx, id_ecran, data, auteurIdN) => {
+    const actuel = await tx.ecran.findUnique({ where: { id_ecran } });
+    if (!actuel) throw new AffectationError("Cet écran n'existe pas.", 404);
+
+    const codeChange = data.code_ecran !== undefined && data.code_ecran !== actuel.code_ecran;
+    if (codeChange) {
+        const dejaPris = await codeEcranDejaPris(tx, data.code_ecran, id_ecran);
+        if (dejaPris) throw new AffectationError(dejaPris, 409);
+    }
+
+    const ecran = await tx.ecran.update({ where: { id_ecran }, data });
+    if (ecran.id_materiels) {
+        await syncColonnesEcran(tx, ecran.id_materiels);
+        if (codeChange) {
+            await tracer(
+                tx, ecran.id_materiels,
+                `Code écran : ${actuel.code_ecran}`, `Code écran corrigé : ${ecran.code_ecran}`,
+                await resoudreAuteur(tx, auteurIdN),
+            );
+        }
+    }
+    return ecran;
 };
 
 // Ferme l'affectation en cours de l'écran et en ouvre une nouvelle vers

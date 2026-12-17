@@ -802,7 +802,7 @@ return (
             />
         )}
         
-        {isEcransModalOpen && <EcransModal onClose={() => setIsEcransModalOpen(false)} />}
+        {isEcransModalOpen && <EcransModal onClose={() => setIsEcransModalOpen(false)} onEcranModifie={fetchMateriels} />}
         {isCorbeilleOpen && <CorbeilleModal onClose={() => setIsCorbeilleOpen(false)} onRestored={fetchMateriels} />}
         {isEtiquettesOpen && !loading && <EtiquettesModal materiels={filteredMateriels} parc={materiels} onClose={() => setIsEtiquettesOpen(false)} />}
 

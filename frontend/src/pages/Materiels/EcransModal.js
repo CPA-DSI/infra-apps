@@ -1,11 +1,11 @@
 // src/pages/Materiels/EcransModal.js
 //
 // Liste des écrans du parc (table ecrans) avec filtre par statut et recherche,
-// et formulaire d'ajout d'écrans en stock.
+// et formulaire d'ajout d'écrans en stock ou de modification d'un écran.
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { FaDesktop, FaSearch, FaPlus, FaQrcode } from 'react-icons/fa';
-import { fetchEcrans, addEcran, STATUTS_ECRAN_LABELS } from '../../services/api';
+import { FaDesktop, FaSearch, FaPlus, FaQrcode, FaPen, FaSave } from 'react-icons/fa';
+import { fetchEcrans, addEcran, updateEcran, STATUTS_ECRAN_LABELS } from '../../services/api';
 import AppModal from '../../components/AppModal/AppModal';
 import EtiquettesModal from './EtiquettesModal';
 import './MaterielsModals.css';
@@ -20,34 +20,40 @@ const FORMULAIRE_VIDE = { code_ecran: '', modele: '', date_ecran: '', commentair
 
 // Ajout d'un écran : il est créé en stock (POST /api/ecrans) et pourra
 // ensuite être installé sur un poste via « Installer un écran ».
-const AjoutEcranForm = ({ modeles, onAdded }) => {
-    const [form, setForm] = useState(FORMULAIRE_VIDE);
+// Avec `ecran`, le formulaire corrige cet écran (PUT /api/ecrans/:id) sans le déplacer.
+const EcranForm = ({ ecran, modeles, succes, onSubmitStart, onSaved, onCancel }) => {
+    const [form, setForm] = useState(() => (ecran ? {
+        code_ecran: ecran.code_ecran,
+        modele: ecran.modele || '',
+        date_ecran: ecran.date_ecran ? ecran.date_ecran.slice(0, 10) : '',
+        commentaire: ecran.commentaire || '',
+    } : FORMULAIRE_VIDE));
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState(null);
-    const [succes, setSucces] = useState(null);
+    const codeChange = Boolean(ecran) && form.code_ecran.trim() !== ecran.code_ecran;
 
     const handleChange = (e) => setForm(prev => ({ ...prev, [e.target.name]: e.target.value }));
 
     const handleSubmit = async (e) => {
         e.preventDefault();
         setError(null);
-        setSucces(null);
+        onSubmitStart();
         if (!form.code_ecran.trim()) {
             setError('Le code écran est requis.');
             return;
         }
         setSubmitting(true);
         try {
-            const ecran = await addEcran({
+            const donnees = {
                 code_ecran: form.code_ecran.trim(),
                 modele: form.modele.trim() || null,
                 date_ecran: form.date_ecran || null,
                 commentaire: form.commentaire.trim() || null,
-            });
-            setSucces(`Écran ${ecran.code_ecran} ajouté en stock.`);
+            };
+            const enregistre = ecran ? await updateEcran(ecran.id_ecran, donnees) : await addEcran(donnees);
             // On garde modèle et date pour enchaîner plusieurs écrans du même lot.
-            setForm(prev => ({ ...FORMULAIRE_VIDE, modele: prev.modele, date_ecran: prev.date_ecran }));
-            onAdded();
+            if (!ecran) setForm(prev => ({ ...FORMULAIRE_VIDE, modele: prev.modele, date_ecran: prev.date_ecran }));
+            onSaved(enregistre);
         } catch (err) {
             setError(err.message);
         } finally {
@@ -59,13 +65,18 @@ const AjoutEcranForm = ({ modeles, onAdded }) => {
         <form onSubmit={handleSubmit} className="mat-ecran-form">
             <div className="mat-ecran-form-title">
                 <span className="mat-ecran-form-icon" aria-hidden="true">
-                    <FaPlus size={12} />
+                    {ecran ? <FaPen size={12} /> : <FaPlus size={12} />}
                 </span>
-                Ajouter un écran en stock
+                {ecran ? `Modifier l'écran ${ecran.code_ecran}` : 'Ajouter un écran en stock'}
             </div>
             <div>
                 <label className="mat-field-label" htmlFor="ecran-code">Code écran<span className="mat-required">*</span></label>
                 <input id="ecran-code" name="code_ecran" value={form.code_ecran} onChange={handleChange} className="mat-field-input" placeholder="ECR-HP-0001-BNI2" autoFocus />
+                {codeChange && (
+                    <div className="mat-ecran-form-note" role="status">
+                        L'étiquette QR actuelle ne fonctionnera plus : réimprimez-la. Corrigez aussi le code dans vos fichiers d'import Excel.
+                    </div>
+                )}
             </div>
             <div>
                 <label className="mat-field-label" htmlFor="ecran-modele">Marque / modèle</label>
@@ -86,20 +97,33 @@ const AjoutEcranForm = ({ modeles, onAdded }) => {
             {error && <div className="mat-alert-error">{error}</div>}
             {succes && <div className="mat-alert-success">{succes}</div>}
 
-            <button type="submit" disabled={submitting} className="btn-pill btn-pill-info">
-                <FaPlus size={12} aria-hidden="true" /> {submitting ? 'Ajout...' : 'Ajouter en stock'}
-            </button>
+            {ecran ? (
+                <>
+                    <button type="submit" disabled={submitting} className="btn-pill btn-pill-info">
+                        <FaSave size={12} aria-hidden="true" /> {submitting ? 'Enregistrement...' : 'Enregistrer'}
+                    </button>
+                    <button type="button" onClick={onCancel} disabled={submitting} className="btn-pill btn-pill-secondary">
+                        Annuler
+                    </button>
+                </>
+            ) : (
+                <button type="submit" disabled={submitting} className="btn-pill btn-pill-info">
+                    <FaPlus size={12} aria-hidden="true" /> {submitting ? 'Ajout...' : 'Ajouter en stock'}
+                </button>
+            )}
         </form>
     );
 };
 
-const EcransModal = ({ onClose }) => {
+const EcransModal = ({ onClose, onEcranModifie }) => {
     const [ecrans, setEcrans] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
     const [filtreStatut, setFiltreStatut] = useState('');
     const [recherche, setRecherche] = useState('');
     const [etiquettesOuvertes, setEtiquettesOuvertes] = useState(false);
+    const [ecranModifie, setEcranModifie] = useState(null); // null : formulaire d'ajout
+    const [succes, setSucces] = useState(null);
 
     const chargerEcrans = useCallback(() => {
         return fetchEcrans()
@@ -111,6 +135,19 @@ const EcransModal = ({ onClose }) => {
     useEffect(() => {
         chargerEcrans();
     }, [chargerEcrans]);
+
+    const ouvrirFormulaire = (ecran) => {
+        setSucces(null);
+        setEcranModifie(ecran);
+    };
+
+    const handleSaved = (ecran) => {
+        setSucces(ecranModifie ? `Écran ${ecran.code_ecran} modifié.` : `Écran ${ecran.code_ecran} ajouté en stock.`);
+        // La liste des matériels affiche une copie du code et du modèle
+        if (ecranModifie) onEcranModifie?.();
+        setEcranModifie(null);
+        chargerEcrans();
+    };
 
     const modeles = useMemo(
         () => [...new Set(ecrans.map(e => e.modele).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
@@ -213,6 +250,7 @@ const EcransModal = ({ onClose }) => {
                                     <th>Utilisateur</th>
                                     <th>Équipe</th>
                                     <th>Code PC</th>
+                                    <th><span className="visually-hidden">Actions</span></th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -225,6 +263,16 @@ const EcransModal = ({ onClose }) => {
                                         <td>{e.materiel ? `${e.materiel.id_n ?? 'Stock'} - ${e.materiel.utilisateur}` : '—'}</td>
                                         <td>{e.materiel?.equipe || '—'}</td>
                                         <td>{e.materiel?.code_pc || '—'}</td>
+                                        <td className="mat-cell-end mat-cell-nowrap">
+                                            <button
+                                                type="button"
+                                                onClick={() => ouvrirFormulaire(e)}
+                                                className="btn-pill btn-pill-secondary mat-btn-sm"
+                                                aria-label={`Modifier l'écran ${e.code_ecran}`}
+                                            >
+                                                <FaPen size={11} aria-hidden="true" /> Modifier
+                                            </button>
+                                        </td>
                                     </tr>
                                 ))}
                             </tbody>
@@ -234,7 +282,15 @@ const EcransModal = ({ onClose }) => {
             </div>
 
             <aside className="mat-ecrans-aside">
-                <AjoutEcranForm modeles={modeles} onAdded={chargerEcrans} />
+                <EcranForm
+                    key={ecranModifie?.id_ecran ?? 'ajout'}
+                    ecran={ecranModifie}
+                    modeles={modeles}
+                    succes={succes}
+                    onSubmitStart={() => setSucces(null)}
+                    onSaved={handleSaved}
+                    onCancel={() => ouvrirFormulaire(null)}
+                />
             </aside>
         </AppModal>
     );

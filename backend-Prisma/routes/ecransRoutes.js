@@ -4,7 +4,7 @@ import express from 'express';
 import prisma from '../prismaClient.js';
 import { authenticateToken, ensureActiveUser, requireRole, requirePermission } from '../middleware/authMiddleware.js';
 import { UserRole, PERMISSIONS, canViewAllMateriels } from '../constants/roles.js';
-import { STATUTS_ECRAN, affecterEcran, repondreErreurAffectation } from '../services/affectationService.js';
+import { STATUTS_ECRAN, affecterEcran, modifierEcran, repondreErreurAffectation } from '../services/affectationService.js';
 import { resoudreEcran } from '../services/codeEquipementService.js';
 import { validateIdParam } from '../middleware/validateIdParam.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -96,6 +96,38 @@ router.post('/', asyncHandler(async (req, res) => {
             return res.status(400).json({ error: `Le code écran ${code_ecran} existe déjà.` });
         }
         throw error;
+    }
+}));
+
+// PUT /api/ecrans/:id - Corrige la fiche : { code_ecran?, modele?, date_ecran?, commentaire? }.
+// Le statut et le poste ne se changent que par POST /:id/affecter, qui trace l'affectation.
+const LONGUEUR_MAX = 200;
+router.put('/:id', asyncHandler(async (req, res) => {
+    const data = {};
+    for (const champ of ['code_ecran', 'modele', 'commentaire']) {
+        if (req.body[champ] !== undefined) data[champ] = String(req.body[champ] ?? '').trim() || null;
+    }
+    if (data.code_ecran === null) {
+        return res.status(400).json({ error: 'Le code écran est requis.' });
+    }
+    if (data.code_ecran?.length > LONGUEUR_MAX || data.modele?.length > LONGUEUR_MAX) {
+        return res.status(400).json({ error: `Le code et le modèle ne doivent pas dépasser ${LONGUEUR_MAX} caractères.` });
+    }
+    if (req.body.date_ecran !== undefined) {
+        data.date_ecran = req.body.date_ecran ? new Date(req.body.date_ecran) : null;
+        if (data.date_ecran && Number.isNaN(data.date_ecran.getTime())) {
+            return res.status(400).json({ error: 'Date invalide (date_ecran).' });
+        }
+    }
+
+    try {
+        const ecran = await prisma.$transaction((tx) => modifierEcran(tx, parseInt(req.params.id, 10), data, req.user?.id_n));
+        res.json(ecran);
+    } catch (error) {
+        if (error.code === 'P2002') {
+            return res.status(409).json({ error: `Le code écran ${data.code_ecran} est déjà utilisé.` });
+        }
+        repondreErreurAffectation(res, error);
     }
 }));
 

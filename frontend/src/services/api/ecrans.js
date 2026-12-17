@@ -36,6 +36,16 @@ export const addEcran = async (ecranData) => {
   }
 };
 
+// Corrige la fiche d'un écran : { code_ecran, modele, date_ecran, commentaire }
+export const updateEcran = async (id, ecranData) => {
+  try {
+    const response = await apiClient.put(`/ecrans/${id}`, ecranData);
+    return response.data;
+  } catch (error) {
+    throw new Error(getErrorMessage(error));
+  }
+};
+
 /**
  * Déplace un écran. data : { id_materiels (null = hors poste), statut?,
  * mode_conflit? ('refuser' | 'echanger' | 'stock'),

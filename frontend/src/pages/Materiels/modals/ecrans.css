@@ -56,6 +56,15 @@
     font-size: 0.95rem;
 }
 
+.mat-ecran-form-note {
+    margin-top: 6px;
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    background: var(--color-warning-soft);
+    color: var(--color-warning-fg);
+    font-size: 0.78rem;
+}
+
 .mat-ecran-form-icon {
     width: 30px;
     height: 30px;
