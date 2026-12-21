@@ -16,7 +16,8 @@ function createCaches() {
     return {
         produitCache: new Map(),
         localCache: new Map(),
-        materielCache: new Map()
+        materielCache: new Map(),
+        localBeneficiaireCache: new Map()
     };
 }
 
@@ -30,7 +31,7 @@ function createCaches() {
  * mouvements.date_mouvement est un @db.Date, et une date construite en heure
  * locale (new Date(y, m, d)) sur un serveur en +03 serait stockée à J-1.
  */
-function excelDateToJSDate(excelDate, warnings) {
+export function excelDateToJSDate(excelDate, warnings) {
     // Si null, undefined ou vide
     if (!excelDate || excelDate === '' || excelDate === ' ') {
         return null;
@@ -259,6 +260,51 @@ async function trouverProduitImport(client, nom, caches) {
 }
 
 /**
+ * Anciens noms de locaux (exports de l'ancien outil) → local de l'application.
+ * Clés en majuscules, espaces réduits.
+ */
+export const CORRESPONDANCE_LOCAUX = {
+    'RFC': 'BNI',
+    'BNI RECCI': 'BNI',
+    'SALLE PING': 'MATURA',
+};
+
+// Anciens noms qui ne désignent pas un local précis (« EXPERS CPA » : faute de
+// frappe d'EXPERTS CPA dans les anciens fichiers) : le mouvement prend le local
+// de la fiche PC du bénéficiaire (matricule), MADAFIT à défaut.
+export const LOCAUX_SELON_BENEFICIAIRE = ['EXPERTS CPA', 'EXPERS CPA', 'CPA', 'STOCK'];
+export const LOCAL_PAR_DEFAUT = 'MADAFIT';
+
+const cleLocal = (nom) => String(nom).trim().replace(/\s+/g, ' ').toUpperCase();
+
+/** Le nom de local dépend-il du bénéficiaire du mouvement ? */
+export const localSelonBeneficiaire = (nom) => LOCAUX_SELON_BENEFICIAIRE.includes(cleLocal(nom));
+
+/**
+ * Nom du local à chercher en base : l'ancien nom est remplacé par sa
+ * correspondance. localBeneficiaire : local de la fiche PC du bénéficiaire
+ * (null s'il n'en a pas), utilisé pour EXPERTS CPA, CPA et STOCK.
+ */
+export function nomLocalImport(nom, localBeneficiaire = null) {
+    if (localSelonBeneficiaire(nom)) return localBeneficiaire || LOCAL_PAR_DEFAUT;
+    return CORRESPONDANCE_LOCAUX[cleLocal(nom)] || String(nom).trim();
+}
+
+/** Local (nom) de la fiche PC active d'un matricule, ou null. */
+async function getLocalBeneficiaire(idN, caches = createCaches()) {
+    if (!idN) return null;
+    const { localBeneficiaireCache } = caches;
+    if (!localBeneficiaireCache.has(idN)) {
+        const fiche = await prisma.materiels.findFirst({
+            where: { id_n: idN, date_suppression: null },
+            select: { local: { select: { nom_local: true } } },
+        });
+        localBeneficiaireCache.set(idN, fiche?.local?.nom_local ?? null);
+    }
+    return localBeneficiaireCache.get(idN);
+}
+
+/**
  * Récupère un local existant uniquement (ne crée pas)
  */
 async function getLocalIfExists(nom, caches = createCaches()) {
@@ -321,7 +367,7 @@ async function getMaterielByIdN(id_n, caches = createCaches()) {
 /**
  * Extrait le numéro id_n du champ id_materiels
  */
-function extractIdNFromMateriel(champ, warnings) {
+export function extractIdNFromMateriel(champ, warnings) {
     if (!champ || champ.trim() === '') return null;
 
     const champStr = String(champ);
@@ -353,7 +399,7 @@ function extractIdNFromMateriel(champ, warnings) {
 /**
  * Récupère les données de toutes les lignes normalisées
  */
-function getNormalizedData(donnees) {
+export function getNormalizedData(donnees) {
     return donnees.map(row => {
         const normalizedRow = normalizeColumnNames(row);
         
@@ -443,7 +489,8 @@ export async function importerMouvements(donnees, saisie = {}) {
     let locauxTrouves = 0;
     let locauxIgnorees = 0;
     for (const nomLocal of locauxUniques) {
-        const localId = await getLocalIfExists(nomLocal, caches);
+        // Sans bénéficiaire ici : EXPERTS CPA, CPA, STOCK sont comptés sous MADAFIT
+        const localId = await getLocalIfExists(nomLocalImport(nomLocal), caches);
         if (localId) {
             locauxTrouves++;
         } else {
@@ -549,9 +596,6 @@ async function traiterMouvement(row, caches, errorDetails, contexteDoublons) {
         throw new Error(`Quantité invalide ("${row.quantiteBrute}") pour "${row.produitNom}"`);
     }
 
-    const localSourceId = row.localSourceNom ? await getLocalIfExists(row.localSourceNom, caches) : null;
-    const localDestinationId = row.localDestinationNom ? await getLocalIfExists(row.localDestinationNom, caches) : null;
-
     // Traiter la date (date calendaire à minuit UTC). Une date manquante ou
     // invalide rejette la ligne (voir excelDateToJSDate).
     const dateWarnings = [];
@@ -574,6 +618,14 @@ async function traiterMouvement(row, caches, errorDetails, contexteDoublons) {
             errorDetails.push(`⚠️ Matériel pour "${row.produitNom}": ${materielWarnings[0]}`);
         }
     }
+
+    // Locaux : anciens noms remplacés ; EXPERTS CPA, CPA, STOCK → local du bénéficiaire
+    const anciensNoms = [row.localSourceNom, row.localDestinationNom].filter(Boolean);
+    const localBeneficiaire = anciensNoms.some(localSelonBeneficiaire) ? await getLocalBeneficiaire(materielId, caches) : null;
+    const localSourceId = row.localSourceNom
+        ? await getLocalIfExists(nomLocalImport(row.localSourceNom, localBeneficiaire), caches) : null;
+    const localDestinationId = row.localDestinationNom
+        ? await getLocalIfExists(nomLocalImport(row.localDestinationNom, localBeneficiaire), caches) : null;
 
     const nomProduit = row.produitNom.trim();
     const motif = row.motif || null;

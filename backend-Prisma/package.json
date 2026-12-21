@@ -12,6 +12,7 @@
     "test:watch": "vitest",
     "test:db:setup": "node scripts/setup-test-db.js",
     "systeme:remplir": "node scripts/remplir-systeme.js",
+    "locaux:corriger": "node scripts/corriger-locaux-mouvements.js",
     "admin:creer": "node scripts/creer-admin.js",
     "demo:peupler": "node scripts/peupler-demo.js",
     "demo:completer": "node scripts/completer-demo.js",
