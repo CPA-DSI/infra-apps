@@ -12,7 +12,7 @@ import {
     annulerEffetMouvement, modifierEffetMouvement, verrouillerMouvement
 } from '../services/stockService.js';
 import { toDateOnly, todayDateOnly } from '../services/dateOnly.js';
-import { parseAnnee, statsProduitsAnnee, historiqueProduit } from '../services/mouvementsStatsService.js';
+import { parseAnnee, statsProduitsAnnee, historiqueProduit, estAjustementAuto, MOTIF_AJUSTEMENT_AUTO } from '../services/mouvementsStatsService.js';
 import { validateIdParam } from '../middleware/validateIdParam.js';
 import { sendError } from '../middleware/errorHandler.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -156,19 +156,23 @@ router.get('/stats/:year', requirePermission(PERMISSIONS.STOCKS_READ), async (re
           lt: new Date(Date.UTC(targetYear + 1, 0, 1)),
         },
       },
-      select: { date_mouvement: true, type_mouvement: true, quantite: true },
+      select: { date_mouvement: true, type_mouvement: true, quantite: true, motif: true },
     });
 
+    // Les ajustements automatiques de l'ancien outil sont comptés à part
+    // (total_ajustements) : ce ne sont pas des réceptions.
     const statsMensuelles = mouvements.reduce((acc, m) => {
       const date = new Date(m.date_mouvement);
       const moisIndex = date.getUTCMonth();
       const qte = Number(m.quantite) || 0;
       const type = m.type_mouvement ? m.type_mouvement.trim().toUpperCase() : "";
 
-      if (type.includes('ENTREE')) acc[moisIndex].total_entrees += qte;
-      else if (type.includes('SORTIE')) acc[moisIndex].total_sorties += qte;
+      if (type.includes('ENTREE')) {
+        if (estAjustementAuto(m.motif)) acc[moisIndex].total_ajustements += qte;
+        else acc[moisIndex].total_entrees += qte;
+      } else if (type.includes('SORTIE')) acc[moisIndex].total_sorties += qte;
       return acc;
-    }, Array.from({ length: 12 }, (_, i) => ({ mois: i + 1, total_entrees: 0, total_sorties: 0 })));
+    }, Array.from({ length: 12 }, (_, i) => ({ mois: i + 1, total_entrees: 0, total_sorties: 0, total_ajustements: 0 })));
 
     res.json(statsMensuelles);
   } catch (error) {
@@ -205,6 +209,24 @@ router.get('/produit/:id/historique', requirePermission(PERMISSIONS.STOCKS_READ)
     sendError(res, error, 'GET /api/mouvements/produit/:id/historique', "Erreur serveur lors du chargement de l'historique du produit");
   }
 });
+
+// ----------------------------------------------------
+// DERNIÈRE RÉCEPTION (GET /derniere-entree)
+// Date de la dernière entrée de stock, ajustements automatiques exclus :
+// { date: 'AAAA-MM-JJ' | null }. Le Bilan signale ainsi un oubli de saisie.
+// ----------------------------------------------------
+router.get('/derniere-entree', requirePermission(PERMISSIONS.STOCKS_READ), asyncHandler(async (req, res) => {
+  const derniere = await prisma.mouvement.findFirst({
+    where: {
+      type_mouvement: { in: ['ENTREE', 'ENTREE_QUANTITE'] },
+      // Un motif vide n'est pas un ajustement (NOT seul écarterait les NULL)
+      OR: [{ motif: null }, { NOT: { motif: { startsWith: MOTIF_AJUSTEMENT_AUTO, mode: 'insensitive' } } }],
+    },
+    orderBy: [{ date_mouvement: 'desc' }, { id_mouvement: 'desc' }],
+    select: { date_mouvement: true },
+  });
+  res.json({ date: derniere ? derniere.date_mouvement.toISOString().slice(0, 10) : null });
+}));
 
 // ----------------------------------------------------
 // ANNÉES DISPONIBLES (GET /annees/disponibles)

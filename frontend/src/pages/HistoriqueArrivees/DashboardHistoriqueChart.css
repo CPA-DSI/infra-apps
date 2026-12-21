@@ -464,6 +464,41 @@
 .dhc-fill-in  { background: linear-gradient(90deg, var(--color-primary), var(--color-primary-light)); }
 .dhc-fill-out { background: linear-gradient(90deg, var(--dhc-out), var(--dhc-out-light)); }
 
+/* ── Réceptions non saisies et ajustements automatiques ───────────────────── */
+.dhc-alerte {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    margin-bottom: 20px;
+    padding: 14px 18px;
+    border: 1px solid rgba(245, 158, 11, 0.35);
+    border-radius: 12px;
+    background: rgba(245, 158, 11, 0.12);
+    color: var(--color-warning-light);
+    font-size: 0.85rem;
+    line-height: 1.5;
+}
+
+.dhc-alerte svg {
+    flex-shrink: 0;
+    margin-top: 2px;
+}
+
+.dhc-alerte strong,
+.dhc-alerte span {
+    display: block;
+}
+
+.dhc-alerte span {
+    opacity: 0.85;
+}
+
+.dhc-ajustements {
+    margin: -8px 0 20px;
+    color: var(--color-text-sub);
+    font-size: 0.78rem;
+}
+
 /* ── Barre des mois pics ──────────────────────────────────────────────────── */
 .dhc-peak-months-bar {
     display: flex;

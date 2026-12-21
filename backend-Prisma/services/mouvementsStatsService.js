@@ -15,6 +15,14 @@ export function categorieMouvement(typeMouvement) {
     return null;
 }
 
+// Motif des ajustements créés par l'ancien outil quand les sorties d'un produit
+// dépassaient ses entrées (« Ajustement automatique », arrivés par l'import Excel).
+// Ils corrigent un stock devenu négatif : ce ne sont pas des réceptions.
+export const MOTIF_AJUSTEMENT_AUTO = 'Ajustement automatique';
+export const estAjustementAuto = (motif) => typeof motif === 'string'
+    && motif.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+        .startsWith(MOTIF_AJUSTEMENT_AUTO.toLowerCase());
+
 const totauxVides = () => ({ entrees: 0, ajustements: 0, sorties: 0 });
 const moisVides = () => Array.from({ length: 12 }, (_, i) => ({ mois: i + 1, ...totauxVides() }));
 

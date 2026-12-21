@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterAll } from 'vitest';
 import { prisma, resetDatabase, createUser, createProduit, createLocal } from './helpers/db.js';
 import { as } from './helpers/http.js';
-import { categorieMouvement, parseAnnee, calculerStockApres } from '../services/mouvementsStatsService.js';
+import { categorieMouvement, parseAnnee, calculerStockApres, estAjustementAuto } from '../services/mouvementsStatsService.js';
 
 const mouvement = (produit, type, quantite, date, extra = {}) => prisma.mouvement.create({
     data: {
@@ -21,6 +21,14 @@ describe('mouvementsStatsService (unitaire)', () => {
         expect(categorieMouvement(' sortie ')).toBe('sorties');
         expect(categorieMouvement('AUTRE')).toBeNull();
         expect(categorieMouvement(null)).toBeNull();
+    });
+
+    it('reconnaît les ajustements automatiques de l\'ancien outil', () => {
+        expect(estAjustementAuto('Ajustement automatique')).toBe(true);
+        expect(estAjustementAuto('  AJUSTEMENT AUTOMATIQUE (sorties > entrées)')).toBe(true);
+        expect(estAjustementAuto('Réception fournisseur')).toBe(false);
+        expect(estAjustementAuto('Entrée automatique')).toBe(false);
+        expect(estAjustementAuto(null)).toBe(false);
     });
 
     it('valide une année', () => {
@@ -105,5 +113,29 @@ describe('Routes stats des mouvements par produit', () => {
         const souris = await createProduit({ nom: 'Souris' });
         expect((await as(admin).get('/api/mouvements/produit/999999/historique?annee=2026')).status).toBe(404);
         expect((await as(admin).get(`/api/mouvements/produit/${souris.id_produit}/historique?annee=abc`)).status).toBe(400);
+    });
+
+    it('GET /api/mouvements/stats/:year compte les ajustements automatiques à part', async () => {
+        const souris = await createProduit({ nom: 'Souris' });
+        await mouvement(souris, 'ENTREE', 10, '2026-01-15', { motif: 'Entrée automatique' });
+        await mouvement(souris, 'ENTREE_QUANTITE', 4, '2026-01-20');
+        await mouvement(souris, 'ENTREE_QUANTITE', 23, '2026-01-22', { motif: 'Ajustement automatique' });
+        await mouvement(souris, 'SORTIE', 5, '2026-02-03');
+        const { status, body } = await as(admin).get('/api/mouvements/stats/2026');
+        expect(status).toBe(200);
+        expect(body[0]).toEqual({ mois: 1, total_entrees: 14, total_sorties: 0, total_ajustements: 23 });
+        expect(body[1]).toEqual({ mois: 2, total_entrees: 0, total_sorties: 5, total_ajustements: 0 });
+    });
+
+    it('GET /api/mouvements/derniere-entree ignore les ajustements automatiques et les sorties', async () => {
+        expect((await as(admin).get('/api/mouvements/derniere-entree')).body).toEqual({ date: null });
+        const souris = await createProduit({ nom: 'Souris' });
+        await mouvement(souris, 'ENTREE', 10, '2025-07-24');
+        await mouvement(souris, 'ENTREE_QUANTITE', 6, '2026-04-22', { motif: 'AJUSTEMENT AUTOMATIQUE' });
+        await mouvement(souris, 'SORTIE', 1, '2026-12-15');
+        expect((await as(admin).get('/api/mouvements/derniere-entree')).body).toEqual({ date: '2025-07-24' });
+        await mouvement(souris, 'ENTREE_QUANTITE', 2, '2025-09-01', { motif: 'Réception' });
+        expect((await as(admin).get('/api/mouvements/derniere-entree')).body).toEqual({ date: '2025-09-01' });
+        expect((await as(simpleUser).get('/api/mouvements/derniere-entree')).status).toBe(403);
     });
 });

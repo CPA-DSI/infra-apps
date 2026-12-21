@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import Chart from 'react-apexcharts';
-import { fetchAllMouvements, fetchAnneesDisponibles } from '../../services/api';
+import { fetchAllMouvements, fetchAnneesDisponibles, fetchDerniereEntree } from '../../services/api';
 import { cssVar } from '../../styles/cssVar';
 import './DashboardHistoriqueChart.css';
 
@@ -27,6 +27,21 @@ const CURRENT_MONTH = NOW.getMonth(); // 0-11
 const DEFAULT_YEAR_BOUNDS = { minYear: CURRENT_YEAR - 3, maxYear: CURRENT_YEAR + 1 };
 
 const FONT = "'Inter Variable', system-ui, sans-serif";
+
+// Au-delà, l'absence de réception est signalée : sorties saisies sans les
+// entrées correspondantes, le solde et le stock affichés sont faussés.
+export const SEUIL_JOURS_SANS_RECEPTION = 60;
+
+/** Avertissement « aucune réception depuis… », ou null s'il n'y a pas lieu. */
+export const alerteReception = (derniereEntree, year, aujourdHui = new Date()) => {
+  if (derniereEntree === undefined) return null; // pas encore chargée
+  if (derniereEntree === null) return { date: null, jours: null };
+  const date = new Date(`${derniereEntree}T00:00:00`);
+  const jours = Math.floor((aujourdHui - date) / 86400000);
+  // Une année antérieure à la dernière réception n'est pas concernée
+  if (jours <= SEUIL_JOURS_SANS_RECEPTION || year < date.getFullYear()) return null;
+  return { date, jours };
+};
 const ZEROS = Array(12).fill(0);
 
 // ApexCharts a besoin de vraies couleurs : on lit les tokens de styles/theme.css
@@ -45,19 +60,23 @@ const THEME = {
 const fmt = (n) => Number(n || 0).toLocaleString('fr-FR');
 const sum = (arr) => arr.reduce((a, b) => a + b, 0);
 
-// Réponse de GET /mouvements/stats/:year : [{ mois: 1..12, total_entrees, total_sorties }]
-// → deux tableaux de 12 valeurs. Les éventuels doublons d'un même mois sont cumulés.
+// Réponse de GET /mouvements/stats/:year : [{ mois: 1..12, total_entrees, total_sorties,
+// total_ajustements }] → tableaux de 12 valeurs. Les ajustements automatiques de
+// l'ancien outil ne sont pas des réceptions : ils restent hors des entrées.
+// Les éventuels doublons d'un même mois sont cumulés.
 const toMonthly = (rows) => {
   const entrees = Array(12).fill(0);
   const sorties = Array(12).fill(0);
-  (Array.isArray(rows) ? rows : []).forEach(({ mois, total_entrees, total_sorties }) => {
+  const ajustements = Array(12).fill(0);
+  (Array.isArray(rows) ? rows : []).forEach(({ mois, total_entrees, total_sorties, total_ajustements }) => {
     const idx = parseInt(mois, 10) - 1;
     if (idx >= 0 && idx < 12) {
       entrees[idx] += Number(total_entrees) || 0;
       sorties[idx] += Number(total_sorties) || 0;
+      ajustements[idx] += Number(total_ajustements) || 0;
     }
   });
-  return { entrees, sorties };
+  return { entrees, sorties, ajustements };
 };
 
 // Variation en % par rapport à N-1. null = pas de base de comparaison.
@@ -414,11 +433,12 @@ const DashboardHistoriqueChart = () => {
   // ── États ─────────────────────────────────────────────────────────────────
   const [year,       setYear]       = useState(CURRENT_YEAR);
   const [yearBounds, setYearBounds] = useState(DEFAULT_YEAR_BOUNDS);
-  const [data,       setData]       = useState(null); // { entrees, sorties, prevEntrees, prevSorties }
+  const [data,       setData]       = useState(null); // { entrees, sorties, ajustements, prevEntrees, prevSorties }
   const [chartType,  setChartType]  = useState('bar'); // 'bar' | 'line'
   const [period,     setPeriod]     = useState('all'); // clé de PERIODS
   const [loading,    setLoading]    = useState(true);
   const [error,      setError]      = useState(null);
+  const [derniereEntree, setDerniereEntree] = useState(undefined); // 'AAAA-MM-JJ' | null
 
   // ── Années sélectionnables, dérivées des données réelles en base ──────────
   const selectableYears = useMemo(() => {
@@ -442,6 +462,15 @@ const DashboardHistoriqueChart = () => {
     return () => controller.abort();
   }, []);
 
+  // ── Date de la dernière réception, une seule fois ─────────────────────────
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchDerniereEntree(controller.signal)
+      .then((date) => { if (!controller.signal.aborted) setDerniereEntree(date); })
+      .catch(() => {}); // sans elle, pas d'avertissement : le Bilan reste utilisable
+    return () => controller.abort();
+  }, []);
+
   // ── Chargement des données de l'année et de N-1 ───────────────────────────
   useEffect(() => {
     const controller = new AbortController();
@@ -461,6 +490,7 @@ const DashboardHistoriqueChart = () => {
         setData({
           entrees: current.entrees,
           sorties: current.sorties,
+          ajustements: current.ajustements,
           prevEntrees: prev.entrees,
           prevSorties: prev.sorties,
         });
@@ -503,6 +533,8 @@ const DashboardHistoriqueChart = () => {
   // ── Totaux de la période ───────────────────────────────────────────────────
   const periodEntrees     = sum(filteredEntrees);
   const periodSorties     = sum(filteredSorties);
+  const periodAjustements = sum((data?.ajustements ?? ZEROS).slice(rangeStart, rangeEnd + 1));
+  const alerte            = alerteReception(derniereEntree, year);
   const periodPrevEntrees = sum(allPrevEntrees.slice(rangeStart, cmpEnd + 1));
   const periodPrevSorties = sum(allPrevSorties.slice(rangeStart, cmpEnd + 1));
   const hasMovements      = periodEntrees + periodSorties > 0;
@@ -673,6 +705,24 @@ const DashboardHistoriqueChart = () => {
 
     return (
       <div className={`dhc-body ${loading ? 'is-refreshing' : ''}`} aria-busy={loading}>
+        {/* ── Réceptions non saisies : le solde serait trompeur ── */}
+        {alerte && (
+          <div className="dhc-alerte" role="alert">
+            <Icons.Box />
+            <div>
+              <strong>
+                {alerte.date
+                  ? `Aucune réception enregistrée depuis le ${alerte.date.toLocaleDateString('fr-FR')} (${fmt(alerte.jours)} jours).`
+                  : 'Aucune réception enregistrée.'}
+              </strong>
+              <span>
+                Si des achats ont été reçus depuis, saisissez-les ou importez-les : sans eux, les entrées,
+                le solde et le stock affichés sont sous-estimés.
+              </span>
+            </div>
+          </div>
+        )}
+
         {/* ── Grille des statistiques ── */}
         <div className="dhc-stats-grid">
           <StatCard
@@ -715,6 +765,14 @@ const DashboardHistoriqueChart = () => {
 
         {/* ── Barre de progression Entrées vs Sorties ── */}
         <FlowProgressBar entrees={periodEntrees} sorties={periodSorties} />
+
+        {/* ── Ajustements automatiques, hors entrées ── */}
+        {periodAjustements > 0 && (
+          <p className="dhc-ajustements">
+            {fmt(periodAjustements)} unités d&apos;ajustements automatiques (ancien outil, sorties supérieures aux entrées)
+            ne sont pas comptées dans les entrées : ce ne sont pas des réceptions.
+          </p>
+        )}
 
         {/* ── Mois les plus actifs ── */}
         {(peakMonth.entrees || peakMonth.sorties) && (

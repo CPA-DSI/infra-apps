@@ -14,6 +14,19 @@ export const fetchAllMouvements = async (year, signal) => {
   }
 };
 
+// Date de la dernière réception (ajustements automatiques exclus) : 'AAAA-MM-JJ' ou null
+export const fetchDerniereEntree = async (signal) => {
+  try {
+    const response = await apiClient.get('/mouvements/derniere-entree', { signal });
+    return response.data?.date ?? null;
+  } catch (error) {
+    if (axios.isCancel(error) || error.name === 'CanceledError') {
+      return null;
+    }
+    throw new Error(getErrorMessage(error));
+  }
+};
+
 // Récupère la plage d'années réellement couvertes par les mouvements en base
 export const fetchAnneesDisponibles = async (signal) => {
   try {
