@@ -1,0 +1,53 @@
+# Application monopage (React) servie par Apache.
+# Pris en compte seulement si le VirtualHost autorise AllowOverride FileInfo (ou All).
+
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteBase /
+
+  # API : relais vers le backend Node (127.0.0.1:4000).
+  # À décommenter seulement si mod_proxy est activé chez l'hébergeur
+  # (sinon erreur 500 sur tout le site). Inutile si le proxy est déjà
+  # configuré dans le VirtualHost.
+  # RewriteRule ^api/(.*)$ http://127.0.0.1:4000/api/$1 [P,L]
+
+  # Fichier ou dossier existant : servi tel quel.
+  RewriteCond %{REQUEST_FILENAME} -f [OR]
+  RewriteCond %{REQUEST_FILENAME} -d
+  RewriteRule ^ - [L]
+
+  # Fichier statique absent (assets/xxx.js, .css, image…) : vraie 404.
+  # Sans cette règle, Apache renverrait index.html à la place du script
+  # manquant et le navigateur afficherait une page blanche.
+  RewriteRule ^assets/ - [R=404,L]
+  RewriteRule \.(js|mjs|css|map|png|jpe?g|gif|svg|ico|webp|woff2?|ttf|json)$ - [R=404,L]
+
+  # Toute autre route (/login, /Home, /Materiels…) : l'application.
+  RewriteRule ^ index.html [L]
+</IfModule>
+
+<IfModule !mod_rewrite.c>
+  FallbackResource /index.html
+</IfModule>
+
+# Scripts servis comme modules JavaScript
+<IfModule mod_mime.c>
+  AddType text/javascript .js .mjs
+  AddType application/manifest+json .webmanifest
+</IfModule>
+
+<IfModule mod_headers.c>
+  # index.html jamais mis en cache : après un nouveau déploiement, le navigateur
+  # récupère la liste des nouveaux fichiers au lieu de réclamer des fichiers
+  # supprimés (cause classique de page blanche après mise à jour).
+  <FilesMatch "^(index\.html)?$">
+    Header set Cache-Control "no-cache, no-store, must-revalidate"
+  </FilesMatch>
+
+  # Fichiers de assets/ : leur nom change à chaque build, cache long sans risque.
+  <If "%{REQUEST_URI} =~ m#^/assets/#">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </If>
+</IfModule>

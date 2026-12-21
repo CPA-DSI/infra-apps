@@ -138,6 +138,13 @@ test('une source en panne n\'efface pas les autres', async () => {
   expect(screen.getByRole('link', { name: '2 tickets hors délai' })).toBeInTheDocument();
 });
 
+test('liste de produits illisible (pas un tableau) : l\'accueil s\'affiche quand même', async () => {
+  fetchProduits.mockResolvedValue('<!doctype html><html></html>');
+  await afficher();
+  expect(screen.getByRole('link', { name: '2 tickets hors délai' })).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Produits à commander' })).not.toBeInTheDocument();
+});
+
 test('base vide : la mise en route remplace les indicateurs', async () => {
   viderBase();
   getWeeklyEmailConfig.mockResolvedValue({ email_exp: 'dsi@exemple.fr', hasPassword: false });

@@ -138,7 +138,9 @@ const HomeSynthese = () => {
   const aujourdhui = compter('AUJOURDHUI');
   const sansTechnicien = compter('NON_ASSIGNES');
   const ouverts = compter('OUVERTS');
-  const stockBas = tableau(donnees?.produits)?.filter(estSousSeuil)
+  // Repli [] : sans lui, une liste de produits absente ou illisible fait planter
+  // tout l'accueil (stockBas.length plus bas), d'où une page blanche
+  const stockBas = (tableau(donnees?.produits) ?? []).filter(estSousSeuil)
     .sort((a, b) => (a.quantite_en_stock ?? 0) - (b.quantite_en_stock ?? 0));
   const postes = tableau(donnees?.parc?.postes);
   const postesA = (priorite) => postes?.filter((p) => p.priorite === priorite) ?? [];
