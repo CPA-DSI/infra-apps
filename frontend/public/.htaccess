@@ -8,10 +8,16 @@ Options -Indexes
   RewriteBase /
 
   # API : relais vers le backend Node (127.0.0.1:4000).
-  # À décommenter seulement si mod_proxy est activé chez l'hébergeur
-  # (sinon erreur 500 sur tout le site). Inutile si le proxy est déjà
-  # configuré dans le VirtualHost.
-  # RewriteRule ^api/(.*)$ http://127.0.0.1:4000/api/$1 [P,L]
+  # Sans mod_proxy_http, le bloc est ignoré (pas d'erreur 500) : le relais
+  # doit alors être configuré dans le VirtualHost par l'hébergeur.
+  <IfModule mod_proxy_http.c>
+    RewriteRule ^api/(.*)$ http://127.0.0.1:4000/api/$1 [P,L]
+  </IfModule>
+
+  # API jamais réécrite vers index.html : laissée au proxy du VirtualHost
+  # (ProxyPass /api/ http://127.0.0.1:4000/api/).
+  RewriteCond %{REQUEST_URI} ^/api/ [NC]
+  RewriteRule ^ - [L]
 
   # Fichier ou dossier existant : servi tel quel.
   RewriteCond %{REQUEST_FILENAME} -f [OR]
