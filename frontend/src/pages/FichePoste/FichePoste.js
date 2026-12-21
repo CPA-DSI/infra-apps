@@ -1,5 +1,6 @@
 // Fiche d'un poste, ouverte en scannant son étiquette QR (/m/:id). Pensée pour un
-// téléphone : signaler un problème d'abord, puis le poste et son historique.
+// téléphone : signaler un problème d'abord, puis le poste et son historique. La DSI
+// y voit aussi le détail complet du poste (FichePosteDetail).
 import React, { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { FaExclamationCircle, FaDesktop } from 'react-icons/fa';
@@ -8,15 +9,16 @@ import { toneClass } from '../../utils/tones';
 import { STATUS_CONFIG } from '../Tickets/ticketConfig';
 import { TYPE_CONFIG, libelleSousType } from '../Interventions/interventionConfig';
 import { useAuth } from '../../contexts/AuthContext';
-import { canViewAllMateriels } from '../../config/api';
+import { canViewAllMateriels, hasPermission, PERMISSIONS } from '../../config/api';
+import FichePosteDetail from './FichePosteDetail';
+import { formatDate } from './ficheFormat';
 import './FichePoste.css';
-
-const formatDate = (valeur) => (valeur ? new Date(valeur).toLocaleDateString('fr-FR') : null);
 
 const FichePoste = () => {
   const { id } = useParams();
   const { user } = useAuth();
   const estDsi = canViewAllMateriels(user?.role);
+  const voitMotsDePasse = hasPermission(user?.role, PERMISSIONS.MATERIELS_WRITE);
   const [etat, setEtat] = useState({ id: null, fiche: null, erreur: null });
 
   useEffect(() => {
@@ -42,6 +44,7 @@ const FichePoste = () => {
   const { fiche } = etat;
   const infos = [
     ['Utilisateur', fiche.est_vide ? `${fiche.utilisateur} (sans PC)` : fiche.utilisateur],
+    ['Matricule', estDsi && fiche.id_n],
     ['Équipe', fiche.equipe],
     ['Emplacement', [fiche.nom_local, fiche.salle && `salle ${fiche.salle}`].filter(Boolean).join(', ')],
     ['Configuration', fiche.caracteristiques],
@@ -50,6 +53,8 @@ const FichePoste = () => {
     ['Batterie', fiche.etat_batterie],
     ['Écran', [fiche.ecran, fiche.code_ecran].filter(Boolean).join(' ')],
     ['Date du PC', formatDate(fiche.date_pc)],
+    ['Date de l\'écran', estDsi && formatDate(fiche.date_ecran)],
+    ['Commentaire', estDsi && fiche.commentaire],
   ].filter(([, valeur]) => valeur);
 
   return (
@@ -77,6 +82,8 @@ const FichePoste = () => {
           ))}
         </dl>
       </section>
+
+      {estDsi && <FichePosteDetail fiche={fiche} voitMotsDePasse={voitMotsDePasse} />}
 
       <section className="fiche-carte" aria-labelledby="fiche-tickets">
         <h2 id="fiche-tickets" className="fiche-section">{estDsi ? 'Derniers tickets' : 'Mes demandes sur ce poste'}</h2>

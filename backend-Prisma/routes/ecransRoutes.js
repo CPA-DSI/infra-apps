@@ -45,7 +45,8 @@ router.get('/fiche/:reference', requirePermission(PERMISSIONS.MATERIELS_READ), a
             where: { id_ecran, type_affectation: 'ECRAN' },
             select: {
                 id_affectation: true, nom_utilisateur: true, date_debut: true, date_fin: true, motif: true,
-                materiel: { select: { code_pc: true } },
+                etat_remise: true, nom_affecte_par: true,
+                materiel: { select: { id_materiels: true, code_pc: true, date_suppression: true } },
             },
             orderBy: [{ date_debut: 'desc' }, { id_affectation: 'desc' }],
             take: FICHE_DERNIERS,

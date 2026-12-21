@@ -4,7 +4,7 @@ import express from 'express'; // Utilisez 'import' au lieu de 'require'
 import prisma from '../prismaClient.js';
 
 import { authenticateToken, ensureActiveUser, requireRole, requirePermission } from '../middleware/authMiddleware.js';
-import { UserRole, PERMISSIONS, canViewAllMateriels, omitMotsDePassePC } from '../constants/roles.js';
+import { UserRole, PERMISSIONS, canViewAllMateriels, hasPermission, omitMotsDePassePC } from '../constants/roles.js';
 import { encryptSecret } from '../services/passMailCrypto.js';
 import { genererMotDePasse, hacherMotDePasse } from '../services/motDePasseService.js';
 import { consulterMotDePasse, TYPE_SECRET } from '../services/secretsService.js';
@@ -233,9 +233,17 @@ router.get('/:id', requirePermission(PERMISSIONS.MATERIELS_READ), asyncHandler(a
 
 // 2ter. GET fiche d'un poste ouverte depuis son étiquette QR (page /m/:reference).
 // reference : code PC, ou identifiant de la fiche pour un poste sans code.
-// La DSI voit les derniers tickets et interventions ; un utilisateur ne voit que
-// son propre poste et ses propres tickets (403 sur le poste d'un autre).
+// La DSI voit en plus le détail du poste (connectiques, commentaire, présence des
+// mots de passe), les derniers tickets, interventions et affectations, et les
+// documents liés (schémas réseau, licences…). Un utilisateur ne voit que son
+// propre poste et ses propres tickets (403 sur le poste d'un autre).
 const FICHE_DERNIERS = 10;
+// Détail réservé à la DSI : les mots de passe sont lus pour signaler leur
+// présence (signalerMotsDePassePC), jamais renvoyés.
+const FICHE_DETAIL_DSI = {
+    hdmi: true, lan: true, usb: true, clavier: true, commentaire: true, date_ecran: true,
+    mdp_pc: true, mdp_admin: true,
+};
 router.get('/fiche/:reference', requirePermission(PERMISSIONS.MATERIELS_READ), asyncHandler(async (req, res) => {
     const gereLeParc = canViewAllMateriels(req.user?.role);
     const { id: idMateriels, doublon } = await resoudrePoste(prisma, req.params.reference);
@@ -249,6 +257,7 @@ router.get('/fiche/:reference', requirePermission(PERMISSIONS.MATERIELS_READ), a
             id_materiels: true, code_pc: true, utilisateur: true, id_n: true, equipe: true, salle: true,
             caracteristiques: true, systeme: true, etat_pc: true, etat_batterie: true, date_pc: true,
             code_ecran: true, ecran: true, est_actif: true, est_vide: true,
+            ...(gereLeParc && FICHE_DETAIL_DSI),
             local: { select: { nom_local: true } },
             marque: { select: { nom_marque: true } },
         },
@@ -258,7 +267,8 @@ router.get('/fiche/:reference', requirePermission(PERMISSIONS.MATERIELS_READ), a
         return res.status(403).json({ error: "Ce poste n'est pas le vôtre : sa fiche est réservée à la DSI." });
     }
 
-    const [tickets, interventions] = await Promise.all([
+    const voitDocuments = hasPermission(req.user?.role, PERMISSIONS.DOCUMENTS_READ);
+    const [tickets, interventions, affectations, documents] = await Promise.all([
         prisma.ticket.findMany({
             where: { idMateriels, ...(!gereLeParc && { idDemandeur: req.user.id_n }) },
             include: { fermeture: { select: { dateFermeture: true } } },
@@ -279,15 +289,36 @@ router.get('/fiche/:reference', requirePermission(PERMISSIONS.MATERIELS_READ), a
                 take: FICHE_DERNIERS,
             })
             : [],
+        gereLeParc
+            ? prisma.affectationMateriel.findMany({
+                where: { id_materiels: idMateriels },
+                select: {
+                    id_affectation: true, type_affectation: true, nom_utilisateur: true, date_debut: true, date_fin: true,
+                    motif: true, etat_remise: true, nom_affecte_par: true,
+                    ecran: { select: { id_ecran: true, code_ecran: true } },
+                },
+                orderBy: [{ date_debut: 'desc' }, { id_affectation: 'desc' }],
+                take: FICHE_DERNIERS,
+            })
+            : [],
+        voitDocuments
+            ? prisma.materielDocument.findMany({
+                where: { id_materiels: idMateriels },
+                select: { document: { select: { id: true, nom_fichier: true, categorie: true, date_echeance: true } } },
+                orderBy: { document: { nom_fichier: 'asc' } },
+            })
+            : [],
     ]);
 
-    const { local, marque, ...poste } = materiel;
+    const { local, marque, ...poste } = gereLeParc ? signalerMotsDePassePC(materiel, req.user?.role) : materiel;
     res.json({
         ...poste,
         nom_local: local?.nom_local ?? null,
         nom_marque: marque?.nom_marque ?? null,
         tickets: tickets.map(formatTicket),
         interventions,
+        affectations,
+        documents: documents.map((lien) => lien.document),
     });
 }));
 

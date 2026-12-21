@@ -87,7 +87,11 @@ describe('Fiche d\'un écran (QR)', () => {
         const dsi = await fiche(admin, id_ecran);
         expect(dsi.status).toBe(200);
         expect(dsi.body.materiel.id_materiels).toBe(user.materiel.id_materiels);
-        expect(dsi.body.affectations).toHaveLength(1);
+        expect(dsi.body.affectations).toEqual([expect.objectContaining({
+            nom_utilisateur: 'Alice', materiel: { id_materiels: user.materiel.id_materiels, code_pc: null, date_suppression: null },
+        })]);
+        expect(dsi.body.affectations[0]).toHaveProperty('etat_remise');
+        expect(dsi.body.affectations[0]).toHaveProperty('nom_affecte_par');
         expect(dsi.body.commentaire).toBe('note interne');
 
         const proprietaire = await fiche(user, id_ecran);
@@ -126,6 +130,33 @@ describe('Fiche d\'un poste (QR)', () => {
         expect(body.interventions).toHaveLength(1);
         expect(body).not.toHaveProperty('mdp_pc');
         expect(body).not.toHaveProperty('mdp_admin');
+    });
+
+    it('la DSI voit le détail, les affectations et les documents liés', async () => {
+        const id_materiels = user.materiel.id_materiels;
+        await prisma.materiels.update({
+            where: { id_materiels },
+            data: { lan: true, hdmi: false, commentaire: 'écran à changer', mdp_admin: 'chiffré' },
+        });
+        await prisma.affectationMateriel.create({
+            data: { type_affectation: 'PC', id_materiels, id_n: 10, nom_utilisateur: 'Alice', etat_remise: 'Bon', nom_affecte_par: '1 - DSI' },
+        });
+        const licence = await prisma.document.create({
+            data: {
+                nom_fichier: 'Office 365', chemin_stockage: 'test-licence.pdf', categorie: 'LICENCE_LOGICIELLE',
+                date_echeance: new Date('2027-06-30'), upload_par: 1, materiels_lies: { create: { id_materiels } },
+            },
+        });
+        const { body } = await fiche(admin, user);
+        expect(body).toMatchObject({ lan: true, hdmi: false, commentaire: 'écran à changer', a_mdp_pc: false, a_mdp_admin: true });
+        expect(body).not.toHaveProperty('mdp_admin');
+        expect(body.affectations).toEqual([expect.objectContaining({ type_affectation: 'PC', etat_remise: 'Bon', nom_affecte_par: '1 - DSI' })]);
+        expect(body.documents).toEqual([{ id: licence.id, nom_fichier: 'Office 365', categorie: 'LICENCE_LOGICIELLE', date_echeance: '2027-06-30T00:00:00.000Z' }]);
+
+        // L'utilisateur garde la fiche simple
+        const simple = (await fiche(user, user)).body;
+        expect(simple).toMatchObject({ affectations: [], documents: [] });
+        for (const champ of ['lan', 'commentaire', 'a_mdp_admin', 'mdp_admin']) expect(simple).not.toHaveProperty(champ);
     });
 
     it('un utilisateur voit son poste et ses tickets seulement', async () => {

@@ -145,3 +145,38 @@
   color: var(--color-text-body);
   white-space: pre-line;
 }
+
+/* Détail réservé à la DSI (FichePosteDetail) */
+.fiche-sous-section {
+  margin: var(--space-4) 0 var(--space-2);
+  color: var(--color-text-sub);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.fiche-oui,
+.fiche-non {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-weight: 500;
+}
+
+.fiche-oui {
+  color: var(--color-success-fg);
+}
+
+.fiche-non {
+  color: var(--color-danger-fg);
+}
+
+.fiche-mdp {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.fiche-mdp-valeur {
+  font-family: var(--font-mono, monospace);
+  overflow-wrap: anywhere;
+}

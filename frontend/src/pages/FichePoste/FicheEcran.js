@@ -8,9 +8,8 @@ import { fetchFicheEcran, STATUTS_ECRAN_LABELS } from '../../services/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { canViewAllMateriels } from '../../config/api';
 import { cheminPoste } from '../../utils/liensFiches';
+import { formatDate, periode } from './ficheFormat';
 import './FichePoste.css';
-
-const formatDate = (valeur) => (valeur ? new Date(valeur).toLocaleDateString('fr-FR') : null);
 
 const FicheEcran = () => {
   const { id } = useParams();
@@ -84,16 +83,23 @@ const FicheEcran = () => {
 
       {estDsi && (
         <section className="fiche-carte" aria-labelledby="fiche-affectations">
-          <h2 id="fiche-affectations" className="fiche-section">Derniers emplacements</h2>
+          <h2 id="fiche-affectations" className="fiche-section">Historique des affectations</h2>
           {fiche.affectations.length === 0 ? <p className="fiche-vide">Aucun déplacement enregistré.</p> : (
             <ul className="fiche-liste">
               {fiche.affectations.map((a) => (
                 <li key={a.id_affectation}>
-                  <strong>{[a.nom_utilisateur || 'Stock', a.materiel?.code_pc].filter(Boolean).join(' – ')}</strong>
-                  <span className="fiche-detail">
-                    {a.date_fin ? `Du ${formatDate(a.date_debut)} au ${formatDate(a.date_fin)}` : `Depuis le ${formatDate(a.date_debut)}`}
-                  </span>
-                  {a.motif && <span className="fiche-texte">{a.motif}</span>}
+                  <strong>
+                    {a.nom_utilisateur || 'Stock'}
+                    {/* Lien vers le PC, sauf s'il a été supprimé du parc */}
+                    {a.materiel && (a.materiel.date_suppression
+                      ? ` – ${a.materiel.code_pc || 'PC supprimé'}`
+                      : <> – <Link to={cheminPoste(a.materiel)}>{a.materiel.code_pc || `Fiche ${a.materiel.id_materiels}`}</Link></>)}
+                  </strong>
+                  {!a.date_fin && <span className="fiche-badge tone-chip tone--success">En cours</span>}
+                  <span className="fiche-detail">{[periode(a), a.nom_affecte_par && `par ${a.nom_affecte_par}`].filter(Boolean).join(' · ')}</span>
+                  {(a.motif || a.etat_remise) && (
+                    <span className="fiche-texte">{[a.motif, a.etat_remise && `État à la remise : ${a.etat_remise}`].filter(Boolean).join(' · ')}</span>
+                  )}
                 </li>
               ))}
             </ul>
