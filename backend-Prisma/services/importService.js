@@ -31,8 +31,14 @@ export class ImportError extends Error {
 // Système d'une fiche importée sans colonne Système, déduit de son processeur.
 const systemeDeduit = (data) => deduireSysteme(analyserCaracteristiques(data.caracteristiques));
 
-// « Stock », « STOCK », « stock  »… : libellé d'un PC en stock, pas une personne.
-const estLibelleStock = (valeur) => valeur?.trim().toLowerCase() === LIBELLE_STOCK.toLowerCase();
+// « Stock », « STOCK », « En stock », « Stock RFC »… : libellé d'un PC en stock,
+// pas une personne. Majuscules, accents et espaces ne comptent pas.
+export const estLibelleStock = (valeur) => {
+    if (typeof valeur !== 'string') return false;
+    const texte = valeur.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().replace(/\s+/g, ' ').toLowerCase();
+    const stock = LIBELLE_STOCK.toLowerCase();
+    return texte === stock || texte === `en ${stock}` || texte.startsWith(`${stock} `);
+};
 
 // Forme comparable d'un code PC (la casse et les espaces autour ne comptent pas).
 const cleCodePC = (code) => code.trim().toLowerCase();
@@ -378,9 +384,11 @@ export async function importMateriels(items, idNAuteur) {
             const equipeLue = cleanString(findFieldValue(item, allKeys, ['Équipe', 'equipe', 'TEAM', 'Team']));
             const equipe = equipeLue || 'Autres';
             const code_pc = cleanString(findFieldValue(item, allKeys, ['Code PC', 'Code_PC', 'code_pc', 'CodePc']));
-            // PC en stock : ni matricule (celui du fichier, 9000…, est fictif) ni
-            // compte utilisateur. La fiche est identifiée par son seul code PC.
-            const enStock = estLibelleStock(equipe) || estLibelleStock(nomUtilisateur);
+            // PC en stock (Utilisateur, Équipe ou État PC / Statut) : ni matricule
+            // (celui du fichier, 9000…, est fictif) ni compte utilisateur, donc
+            // aucune adresse e-mail créée. La fiche est identifiée par son seul code PC.
+            const etatLu = cleanString(findFieldValue(item, allKeys, ['État PC', 'Etat PC', 'etat_pc', 'EtatPc', 'Statut']));
+            const enStock = estLibelleStock(equipe) || estLibelleStock(nomUtilisateur) || estLibelleStock(etatLu);
 
             // --- Matricule (id_n) ---
             const matricule = enStock ? { id_n: null, brut: null } : lireMatricule(item);
@@ -566,8 +574,7 @@ export async function importMateriels(items, idNAuteur) {
             // en base, une création prend ETAT_PAR_DEFAUT (cf. createMany).
             // « Stock », « Sans poste », « Disponible » sont des statuts, pas des
             // états physiques : traités comme vides (le statut suit l'affectation).
-            const etatLu = cleanString(findFieldValue(item, allKeys, ['État PC', 'Etat PC', 'etat_pc', 'EtatPc', 'Statut']));
-            const etat_pc = etatLu && !ETATS_STATUT_RETIRES.includes(etatLu) ? etatLu : undefined;
+            const etat_pc = etatLu && !ETATS_STATUT_RETIRES.includes(etatLu) && !estLibelleStock(etatLu) ? etatLu : undefined;
             const salle = cleanString(findFieldValue(item, allKeys, ['salle', 'Salle', 'SALL', 'Room']));
             // Colonne absente ou vide => undefined : le mot de passe en base est gardé
             // (les exports n'en contiennent pas, les réimporter ne doit rien effacer).
@@ -630,7 +637,8 @@ export async function importMateriels(items, idNAuteur) {
             }
 
             if (enStock && nomUtilisateur !== 'Utilisateur inconnu' && !estLibelleStock(nomUtilisateur)) {
-                warnings.push({ index: i, utilisateur: ligneUtilisateur, error: `PC ${code_pc} enregistré en stock (équipe « ${equipe} ») : ${nomUtilisateur} ne lui est pas affecté.` });
+                const libelle = estLibelleStock(equipe) ? `équipe « ${equipe} »` : `état « ${etatLu} »`;
+                warnings.push({ index: i, utilisateur: ligneUtilisateur, error: `PC ${code_pc} enregistré en stock (${libelle}) : ${nomUtilisateur} ne lui est pas affecté.` });
             }
 
             // L'écriture en base (create/update) est différée après la boucle

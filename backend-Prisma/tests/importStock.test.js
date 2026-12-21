@@ -3,6 +3,7 @@
 import { describe, it, expect, beforeEach, afterAll } from 'vitest';
 import { prisma, resetDatabase, createUser, createMateriel } from './helpers/db.js';
 import { as } from './helpers/http.js';
+import { estLibelleStock } from '../services/importService.js';
 
 const CODE = 'PCP-HP-0897-RFC';
 const ligneStock = (champs = {}) => ({
@@ -62,6 +63,28 @@ describe('POST /api/import — PC en stock', () => {
         expect(res.body.stats).toMatchObject({ stock: 1, warnings: nbAvertissements });
         expect(await prisma.users.count()).toBe(1);
         expect((await fiches())[0]).toMatchObject({ id_n: null, utilisateur: 'Stock', equipe: 'Stock' });
+    });
+
+    it('reconnaît le stock sous toutes ses formes, ni compte ni adresse e-mail', async () => {
+        for (const v of ['Stock', ' STOCK ', 'En stock', 'en  STOCK', 'Stock RFC', 'stock madafit']) expect(estLibelleStock(v)).toBe(true);
+        for (const v of ['Stockage', 'Restock', 'Audit', '', null, 9000]) expect(estLibelleStock(v)).toBe(false);
+
+        const res = await importer([
+            ligneStock({ Utilisateur: 'En stock', 'Équipe': 'RFC', 'N° Matricule': 9010, 'Code PC': 'PC-A' }),
+            ligneStock({ Utilisateur: 'Jean Rakoto', 'Équipe': 'STOCK RFC', 'N° Matricule': 300, 'Code PC': 'PC-B' }),
+            // Seule la colonne État PC indique le stock : le nom et le matricule sont ignorés
+            ligneStock({ Utilisateur: 'Paul Andry', 'Équipe': 'Audit', 'N° Matricule': 301, 'État PC': 'Stock', 'Code PC': 'PC-C' }),
+        ]);
+
+        expect(res.status).toBe(200);
+        expect(res.body.stats).toMatchObject({ success: 3, stock: 3, failed: 0 });
+        expect(await prisma.users.count()).toBe(1);
+        expect(await prisma.userEmail.count()).toBe(1);
+        const pcs = await prisma.materiels.findMany({ where: { code_pc: { in: ['PC-A', 'PC-B', 'PC-C'] } } });
+        expect(pcs.map((p) => [p.id_n, p.utilisateur, p.etat_pc])).toEqual(Array(3).fill([null, 'Stock', expect.anything()]));
+        expect(res.body.warnings.map((w) => w.error)).toEqual(expect.arrayContaining([
+            expect.stringContaining('PC-C enregistré en stock (état « Stock ») : Paul Andry'),
+        ]));
     });
 
     it('réimporter le même fichier met à jour sans doublon', async () => {
