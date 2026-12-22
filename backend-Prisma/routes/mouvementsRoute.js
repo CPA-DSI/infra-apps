@@ -31,10 +31,12 @@ const avecFicheBeneficiaire = ({ beneficiaire, ...mouvement }) => ({
 });
 
 // Configuration de multer pour l'upload de fichiers
+// Taille maximale d'un fichier d'import des mouvements (même plafond que les documents)
+export const MAX_IMPORT_MOUVEMENTS_MO = 20;
 const storage = multer.memoryStorage();
 const upload = multer({ 
     storage: storage,
-    limits: { fileSize: 5 * 1024 * 1024 }, // 5MB max
+    limits: { fileSize: MAX_IMPORT_MOUVEMENTS_MO * 1024 * 1024 },
     fileFilter: (req, file, cb) => {
         const validExtensions = ['.xlsx', '.xls', '.csv'];
         const ext = file.originalname.split('.').pop().toLowerCase();
@@ -55,7 +57,7 @@ const recevoirFichierImport = (req, res, next) => {
         if (!err) return next();
         if (err instanceof multer.MulterError) {
             const message = err.code === 'LIMIT_FILE_SIZE'
-                ? 'Fichier trop volumineux (maximum 5 Mo).'
+                ? `Fichier trop volumineux (maximum ${MAX_IMPORT_MOUVEMENTS_MO} Mo).`
                 : `Envoi du fichier refusé : ${err.message}`;
             return res.status(400).json({ error: message });
         }

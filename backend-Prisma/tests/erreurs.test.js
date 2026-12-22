@@ -170,11 +170,11 @@ describe('Saisies invalides : 400 au lieu de 500', () => {
         expect(res.body.error).toBe('Format de fichier non supporté. Utilisez .xlsx, .xls ou .csv');
     });
 
-    it('POST /api/mouvements/import refuse un fichier de plus de 5 Mo (400)', async () => {
+    it('POST /api/mouvements/import refuse un fichier de plus de 20 Mo (400)', async () => {
         const res = await as(admin).post('/api/mouvements/import')
-            .attach('file', Buffer.alloc(5 * 1024 * 1024 + 1), 'gros.xlsx');
+            .attach('file', Buffer.alloc(20 * 1024 * 1024 + 1), 'gros.xlsx');
 
         expect(res.status).toBe(400);
-        expect(res.body.error).toBe('Fichier trop volumineux (maximum 5 Mo).');
+        expect(res.body.error).toBe('Fichier trop volumineux (maximum 20 Mo).');
     });
 });
