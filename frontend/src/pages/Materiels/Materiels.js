@@ -162,11 +162,11 @@ const handleCloseHistoriqueModal = useCallback(() => {
     setSelectedMaterielForHistory(null);
 }, []);
 
-const handleDeleteConfirm = useCallback(async (row) => {
+const handleDeleteConfirm = useCallback(async (row, avecCompte = false) => {
     const materielId = row.id_materiels;
 
     try {
-        const response = await apiClient.delete(`/materiels_all/${materielId}`);
+        const response = await apiClient.delete(`/materiels_all/${materielId}`, avecCompte ? { params: { compte: 1 } } : undefined);
         fetchMateriels();
 
         MySwal.fire({
@@ -184,20 +184,66 @@ const handleDeleteConfirm = useCallback(async (row) => {
     }
 }, [fetchMateriels]);
 
-const confirmDelete = useCallback((row) => {
+const confirmDelete = useCallback(async (row) => {
     const ecranEnStock = row.code_ecran ? ` Son écran ${row.code_ecran} repartira en stock.` : '';
-    MySwal.fire({
+    const boutons = { showCancelButton: true, ...swalButtons('danger'), confirmButtonText: 'Oui, supprimer', cancelButtonText: 'Annuler' };
+
+    if (!isSansPoste(row)) {
+        const result = await MySwal.fire({
+            title: 'Confirmer la suppression',
+            text: `Sortir de l'inventaire le PC en stock ${row.code_pc || ''} ? Il disparaîtra de la liste.${ecranEnStock} L'historique est conservé.`,
+            icon: 'warning', ...boutons,
+        });
+        if (result.isConfirmed) handleDeleteConfirm(row);
+        return;
+    }
+
+    // Fiche « Sans poste » : le compte de l'utilisateur et ses adresses e-mail
+    // peuvent partir avec (case cochée par défaut, si le compte est supprimable).
+    let compte = null;
+    try {
+        compte = (await apiClient.get(`/materiels_all/${row.id_materiels}/compte`)).data?.compte || null;
+    } catch (error) {
+        console.error('Lecture du compte lié impossible:', error);
+    }
+
+    const texteFiche = `Supprimer la fiche « Sans poste » de ${row.utilisateur} ? L'utilisateur disparaîtra de la liste et son matricule sera libéré.${ecranEnStock} L'historique est conservé.`;
+    const proposerCompte = Boolean(compte?.supprimable);
+
+    const result = await MySwal.fire({
         title: 'Confirmer la suppression',
-        text: isSansPoste(row)
-            ? `Supprimer la fiche « Sans poste » de ${row.utilisateur} ? L'utilisateur disparaîtra de la liste et son matricule sera libéré.${ecranEnStock} L'historique est conservé.`
-            : `Sortir de l'inventaire le PC en stock ${row.code_pc || ''} ? Il disparaîtra de la liste.${ecranEnStock} L'historique est conservé.`,
-        icon: 'warning',
-        showCancelButton: true, ...swalButtons('danger'), confirmButtonText: 'Oui, supprimer', cancelButtonText: 'Annuler'
-    }).then((result) => {
-        if (result.isConfirmed) {
-            handleDeleteConfirm(row);
-        }
+        html: (
+            <div style={{ textAlign: 'left' }}>
+                <p>{texteFiche}</p>
+                {proposerCompte && (
+                    <div className="alert alert-warning py-2 mb-0">
+                        Si la case ci-dessous est cochée, sont aussi supprimés <strong>définitivement</strong> :
+                        <ul className="mb-1 mt-1">
+                            <li>le compte (matricule {compte.id_n})</li>
+                            {compte.emails.length > 0
+                                ? compte.emails.map((email) => <li key={email}>l'adresse <strong>{email}</strong> et son mot de passe</li>)
+                                : <li>aucune adresse e-mail</li>}
+                        </ul>
+                        {compte.documents > 0 && (
+                            <small>Ses {compte.documents} document(s) déposé(s) vous seront rattachés.</small>
+                        )}
+                    </div>
+                )}
+                {compte && !compte.supprimable && (
+                    <p className="text-muted mb-0"><small>Le compte sera conservé : {compte.raison}.</small></p>
+                )}
+            </div>
+        ),
+        ...(proposerCompte ? {
+            input: 'checkbox',
+            inputValue: 1,
+            inputPlaceholder: `Supprimer aussi le compte et les adresses e-mail de ${row.utilisateur}`,
+        } : {}),
+        icon: 'warning', ...boutons,
     });
+    if (result.isConfirmed) {
+        handleDeleteConfirm(row, proposerCompte && Boolean(result.value));
+    }
 }, [handleDeleteConfirm]);
 
 const closeModal = useCallback(() => {

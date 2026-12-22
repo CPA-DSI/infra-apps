@@ -181,6 +181,116 @@ describe('DELETE /api/materiels_all/:id — fiches « Sans poste » et PC en sto
     });
 });
 
+describe('DELETE /api/materiels_all/:id?compte=1 — fiche « Sans poste » avec le compte et ses e-mails', () => {
+    const ficheSansPoste = async (idN = 10, materielId = alice.materiel.id_materiels) => {
+        await as(admin).post(`/api/materiels_all/${materielId}/affecter`).send({ id_n: null, motif: 'Départ' });
+        return prisma.materiels.findUnique({ where: { id_n: idN } });
+    };
+
+    it('aperçu : liste les adresses du compte et le dit supprimable', async () => {
+        await prisma.userEmail.create({ data: { email: 'alice.perso@test.local', password: 'x', user_id: alice.id_user } });
+        const fiche = await ficheSansPoste();
+
+        const res = await as(admin).get(`/api/materiels_all/${fiche.id_materiels}/compte`);
+
+        expect(res.status).toBe(200);
+        expect(res.body.compte).toMatchObject({
+            id_n: 10, role: 'USER', supprimable: true, raison: null,
+            emails: ['user10@test.local', 'alice.perso@test.local'],
+        });
+    });
+
+    it('aperçu : pas de compte pour un PC en stock', async () => {
+        await ficheSansPoste();
+        const res = await as(admin).get(`/api/materiels_all/${alice.materiel.id_materiels}/compte`);
+        expect(res.status).toBe(200);
+        expect(res.body.compte).toBeNull();
+    });
+
+    it('supprime la fiche, le compte et ses e-mails ; tickets et historique sont gardés', async () => {
+        const fiche = await ficheSansPoste();
+        const ticket = await prisma.ticket.create({
+            data: { numeroTicket: 'T-1', titre: 't', description: 'd', idMateriels: fiche.id_materiels, idDemandeur: 10 },
+        });
+
+        const res = await as(admin).delete(`/api/materiels_all/${fiche.id_materiels}?compte=1`);
+
+        expect(res.status).toBe(200);
+        expect(res.body.compteSupprime).toBe(true);
+        expect(res.body.message).toMatch(/compte et ses adresses e-mail \(user10@test\.local\)/);
+        expect(await prisma.users.findUnique({ where: { id_n: 10 } })).toBeNull();
+        expect(await prisma.userEmail.count({ where: { email: 'user10@test.local' } })).toBe(0);
+        expect(await prisma.ticket.findUnique({ where: { idTicket: ticket.idTicket } })).toMatchObject({ idDemandeur: null });
+        expect(await prisma.materiels.findUnique({ where: { id_materiels: fiche.id_materiels } }))
+            .toMatchObject({ id_n: null, utilisateur: 'Utilisateur 10' });
+        const trace = await prisma.historiqueMateriel.findFirst({
+            where: { id_materiels: fiche.id_materiels }, orderBy: { id_historique: 'desc' },
+        });
+        expect(trace).toMatchObject({ ancienne_valeur: 'Sans poste : 10 - Utilisateur 10' });
+    });
+
+    it('rattache ses documents à celui qui supprime et vide son journal de consultation', async () => {
+        const fiche = await ficheSansPoste();
+        const doc = await prisma.document.create({ data: { nom_fichier: 'facture.pdf', chemin_stockage: 'uploads/f.pdf', upload_par: 10 } });
+        await prisma.documentAcces.create({ data: { id_document: doc.id, id_utilisateur: 10, action: 'VIEW' } });
+
+        const res = await as(admin).delete(`/api/materiels_all/${fiche.id_materiels}?compte=1`);
+
+        expect(res.status).toBe(200);
+        expect(res.body.message).toMatch(/1 document\(s\)/);
+        expect(await prisma.document.findUnique({ where: { id: doc.id } })).toMatchObject({ upload_par: 1 });
+        expect(await prisma.documentAcces.count({ where: { id_utilisateur: 10 } })).toBe(0);
+    });
+
+    it('sans ?compte=1, garde le compte et ses e-mails', async () => {
+        const fiche = await ficheSansPoste();
+
+        const res = await as(admin).delete(`/api/materiels_all/${fiche.id_materiels}`);
+
+        expect(res.status).toBe(200);
+        expect(res.body.compteSupprime).toBe(false);
+        expect(await prisma.users.findUnique({ where: { id_n: 10 } })).not.toBeNull();
+        expect(await prisma.userEmail.count({ where: { email: 'user10@test.local' } })).toBe(1);
+    });
+
+    it('garde un compte IT_ADMIN : seule la fiche est supprimée, avec la raison', async () => {
+        const tech = await createUser({ idN: 30, role: 'IT_ADMIN', withMateriel: true });
+        const fiche = await ficheSansPoste(30, tech.materiel.id_materiels);
+
+        const apercu = await as(admin).get(`/api/materiels_all/${fiche.id_materiels}/compte`);
+        expect(apercu.body.compte).toMatchObject({ supprimable: false });
+
+        const res = await as(admin).delete(`/api/materiels_all/${fiche.id_materiels}?compte=1`);
+
+        expect(res.status).toBe(200);
+        expect(res.body.compteSupprime).toBe(false);
+        expect(res.body.message).toMatch(/Le compte est conservé : c'est un compte IT_ADMIN/);
+        expect(await prisma.users.findUnique({ where: { id_n: 30 } })).not.toBeNull();
+        expect(await prisma.materiels.findUnique({ where: { id_materiels: fiche.id_materiels } }))
+            .toMatchObject({ date_suppression: expect.any(Date) });
+    });
+
+    it('ne supprime jamais son propre compte', async () => {
+        const fiche = await ficheSansPoste(1, admin.materiel.id_materiels);
+
+        const res = await as(admin).delete(`/api/materiels_all/${fiche.id_materiels}?compte=1`);
+
+        expect(res.status).toBe(200);
+        expect(res.body.message).toMatch(/votre propre compte/);
+        expect(await prisma.users.findUnique({ where: { id_n: 1 } })).not.toBeNull();
+    });
+
+    it('?compte=1 sur un PC en stock ne touche à aucun compte', async () => {
+        await ficheSansPoste();
+
+        const res = await as(admin).delete(`/api/materiels_all/${alice.materiel.id_materiels}?compte=1`);
+
+        expect(res.status).toBe(200);
+        expect(res.body.message).toMatch(/inventaire/);
+        expect(await prisma.users.findUnique({ where: { id_n: 10 } })).not.toBeNull();
+    });
+});
+
 describe('Mouvements de stock : rattachés au matricule de l\'utilisateur, pas à sa fiche', () => {
     const creerMouvementPour = async (idN) => {
         const produit = await createProduit({ nom: 'Souris' });

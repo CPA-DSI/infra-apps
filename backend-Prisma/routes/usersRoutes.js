@@ -7,6 +7,7 @@ import { importLimiter } from '../middleware/rateLimiters.js';
 import { encryptPassMail } from '../services/passMailCrypto.js';
 import { annulerLiensReinitialisation, genererMotDePasse, hacherMotDePasse, motDePasseNouvelleAdresse } from '../services/motDePasseService.js';
 import { listerConsultations } from '../services/secretsService.js';
+import { SuppressionCompteError, supprimerCompte } from '../services/suppressionCompteService.js';
 import { validateIdParam } from '../middleware/validateIdParam.js';
 import { sendError, describeRowError } from '../middleware/errorHandler.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -644,43 +645,26 @@ router.delete('/:id', authenticateToken, ensureActiveUser, requirePermission(PER
 
         const user = await prisma.Users.findUnique({
             where: { id_user },
-            select: { id_n: true }
+            select: { id_user: true, id_n: true }
         });
 
         if (!user) {
             return res.status(404).json({ error: "Utilisateur non trouvé." });
         }
 
-        // Détachement des tickets + suppressions liées dans une même transaction :
-        // en cas d'échec, rien n'est supprimé à moitié.
-        await prisma.$transaction(async (tx) => {
-            await tx.ticket.updateMany({
-                where: { idDemandeur: user.id_n },
-                data: { idDemandeur: null }
-            });
-
-            await tx.ticket.updateMany({
-                where: { idAssigne: user.id_n },
-                data: { idAssigne: null }
-            });
-
-            // Les fiches de fermeture qu'il a signées sont conservées (solution des
-            // tickets résolus) : ferme_par passe à NULL par la clé étrangère
-            // (ON DELETE SET NULL), son nom reste dans nom_ferme_par.
-
-            // Ses commentaires sont conservés : id_n_auteur passe à NULL par la
-            // clé étrangère (ON DELETE SET NULL), son nom reste dans nom_auteur.
-
-            await tx.userEmail.deleteMany({
-                where: { user_id: id_user }
-            });
-
-            await tx.users.delete({
-                where: { id_user }
-            });
+        // Une seule transaction : en cas d'échec, rien n'est supprimé à moitié
+        // (détail de ce qui est gardé dans services/suppressionCompteService.js).
+        const { documentsRattaches } = await prisma.$transaction((tx) => supprimerCompte(tx, user, req.user?.id_n));
+        res.json({
+            message: documentsRattaches > 0
+                ? `Utilisateur supprimé avec succès. ${documentsRattaches} document(s) déposé(s) par cet utilisateur vous sont rattachés.`
+                : "Utilisateur supprimé avec succès",
+            documentsRattaches,
         });
-        res.json({ message: "Utilisateur supprimé avec succès" });
     } catch (error) {
+        if (error instanceof SuppressionCompteError) {
+            return res.status(error.status).json({ error: error.message });
+        }
         sendError(res, error, 'DELETE /api/users/:id', "Erreur lors de la suppression de l'utilisateur.");
     }
 });

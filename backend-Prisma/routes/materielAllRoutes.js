@@ -25,6 +25,7 @@ import { sendError } from '../middleware/errorHandler.js';
 import { SYSTEMES } from '../services/etatParcService.js';
 import { formatTicket } from '../services/ticketService.js';
 import { codePcDejaPris, resoudrePoste } from '../services/codeEquipementService.js';
+import { raisonCompteProtege, SuppressionCompteError, supprimerCompte } from '../services/suppressionCompteService.js';
 
 
 const router = express.Router();
@@ -717,22 +718,92 @@ router.put('/:id', requirePermission(PERMISSIONS.MATERIELS_WRITE), asyncHandler(
     }
 }));
 
-// 5. DELETE materiel (URL complète: /api/materiels_all/:id)
+// Compte rattaché à une fiche « Sans poste », pour la confirmation de suppression :
+// ses adresses e-mail, et la raison pour laquelle il ne serait pas supprimé.
+const decrireCompteSansPoste = async (db, materiel, demandeur) => {
+    if (!materiel?.est_vide || materiel.id_n == null) return null;
+    const user = await db.users.findUnique({
+        where: { id_n: materiel.id_n },
+        select: {
+            id_n: true,
+            role: true,
+            emails: { select: { email: true }, orderBy: [{ is_primary: 'desc' }, { email: 'asc' }] },
+            _count: { select: { documentsUploades: true } },
+        },
+    });
+    if (!user) return null;
+    const raison = hasPermission(demandeur?.role, PERMISSIONS.USERS_DELETE)
+        ? raisonCompteProtege(user, demandeur)
+        : 'vous n\'avez pas le droit de supprimer des comptes';
+    return {
+        id_n: user.id_n,
+        role: user.role,
+        emails: user.emails.map((e) => e.email),
+        documents: user._count.documentsUploades,
+        supprimable: !raison,
+        raison,
+    };
+};
+
+// 5a. GET compte lié (URL complète: /api/materiels_all/:id/compte)
+router.get('/:id/compte', requirePermission(PERMISSIONS.MATERIELS_DELETE), asyncHandler(async (req, res) => {
+    const materiel = await prisma.materiels.findUnique({
+        where: { id_materiels: parseInt(req.params.id, 10) },
+        select: { id_n: true, est_vide: true, date_suppression: true },
+    });
+    if (!materiel || materiel.date_suppression) {
+        return res.status(404).json({ error: 'Matériel introuvable.' });
+    }
+    res.json({ compte: await decrireCompteSansPoste(prisma, materiel, req.user) });
+}));
+
+// 5. DELETE materiel (URL complète: /api/materiels_all/:id[?compte=1])
 router.delete('/:id', requirePermission(PERMISSIONS.MATERIELS_DELETE), asyncHandler(async (req, res) => {
-    const { id } = req.params;
+    const id_materiels = parseInt(req.params.id, 10);
+    const avecCompte = ['1', 'true'].includes(String(req.query.compte));
 
     // Suppression logique d'une fiche « Sans poste » ou d'un PC en stock : la
     // fiche, son historique et ses affectations sont conservés ; l'écran repart
     // en stock et le matricule est libéré. Un PC affecté est refusé (400).
+    // Avec ?compte=1, une fiche « Sans poste » emporte aussi le compte de
+    // l'utilisateur et ses adresses e-mail (définitif), sauf compte protégé.
     try {
-        const { sansPoste } = await prisma.$transaction((tx) => retirerPoste(tx, parseInt(id, 10), req.user?.id_n));
-        res.status(200).json({
-            message: sansPoste ? 'Fiche « Sans poste » supprimée.' : 'PC sorti de l\'inventaire.',
+        const resultat = await prisma.$transaction(async (tx) => {
+            const avant = avecCompte
+                ? await tx.materiels.findUnique({ where: { id_materiels }, select: { id_n: true, est_vide: true } })
+                : null;
+            const compte = avant ? await decrireCompteSansPoste(tx, avant, req.user) : null;
+
+            const { sansPoste } = await retirerPoste(tx, id_materiels, req.user?.id_n);
+
+            if (!compte?.supprimable) return { sansPoste, compte, supprime: null };
+            const user = await tx.users.findUnique({ where: { id_n: compte.id_n }, select: { id_user: true, id_n: true } });
+            return { sansPoste, compte, supprime: await supprimerCompte(tx, user, req.user?.id_n) };
         });
+
+        res.status(200).json({ message: messageSuppression(resultat), compteSupprime: Boolean(resultat.supprime) });
     } catch (error) {
+        if (error instanceof SuppressionCompteError) {
+            return res.status(error.status).json({ error: error.message });
+        }
         repondreErreurAffectation(res, error);
     }
 }));
+
+const messageSuppression = ({ sansPoste, compte, supprime }) => {
+    if (!sansPoste) return 'PC sorti de l\'inventaire.';
+    if (supprime) {
+        const emails = supprime.emails.length ? ` (${supprime.emails.join(', ')})` : '';
+        const documents = supprime.documentsRattaches > 0
+            ? ` ${supprime.documentsRattaches} document(s) déposé(s) par cet utilisateur vous sont rattachés.`
+            : '';
+        return `Fiche « Sans poste » supprimée, ainsi que le compte et ses adresses e-mail${emails}.${documents}`;
+    }
+    if (compte && !compte.supprimable) {
+        return `Fiche « Sans poste » supprimée. Le compte est conservé : ${compte.raison}.`;
+    }
+    return 'Fiche « Sans poste » supprimée.';
+};
 
 // 6. POST restaurer (URL complète: /api/materiels_all/:id/restaurer) : un PC
 // sorti de l'inventaire revient en stock.

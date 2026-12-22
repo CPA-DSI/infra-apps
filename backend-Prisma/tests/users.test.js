@@ -132,3 +132,31 @@ describe('DELETE /api/users/:id : fiches de fermeture conservées', () => {
         });
     });
 });
+
+describe('DELETE /api/users/:id : documents et poste', () => {
+    it('rattache ses documents à celui qui supprime au lieu d\'échouer', async () => {
+        const admin = await createUser({ idN: 1, role: 'IT_ADMIN', email: 'admin@test.local' });
+        const user = await createUser({ idN: 2, email: 'bob@test.local' });
+        const doc = await prisma.document.create({ data: { nom_fichier: 'contrat.pdf', chemin_stockage: 'uploads/c.pdf', upload_par: 2 } });
+        await prisma.documentAcces.create({ data: { id_document: doc.id, id_utilisateur: 2, action: 'VIEW' } });
+
+        const res = await as(admin).delete(`/api/users/${user.id_user}`);
+
+        expect(res.status).toBe(200);
+        expect(res.body.documentsRattaches).toBe(1);
+        expect(await prisma.users.findUnique({ where: { id_user: user.id_user } })).toBeNull();
+        expect(await prisma.userEmail.count({ where: { email: 'bob@test.local' } })).toBe(0);
+        expect(await prisma.document.findUnique({ where: { id: doc.id } })).toMatchObject({ upload_par: 1 });
+    });
+
+    it('refuse (409) un utilisateur qui a encore un PC, sans rien supprimer', async () => {
+        const admin = await createUser({ idN: 1, role: 'IT_ADMIN', email: 'admin@test.local' });
+        const user = await createUser({ idN: 2, email: 'bob@test.local', withMateriel: true });
+
+        const res = await as(admin).delete(`/api/users/${user.id_user}`);
+
+        expect(res.status).toBe(409);
+        expect(res.body.error).toMatch(/mettez-le d'abord en stock/);
+        expect(await prisma.userEmail.count({ where: { email: 'bob@test.local' } })).toBe(1);
+    });
+});

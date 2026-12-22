@@ -721,7 +721,7 @@ export const retirerPoste = async (tx, id_materiels, auteurIdN) => {
         libelle,
         auteur
     );
-    return { sansPoste };
+    return { sansPoste, id_n: materiel.id_n };
 };
 
 /**
