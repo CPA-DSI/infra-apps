@@ -1,5 +1,7 @@
+import * as XLSX from 'xlsx';
 import {
   lireDate, lireDuree, lireOuiNon, lireLignesImport, lignesAEnvoyer, fusionnerApercu, MAX_LIGNES_IMPORT,
+  OPTIONS_LECTURE_IMPORT,
 } from './importInterventions';
 
 // Ligne telle que la produit l'export de la page (XLSX.utils.sheet_to_json)
@@ -188,3 +190,17 @@ test('fusionnerApercu : erreurs du fichier, réponse du serveur, avertissements'
     ],
   });
 });
+  it('garde le numéro de ligne Excel après des lignes vides (lecture avec OPTIONS_LECTURE_IMPORT)', () => {
+    const entete = ['Date', 'Type', 'Description'];
+    const feuille = XLSX.utils.aoa_to_sheet([
+      entete,
+      ['01/12/2026 08:00', 'Dépannage', 'ok'],
+      [],
+      [],
+      ['01/12/2026 09:00', 'Dépannage', ''],
+    ]);
+    const { lignes } = lireLignesImport(XLSX.utils.sheet_to_json(feuille, OPTIONS_LECTURE_IMPORT));
+    expect(lignes.map(l => l.ligne)).toEqual([2, 5]);
+    expect(lignes[1].erreurs).toContain('Description manquante.');
+  });
+

@@ -5,6 +5,11 @@
 import { TYPE_CONFIG, SOUS_TYPE_CONFIG, PORTEE_CONFIG } from './interventionConfig';
 
 export const MAX_LIGNES_IMPORT = 2000; // même limite que le backend
+
+// Options de XLSX.utils.sheet_to_json pour lireLignesImport. blankrows : les lignes
+// vides sont gardées (puis ignorées par lireLignesImport) pour que le numéro de
+// ligne affiché reste celui d'Excel ; sans elles, il se décale après chaque ligne vide.
+export const OPTIONS_LECTURE_IMPORT = { defval: '', raw: true, blankrows: true };
 const DUREE_MAX_MINUTES = 7 * 24 * 60;
 const DUREE_LONGUE_MINUTES = 8 * 60;
 
@@ -182,7 +187,7 @@ const lireLigne = (brute, colonnes, numero) => {
 };
 
 /**
- * Lignes brutes (XLSX.utils.sheet_to_json(feuille, { defval: '', raw: true }))
+ * Lignes brutes (XLSX.utils.sheet_to_json(feuille, OPTIONS_LECTURE_IMPORT))
  * -> { erreur } si le fichier est inutilisable, sinon { lignes: [{ ligne, erreurs,
  * avertissements, donnees }] } (donnees = null si la ligne est invalide).
  * Les lignes vides sont ignorées ; le numéro de ligne est celui d'Excel (en-tête = 1).

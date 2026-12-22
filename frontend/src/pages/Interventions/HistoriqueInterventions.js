@@ -21,7 +21,7 @@ import { cssVar } from '../../styles/cssVar';
 import { tableStyles, paginationOptions } from '../../styles/dataTableTheme';
 import InterventionModal from './InterventionModal';
 import ImportInterventionsModal from './ImportInterventionsModal';
-import { lireLignesImport, lignesAEnvoyer, fusionnerApercu } from './importInterventions';
+import { lireLignesImport, lignesAEnvoyer, fusionnerApercu, OPTIONS_LECTURE_IMPORT } from './importInterventions';
 import {
   TYPE_CONFIG, INTERVENTION_TYPES, formatDuree, libelleSousType, SOUS_TYPE_NON_PRECISE,
   PRESETS_INTERVENTIONS, plageDepuisUrl, decalerPlage, libellePlage, libellePoint,
@@ -187,7 +187,7 @@ const HistoriqueInterventions = () => {
     try {
       const wb = XLSX.read(await fichier.arrayBuffer(), { type: 'array' });
       const feuille = wb.Sheets[wb.SheetNames[0]];
-      const brutes = feuille ? XLSX.utils.sheet_to_json(feuille, { defval: '', raw: true }) : [];
+      const brutes = feuille ? XLSX.utils.sheet_to_json(feuille, OPTIONS_LECTURE_IMPORT) : [];
       const affichees = feuille ? XLSX.utils.sheet_to_json(feuille, { defval: '', raw: false }) : [];
       setFichierImport(fichier);
       setDonneesImport({ brutes, affichees });
