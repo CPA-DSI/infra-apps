@@ -103,8 +103,25 @@ const handleSessionError = (error) => {
   return Promise.reject(error);
 };
 
+// Une page HTML à la place des données : la requête /api n'a pas atteint le
+// backend (relais du serveur web absent, index.html renvoyé à sa place). Sans ce
+// contrôle, la connexion paraît réussir et chaque page plante sur des données
+// qui ne sont pas du JSON (page blanche).
+export const API_INJOIGNABLE_MESSAGE = "Le serveur a renvoyé une page web au lieu des données : l'API n'est pas joignable (relais /api du serveur web à vérifier).";
+
+export const rejeterReponseHtml = (response) => {
+  const type = String(response?.headers?.['content-type'] || '');
+  if (type.includes('text/html')) {
+    const erreur = new Error(API_INJOIGNABLE_MESSAGE);
+    erreur.response = { status: response.status, data: { error: API_INJOIGNABLE_MESSAGE } };
+    erreur.config = response.config;
+    return Promise.reject(erreur);
+  }
+  return response;
+};
+
 [apiClient, apiClientUpload].forEach((instance) => {
-  instance.interceptors.response.use((response) => response, handleSessionError);
+  instance.interceptors.response.use(rejeterReponseHtml, handleSessionError);
 });
 
 /**

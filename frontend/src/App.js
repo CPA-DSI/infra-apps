@@ -4,6 +4,7 @@ import FixedNavbarWithLogo from './components/Navbar/FixedNavbarWithLogo';
 import Footer from './components/Footer/Footer';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { hasPermission, PERMISSIONS } from './config/api';
+import ErreurAffichage from './components/ErreurAffichage';
 
 const Login = lazy(() => import('./pages/auth/login'));
 const FirstLoginPasswordChange = lazy(() => import('./pages/auth/FirstLoginPasswordChange'));
@@ -71,10 +72,18 @@ const RootRedirect = () => {
 
 const PageFallback = () => <div>Chargement...</div>;
 
+// Une erreur d'affichage n'efface plus toute l'application ; changer de page
+// (nouvelle clé) retire le message d'erreur.
+const ErreurParPage = ({ children }) => {
+  const location = useLocation();
+  return <ErreurAffichage key={location.pathname}>{children}</ErreurAffichage>;
+};
+
 function AppInner() {
   return (
     <Router>
       <div>
+        <ErreurParPage>
         <Suspense fallback={<PageFallback />}>
           <Routes>
             <Route path="/" element={<RootRedirect />} />
@@ -139,6 +148,7 @@ function AppInner() {
             <Route path="*" element={<NotFound />} />
           </Routes>
         </Suspense>
+        </ErreurParPage>
       </div>
     </Router>
   );

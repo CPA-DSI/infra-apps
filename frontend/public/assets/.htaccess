@@ -1,0 +1,2 @@
+# Un fichier haché absent (ancienne version) doit répondre 404, pas index.html
+FallbackResource disabled
