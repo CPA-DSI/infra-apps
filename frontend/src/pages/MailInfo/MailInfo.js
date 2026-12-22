@@ -7,8 +7,9 @@ import { Alert, Spinner } from 'react-bootstrap';
 import Swal from 'sweetalert2';
 
 import { FaFileExcel, FaPlus, FaSearch, FaTimes, FaSync, FaEnvelope, FaFileImport, FaUsers, FaHistory } from 'react-icons/fa';
-import { fetchUsers, fetchAllMaterielsByIdN, updateUser, updateUserStatus } from '../../services/api';
-import { ROLE_PERMISSIONS, ROLES } from '../../config/api';
+import { fetchUsers, fetchAllMaterielsByIdN, updateUser, updateUserStatus, deleteUser } from '../../services/api';
+import { ROLE_PERMISSIONS, ROLES, hasPermission, PERMISSIONS } from '../../config/api';
+import { useAuth } from '../../contexts/AuthContext';
 import DetailsMailModal from './DetailsMailModal';
 import UserFormModal from './UserFormModal';
 import JournalConsultationsModal from './JournalConsultationsModal';
@@ -46,6 +47,8 @@ const filterClass = (value) => `form-select filter-pill ${value ? 'is-active' : 
 
 
 const UsersManager = () => {
+    const { user: moi } = useAuth();
+    const peutSupprimer = hasPermission(moi?.role, PERMISSIONS.USERS_DELETE);
 
     const [users, setUsers] = useState([]);
     const [allMateriels, setAllMateriels] = useState([]);
@@ -272,6 +275,36 @@ const UsersManager = () => {
             }
         });
     }, [handleStatusUpdate]);
+
+    // Compte resté sans fiche matériel (N/A) : la fiche « Sans poste » a été
+    // supprimée sans lui. Le serveur refuse (409) si une fiche existe encore.
+    const handleDelete = useCallback(async (user) => {
+        const adresses = (user.emails || []).map(e => `<li>${escapeHtml(e.email)}</li>`).join('');
+        const result = await Swal.fire({
+            title: 'Supprimer ce compte ?',
+            html: `Le compte n° <strong>${escapeHtml(String(user.id_n))}</strong> et ses adresses seront supprimés définitivement :`
+                + (adresses ? `<ul class="text-start mt-2 mb-0">${adresses}</ul>` : ''),
+            icon: 'warning',
+            showCancelButton: true,
+            ...swalButtons('danger'),
+            confirmButtonText: 'Oui, supprimer',
+            cancelButtonText: 'Annuler',
+            reverseButtons: true
+        });
+        if (!result.isConfirmed) return;
+        try {
+            const reponse = await deleteUser(user.id_user);
+            await loadData();
+            Swal.fire({
+                icon: 'success',
+                title: 'Compte supprimé',
+                text: reponse?.message || 'Utilisateur supprimé avec succès',
+                timer: 3000, showConfirmButton: false, toast: true, position: 'top-end'
+            });
+        } catch (err) {
+            Swal.fire({ icon: 'error', title: 'Suppression impossible', text: err.message, confirmButtonText: 'OK' });
+        }
+    }, [loadData]);
 
     const openEdit = (user) => {
         setUserModalData(user);
@@ -585,14 +618,15 @@ const UsersManager = () => {
         {
             name: 'Actions',
             cell: row => (
-                <ActionButtons row={row} handleView={openDetails} handleEdit={openEdit} handleToggleStatus={handleToggleStatus} />
+                <ActionButtons row={row} handleView={openDetails} handleEdit={openEdit} handleToggleStatus={handleToggleStatus}
+                    handleDelete={peutSupprimer && Number(row.id_n) !== Number(moi?.id_n) ? handleDelete : undefined} />
             ),
             ignoreRowClick: true, 
             button: true, 
-            width: '120px', 
+            width: '150px', 
             center: true
         }
-    ], [columnWidths, handleRoleChangeRequest, handleToggleStatus]);
+    ], [columnWidths, handleRoleChangeRequest, handleToggleStatus, handleDelete, peutSupprimer, moi?.id_n]);
 
     return (
         <div className="container-fluid py-2 px-2 page-mail">
