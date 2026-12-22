@@ -1,6 +1,6 @@
 import React from 'react';
 import { render, screen } from '@testing-library/react';
-import DashboardHistoriqueChart, { alerteReception } from './DashboardHistoriqueChart';
+import DashboardHistoriqueChart, { alerteReception, computeTrend } from './DashboardHistoriqueChart';
 import { fetchAllMouvements, fetchAnneesDisponibles, fetchDerniereEntree } from '../../services/api';
 
 vi.mock('react-apexcharts', () => ({ default: () => null }));
@@ -11,7 +11,7 @@ vi.mock('../../services/api', () => ({
 }));
 
 const ANNEE = new Date().getFullYear();
-const mois = (valeurs) => Array.from({ length: 12 }, (_, i) => ({ mois: i + 1, total_entrees: 0, total_sorties: 0, total_ajustements: 0, ...valeurs[i] }));
+const mois = (valeurs) => Array.from({ length: 12 }, (_, i) => ({ mois: i + 1, total_entrees: 0, total_sorties: 0, total_ajustements: 0, total_corrections: 0, ...valeurs[i] }));
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -50,4 +50,28 @@ test('Bilan : pas d\'alerte quand une réception est récente', async () => {
   render(<DashboardHistoriqueChart />);
   expect(await screen.findByText(/unités d'ajustements automatiques/)).toBeInTheDocument();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+test('Bilan : corrections de stock hors sorties et hors solde', async () => {
+  fetchDerniereEntree.mockResolvedValue(new Date().toISOString().slice(0, 10));
+  fetchAllMouvements.mockImplementation(async (annee) => (annee === ANNEE
+    ? mois({ 0: { total_entrees: 60, total_sorties: 40, total_corrections: 900 } })
+    : mois({ 0: { total_entrees: 100, total_sorties: 40 } })));
+  render(<DashboardHistoriqueChart />);
+  expect(await screen.findByText(/900 unités retirées par des corrections de stock/)).toBeInTheDocument();
+  // Solde : 60 entrées − 40 sorties (les 900 unités corrigées ne comptent pas)
+  expect(screen.getByText('20')).toBeInTheDocument();
+});
+
+describe('computeTrend', () => {
+  it('pas de pourcentage quand le solde change de signe', () => {
+    expect(computeTrend(-1197, 817)).toBeNull();
+    expect(computeTrend(50, -20)).toBeNull();
+  });
+  it('variation habituelle sinon, dénominateur en valeur absolue', () => {
+    expect(computeTrend(150, 100)).toBe(50);
+    expect(computeTrend(-224, -564)).toBeCloseTo(60.28, 1);
+    expect(computeTrend(0, 0)).toBe(0);
+    expect(computeTrend(10, 0)).toBeNull();
+  });
 });

@@ -61,29 +61,34 @@ const fmt = (n) => Number(n || 0).toLocaleString('fr-FR');
 const sum = (arr) => arr.reduce((a, b) => a + b, 0);
 
 // Réponse de GET /mouvements/stats/:year : [{ mois: 1..12, total_entrees, total_sorties,
-// total_ajustements }] → tableaux de 12 valeurs. Les ajustements automatiques de
-// l'ancien outil ne sont pas des réceptions : ils restent hors des entrées.
+// total_ajustements, total_corrections }] → tableaux de 12 valeurs. Hors bilan :
+// les ajustements (ancien outil, corrections de stock en entrée) ne sont pas des
+// réceptions, les corrections de stock en sortie ne sont pas des distributions.
 // Les éventuels doublons d'un même mois sont cumulés.
 const toMonthly = (rows) => {
   const entrees = Array(12).fill(0);
   const sorties = Array(12).fill(0);
   const ajustements = Array(12).fill(0);
-  (Array.isArray(rows) ? rows : []).forEach(({ mois, total_entrees, total_sorties, total_ajustements }) => {
+  const corrections = Array(12).fill(0);
+  (Array.isArray(rows) ? rows : []).forEach(({ mois, total_entrees, total_sorties, total_ajustements, total_corrections }) => {
     const idx = parseInt(mois, 10) - 1;
     if (idx >= 0 && idx < 12) {
       entrees[idx] += Number(total_entrees) || 0;
       sorties[idx] += Number(total_sorties) || 0;
       ajustements[idx] += Number(total_ajustements) || 0;
+      corrections[idx] += Number(total_corrections) || 0;
     }
   });
-  return { entrees, sorties, ajustements };
+  return { entrees, sorties, ajustements, corrections };
 };
 
 // Variation en % par rapport à N-1. null = pas de base de comparaison.
 // Le dénominateur est en valeur absolue : pour un solde net négatif
 // (ex. -564 → -224), une amélioration doit donner une variation positive.
-const computeTrend = (current, previous) => {
+// Un solde qui change de signe (817 → -1197) n'a pas de variation lisible : null.
+export const computeTrend = (current, previous) => {
   if (previous === 0) return current === 0 ? 0 : null;
+  if (current * previous < 0) return null;
   return ((current - previous) / Math.abs(previous)) * 100;
 };
 
@@ -160,7 +165,7 @@ const Icons = {
 const StatCard = ({
   type, icon, label, value, unit,
   prevLabel, prevValue, trendValue, trendPositiveWhen,
-  sparkData,
+  sparkData, trendAbsentTitle = 'Aucune valeur N-1 sur la même période : variation non calculable',
 }) => {
   const hasTrend   = trendValue !== null && Number.isFinite(trendValue);
   const isPositive = trendPositiveWhen === 'up' ? trendValue >= 0 : trendValue <= 0;
@@ -216,7 +221,7 @@ const StatCard = ({
               <span>{sign}{trendValue.toFixed(1)}%</span>
             </div>
           ) : (
-            <div className="dhc-stat-trend neutral" title="Aucune valeur N-1 sur la même période : variation non calculable">
+            <div className="dhc-stat-trend neutral" title={trendAbsentTitle}>
               <span>N/A</span>
             </div>
           )}
@@ -491,6 +496,7 @@ const DashboardHistoriqueChart = () => {
           entrees: current.entrees,
           sorties: current.sorties,
           ajustements: current.ajustements,
+          corrections: current.corrections,
           prevEntrees: prev.entrees,
           prevSorties: prev.sorties,
         });
@@ -534,6 +540,7 @@ const DashboardHistoriqueChart = () => {
   const periodEntrees     = sum(filteredEntrees);
   const periodSorties     = sum(filteredSorties);
   const periodAjustements = sum((data?.ajustements ?? ZEROS).slice(rangeStart, rangeEnd + 1));
+  const periodCorrections = sum((data?.corrections ?? ZEROS).slice(rangeStart, rangeEnd + 1));
   const alerte            = alerteReception(derniereEntree, year);
   const periodPrevEntrees = sum(allPrevEntrees.slice(rangeStart, cmpEnd + 1));
   const periodPrevSorties = sum(allPrevSorties.slice(rangeStart, cmpEnd + 1));
@@ -548,6 +555,7 @@ const DashboardHistoriqueChart = () => {
   const entreesPercent  = hasPrevData ? computeTrend(periodEntrees, periodPrevEntrees) : null;
   const sortiesPercent  = hasPrevData ? computeTrend(periodSorties, periodPrevSorties) : null;
   const netValuePercent = hasPrevData ? computeTrend(netValue, prevNetValue) : null;
+  const netChangeDeSigne = hasPrevData && netValue * prevNetValue < 0;
 
   const prevLabel = isPartialYear && !isFuturePeriod
     ?`N-1 (${year - 1}, ${MONTHS_SHORT[rangeStart].toLowerCase()}.–${MONTHS_SHORT[cmpEnd].toLowerCase()}.)`
@@ -760,17 +768,26 @@ const DashboardHistoriqueChart = () => {
             trendValue={netValuePercent}
             trendPositiveWhen="up"
             sparkData={filteredNet}
+            trendAbsentTitle={netChangeDeSigne
+              ? 'Le solde change de signe par rapport à N-1 : un pourcentage n\'aurait pas de sens'
+              : undefined}
           />
         </div>
 
         {/* ── Barre de progression Entrées vs Sorties ── */}
         <FlowProgressBar entrees={periodEntrees} sorties={periodSorties} />
 
-        {/* ── Ajustements automatiques, hors entrées ── */}
+        {/* ── Hors bilan : ajustements (hors entrées) et corrections de stock (hors sorties) ── */}
         {periodAjustements > 0 && (
           <p className="dhc-ajustements">
-            {fmt(periodAjustements)} unités d&apos;ajustements automatiques (ancien outil, sorties supérieures aux entrées)
+            {fmt(periodAjustements)} unités d&apos;ajustements automatiques ou de corrections de stock en entrée
             ne sont pas comptées dans les entrées : ce ne sont pas des réceptions.
+          </p>
+        )}
+        {periodCorrections > 0 && (
+          <p className="dhc-ajustements">
+            {fmt(periodCorrections)} unités retirées par des corrections de stock (écart avec le comptage)
+            ne sont pas comptées dans les sorties : ce ne sont pas des distributions.
           </p>
         )}
 

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterAll } from 'vitest';
 import { prisma, resetDatabase, createUser, createProduit, createLocal } from './helpers/db.js';
 import { as } from './helpers/http.js';
-import { categorieMouvement, parseAnnee, calculerStockApres, estAjustementAuto } from '../services/mouvementsStatsService.js';
+import { categorieMouvement, parseAnnee, calculerStockApres, estAjustementAuto, estCorrectionStock, estAjustement } from '../services/mouvementsStatsService.js';
 
 const mouvement = (produit, type, quantite, date, extra = {}) => prisma.mouvement.create({
     data: {
@@ -29,6 +29,16 @@ describe('mouvementsStatsService (unitaire)', () => {
         expect(estAjustementAuto('Réception fournisseur')).toBe(false);
         expect(estAjustementAuto('Entrée automatique')).toBe(false);
         expect(estAjustementAuto(null)).toBe(false);
+    });
+
+    it('reconnaît les corrections de stock de l\'import', () => {
+        expect(estCorrectionStock('Correction de stock 22/12/2026')).toBe(true);
+        expect(estCorrectionStock(' correction DE STOCK')).toBe(true);
+        expect(estCorrectionStock('Régularisation 22/12/2026')).toBe(false);
+        expect(estCorrectionStock(null)).toBe(false);
+        expect(estAjustement('Correction de stock')).toBe(true);
+        expect(estAjustement('Ajustement automatique')).toBe(true);
+        expect(estAjustement('Fabien 1000')).toBe(false);
     });
 
     it('valide une année', () => {
@@ -123,8 +133,18 @@ describe('Routes stats des mouvements par produit', () => {
         await mouvement(souris, 'SORTIE', 5, '2026-02-03');
         const { status, body } = await as(admin).get('/api/mouvements/stats/2026');
         expect(status).toBe(200);
-        expect(body[0]).toEqual({ mois: 1, total_entrees: 14, total_sorties: 0, total_ajustements: 23 });
-        expect(body[1]).toEqual({ mois: 2, total_entrees: 0, total_sorties: 5, total_ajustements: 0 });
+        expect(body[0]).toEqual({ mois: 1, total_entrees: 14, total_sorties: 0, total_ajustements: 23, total_corrections: 0 });
+        expect(body[1]).toEqual({ mois: 2, total_entrees: 0, total_sorties: 5, total_ajustements: 0, total_corrections: 0 });
+    });
+
+    it('GET /api/mouvements/stats/:year met les corrections de stock hors entrées et hors sorties', async () => {
+        const cable = await createProduit({ nom: 'Câble réseau' });
+        await mouvement(cable, 'ENTREE', 600, '2026-12-04');
+        await mouvement(cable, 'SORTIE', 40, '2026-12-10', { motif: 'Fabien 1000' });
+        await mouvement(cable, 'SORTIE', 900, '2026-12-22', { motif: 'Correction de stock 22/12/2026' });
+        await mouvement(cable, 'ENTREE_QUANTITE', 3, '2026-12-22', { motif: 'Correction de stock 22/12/2026' });
+        const { body } = await as(admin).get('/api/mouvements/stats/2026');
+        expect(body[11]).toEqual({ mois: 12, total_entrees: 600, total_sorties: 40, total_ajustements: 3, total_corrections: 900 });
     });
 
     it('GET /api/mouvements/derniere-entree ignore les ajustements automatiques et les sorties', async () => {
@@ -133,6 +153,7 @@ describe('Routes stats des mouvements par produit', () => {
         await mouvement(souris, 'ENTREE', 10, '2025-07-24');
         await mouvement(souris, 'ENTREE_QUANTITE', 6, '2026-04-22', { motif: 'AJUSTEMENT AUTOMATIQUE' });
         await mouvement(souris, 'SORTIE', 1, '2026-12-15');
+        await mouvement(souris, 'ENTREE_QUANTITE', 3, '2026-12-22', { motif: 'Correction de stock 22/12/2026' });
         expect((await as(admin).get('/api/mouvements/derniere-entree')).body).toEqual({ date: '2025-07-24' });
         await mouvement(souris, 'ENTREE_QUANTITE', 2, '2025-09-01', { motif: 'Réception' });
         expect((await as(admin).get('/api/mouvements/derniere-entree')).body).toEqual({ date: '2025-09-01' });

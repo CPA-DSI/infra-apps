@@ -12,7 +12,7 @@ import {
     annulerEffetMouvement, modifierEffetMouvement, verrouillerMouvement
 } from '../services/stockService.js';
 import { toDateOnly, todayDateOnly } from '../services/dateOnly.js';
-import { parseAnnee, statsProduitsAnnee, historiqueProduit, estAjustementAuto, MOTIF_AJUSTEMENT_AUTO } from '../services/mouvementsStatsService.js';
+import { parseAnnee, statsProduitsAnnee, historiqueProduit, estAjustement, estCorrectionStock, MOTIFS_AJUSTEMENT } from '../services/mouvementsStatsService.js';
 import { validateIdParam } from '../middleware/validateIdParam.js';
 import { sendError } from '../middleware/errorHandler.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -161,8 +161,10 @@ router.get('/stats/:year', requirePermission(PERMISSIONS.STOCKS_READ), async (re
       select: { date_mouvement: true, type_mouvement: true, quantite: true, motif: true },
     });
 
-    // Les ajustements automatiques de l'ancien outil sont comptés à part
-    // (total_ajustements) : ce ne sont pas des réceptions.
+    // Comptés à part, hors entrées et sorties : les ajustements automatiques de
+    // l'ancien outil et les corrections de stock en entrée (total_ajustements, pas
+    // des réceptions) ; les corrections de stock en sortie (total_corrections, pas
+    // des distributions : elles ramènent le stock au comptage).
     const statsMensuelles = mouvements.reduce((acc, m) => {
       const date = new Date(m.date_mouvement);
       const moisIndex = date.getUTCMonth();
@@ -170,11 +172,14 @@ router.get('/stats/:year', requirePermission(PERMISSIONS.STOCKS_READ), async (re
       const type = m.type_mouvement ? m.type_mouvement.trim().toUpperCase() : "";
 
       if (type.includes('ENTREE')) {
-        if (estAjustementAuto(m.motif)) acc[moisIndex].total_ajustements += qte;
+        if (estAjustement(m.motif)) acc[moisIndex].total_ajustements += qte;
         else acc[moisIndex].total_entrees += qte;
-      } else if (type.includes('SORTIE')) acc[moisIndex].total_sorties += qte;
+      } else if (type.includes('SORTIE')) {
+        if (estCorrectionStock(m.motif)) acc[moisIndex].total_corrections += qte;
+        else acc[moisIndex].total_sorties += qte;
+      }
       return acc;
-    }, Array.from({ length: 12 }, (_, i) => ({ mois: i + 1, total_entrees: 0, total_sorties: 0, total_ajustements: 0 })));
+    }, Array.from({ length: 12 }, (_, i) => ({ mois: i + 1, total_entrees: 0, total_sorties: 0, total_ajustements: 0, total_corrections: 0 })));
 
     res.json(statsMensuelles);
   } catch (error) {
@@ -214,7 +219,7 @@ router.get('/produit/:id/historique', requirePermission(PERMISSIONS.STOCKS_READ)
 
 // ----------------------------------------------------
 // DERNIÈRE RÉCEPTION (GET /derniere-entree)
-// Date de la dernière entrée de stock, ajustements automatiques exclus :
+// Date de la dernière entrée de stock, ajustements et corrections de stock exclus :
 // { date: 'AAAA-MM-JJ' | null }. Le Bilan signale ainsi un oubli de saisie.
 // ----------------------------------------------------
 router.get('/derniere-entree', requirePermission(PERMISSIONS.STOCKS_READ), asyncHandler(async (req, res) => {
@@ -222,7 +227,9 @@ router.get('/derniere-entree', requirePermission(PERMISSIONS.STOCKS_READ), async
     where: {
       type_mouvement: { in: ['ENTREE', 'ENTREE_QUANTITE'] },
       // Un motif vide n'est pas un ajustement (NOT seul écarterait les NULL)
-      OR: [{ motif: null }, { NOT: { motif: { startsWith: MOTIF_AJUSTEMENT_AUTO, mode: 'insensitive' } } }],
+      OR: [{ motif: null }, {
+        NOT: { OR: MOTIFS_AJUSTEMENT.map(prefixe => ({ motif: { startsWith: prefixe, mode: 'insensitive' } })) },
+      }],
     },
     orderBy: [{ date_mouvement: 'desc' }, { id_mouvement: 'desc' }],
     select: { date_mouvement: true },

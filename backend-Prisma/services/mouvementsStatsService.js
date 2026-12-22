@@ -19,9 +19,20 @@ export function categorieMouvement(typeMouvement) {
 // dépassaient ses entrées (« Ajustement automatique », arrivés par l'import Excel).
 // Ils corrigent un stock devenu négatif : ce ne sont pas des réceptions.
 export const MOTIF_AJUSTEMENT_AUTO = 'Ajustement automatique';
-export const estAjustementAuto = (motif) => typeof motif === 'string'
+// Motif des corrections d'inventaire arrivées par l'import Excel (« Correction de
+// stock 22/12/2026 », remarque « Écart après import… ») : elles ramènent le stock
+// au comptage. Ni réceptions (en entrée) ni distributions (en sortie).
+export const MOTIF_CORRECTION_STOCK = 'Correction de stock';
+
+const commencePar = (motif, prefixe) => typeof motif === 'string'
     && motif.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
-        .startsWith(MOTIF_AJUSTEMENT_AUTO.toLowerCase());
+        .startsWith(prefixe.toLowerCase());
+export const estAjustementAuto = (motif) => commencePar(motif, MOTIF_AJUSTEMENT_AUTO);
+export const estCorrectionStock = (motif) => commencePar(motif, MOTIF_CORRECTION_STOCK);
+/** Mouvement hors bilan : ajustement automatique ou correction de stock. */
+export const estAjustement = (motif) => estAjustementAuto(motif) || estCorrectionStock(motif);
+// Préfixes de ces motifs, pour les filtres Prisma (startsWith, insensible à la casse)
+export const MOTIFS_AJUSTEMENT = [MOTIF_AJUSTEMENT_AUTO, MOTIF_CORRECTION_STOCK];
 
 const totauxVides = () => ({ entrees: 0, ajustements: 0, sorties: 0 });
 const moisVides = () => Array.from({ length: 12 }, (_, i) => ({ mois: i + 1, ...totauxVides() }));
