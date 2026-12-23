@@ -18,6 +18,7 @@ import {
 } from 'react-icons/fa';
 
 import AuthLogo from '../../components/AuthLogo/AuthLogo';
+import SelecteurSociete from '../../components/SelecteurSociete/SelecteurSociete';
 import { version as APP_VERSION } from '../../../package.json';
 
 // --- IMPORTS CSS ---
@@ -188,6 +189,11 @@ const Login = () => {
               <span>{formError}</span>
             </div>
           )}
+
+          <p className="login-label" id="login-societe-label">
+            Société
+          </p>
+          <SelecteurSociete ariaLabelledBy="login-societe-label" />
 
           <label className="login-label" htmlFor="login-email">
             Adresse e-mail

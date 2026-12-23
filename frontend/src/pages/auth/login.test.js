@@ -3,6 +3,8 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import Login from './login';
 import { AuthProvider } from '../../contexts/AuthContext';
+import { SocieteProvider } from '../../contexts/SocieteContext';
+import { CLE_STOCKAGE } from '../../services/societe';
 import { login, getCurrentUserProfile } from '../../services/api';
 
 vi.mock('../../services/api', () => ({
@@ -142,5 +144,39 @@ describe('Login - echec de connexion', () => {
     expect(await screen.findByText('Identifiants invalides.')).toBeInTheDocument();
     expect(emailInput()).toHaveValue('user@example.com');
     expect(passwordInput()).toHaveValue('');
+  });
+});
+
+describe('Login - choix de la societe', () => {
+  afterEach(() => window.localStorage.removeItem(CLE_STOCKAGE));
+
+  const renderAvecSociete = () =>
+    render(
+      <MemoryRouter>
+        <AuthProvider>
+          <SocieteProvider>
+            <Login />
+          </SocieteProvider>
+        </AuthProvider>
+      </MemoryRouter>
+    );
+
+  test('affiche le selecteur avant connexion, sur le dernier choix memorise', () => {
+    window.localStorage.setItem(CLE_STOCKAGE, 'CPA');
+    renderAvecSociete();
+
+    const groupe = screen.getByRole('radiogroup', { name: 'Société' });
+    expect(groupe).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'EXPERTS CPA' })).toHaveAttribute('aria-checked', 'true');
+  });
+
+  test('memorise le choix pour l\'appliquer apres connexion', () => {
+    renderAvecSociete();
+    expect(screen.getByRole('radio', { name: 'Tous' })).toHaveAttribute('aria-checked', 'true');
+
+    fireEvent.click(screen.getByRole('radio', { name: 'RFC' }));
+
+    expect(screen.getByRole('radio', { name: 'RFC' })).toHaveAttribute('aria-checked', 'true');
+    expect(window.localStorage.getItem(CLE_STOCKAGE)).toBe('RFC');
   });
 });

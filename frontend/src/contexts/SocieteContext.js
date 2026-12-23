@@ -6,7 +6,7 @@ import { appliquerSociete, lireChoixMemorise, memoriserChoix, normaliserSociete 
 // utilisateur simple ne voit que ses propres données, sans filtre de société.
 const ROLES_AVEC_SELECTEUR = ['IT_ADMIN', 'DIRECTION'];
 
-const SocieteContext = createContext({ societe: '', choisirSociete: () => {}, selecteurVisible: false });
+const SocieteContext = createContext({ societe: '', choix: '', choisirSociete: () => {}, selecteurVisible: false });
 
 export const SocieteProvider = ({ children }) => {
   const { user } = useAuth();
@@ -25,7 +25,12 @@ export const SocieteProvider = ({ children }) => {
     setChoix(v);
   }, []);
 
-  const value = useMemo(() => ({ societe, choisirSociete, selecteurVisible }), [societe, choisirSociete, selecteurVisible]);
+  // choix : dernier choix mémorisé, même avant la connexion (page de connexion) ;
+  // societe : celle réellement appliquée, '' pour les rôles sans sélecteur.
+  const value = useMemo(
+    () => ({ societe, choix, choisirSociete, selecteurVisible }),
+    [societe, choix, choisirSociete, selecteurVisible],
+  );
 
   return <SocieteContext.Provider value={value}>{children}</SocieteContext.Provider>;
 };

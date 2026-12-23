@@ -4,7 +4,6 @@ import FixedNavbarWithLogo from './components/Navbar/FixedNavbarWithLogo';
 import Footer from './components/Footer/Footer';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { SocieteProvider, useSociete } from './contexts/SocieteContext';
-import { BandeauSociete } from './components/SelecteurSociete/SelecteurSociete';
 import { hasPermission, PERMISSIONS } from './config/api';
 import ErreurAffichage from './components/ErreurAffichage';
 
@@ -50,7 +49,6 @@ const AppLayout = () => {
     <div className="app-shell">
       <FixedNavbarWithLogo />
       <main className="main-content-wrapper">
-        <BandeauSociete />
         {/* Changer de société recharge la page affichée avec le nouveau filtre */}
         <Outlet key={societe || 'tous'} />
       </main>

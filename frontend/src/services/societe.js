@@ -1,4 +1,4 @@
-// Société choisie dans le sélecteur RFC / CPA de la barre du haut.
+// Société choisie dans le sélecteur RFC / CPA de la page de connexion.
 // Gardée hors de React pour que l'intercepteur axios (services/api/client.js)
 // l'ajoute à chaque requête dans l'en-tête X-Societe ; '' = toutes les sociétés.
 // Le contexte (contexts/SocieteContext.js) la tient à jour.
