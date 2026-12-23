@@ -53,6 +53,7 @@ const FormItem = memo(
     showRequiredMark = true,
     nativeRequired = false,
     min,
+    placeholder,
   }) => {
     const htmlRequired = nativeRequired && required ? true : undefined;
 
@@ -129,7 +130,7 @@ const FormItem = memo(
           value={formData[name] || ''}
           onChange={handleChange}
           className="add-modal-input"
-          placeholder={type === 'date' ? undefined : `Entrez ${label.toLowerCase()}`}
+          placeholder={type === 'date' ? undefined : (placeholder ?? `Entrez ${label.toLowerCase()}`)}
           disabled={disabled}
           min={min}
           required={htmlRequired}

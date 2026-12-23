@@ -122,6 +122,8 @@ const EcransModal = ({ onClose, onEcranModifie }) => {
     const [filtreStatut, setFiltreStatut] = useState('');
     const [recherche, setRecherche] = useState('');
     const [etiquettesOuvertes, setEtiquettesOuvertes] = useState(false);
+    // Étiquette d'un seul écran, demandée depuis sa ligne
+    const [etiquetteEcran, setEtiquetteEcran] = useState(null);
     const [ecranModifie, setEcranModifie] = useState(null); // null : formulaire d'ajout
     const [succes, setSucces] = useState(null);
 
@@ -176,6 +178,15 @@ const EcransModal = ({ onClose, onEcranModifie }) => {
     // À la place de la liste, qui revient à la fermeture avec ses filtres
     if (etiquettesOuvertes) {
         return <EtiquettesModal ecrans={ecransFiltres} onClose={() => setEtiquettesOuvertes(false)} />;
+    }
+    if (etiquetteEcran) {
+        return (
+            <EtiquettesModal
+                ecrans={[etiquetteEcran]}
+                sousTitre={`Étiquette de l'écran ${etiquetteEcran.code_ecran}`}
+                onClose={() => setEtiquetteEcran(null)}
+            />
+        );
     }
 
     return (
@@ -264,6 +275,18 @@ const EcransModal = ({ onClose, onEcranModifie }) => {
                                         <td>{e.materiel?.equipe || '—'}</td>
                                         <td>{e.materiel?.code_pc || '—'}</td>
                                         <td className="mat-cell-end mat-cell-nowrap">
+                                            {/* Un écran réformé a quitté le parc : pas d'étiquette */}
+                                            {e.statut !== 'REFORME' && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setEtiquetteEcran(e)}
+                                                    className="btn-pill btn-pill-secondary mat-btn-sm me-1"
+                                                    aria-label={`Étiquette QR de l'écran ${e.code_ecran}`}
+                                                    title="Imprimer l'étiquette QR de cet écran"
+                                                >
+                                                    <FaQrcode size={11} aria-hidden="true" /> QR
+                                                </button>
+                                            )}
                                             <button
                                                 type="button"
                                                 onClick={() => ouvrirFormulaire(e)}

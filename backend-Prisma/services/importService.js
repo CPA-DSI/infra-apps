@@ -4,6 +4,7 @@
 // puis ouverture des affectations et rattachement des écrans.
 import prisma from '../prismaClient.js';
 import { SITES_CPA, societeDuSite } from './societeService.js';
+import { attribuerCodesPc } from './codeEquipementService.js';
 import { describeRowError } from '../middleware/errorHandler.js';
 import { genererMotDePasse, hacherMotDePasse } from './motDePasseService.js';
 import { encryptSecret } from './passMailCrypto.js';
@@ -880,6 +881,15 @@ export async function importMateriels(items, idNAuteur) {
         }
     }
 
+    // PC importés sans code : code du site (PCP-<marque>-<numéro>-<société>),
+    // pour qu'ils aient tout de suite leur étiquette QR.
+    let codesAttribues = [];
+    try {
+        codesAttribues = await prisma.$transaction((tx) => attribuerCodesPc(tx, postesImportes.map((m) => m.id_materiels)));
+    } catch (codeError) {
+        warnings.push({ index: null, utilisateur: null, error: `Codes PC non attribués : ${codeError.message}` });
+    }
+
     let message;
     if (successCount === 0) {
         message = `Aucun élément importé sur ${items.length} (${errors.length} échec(s))`;
@@ -896,6 +906,9 @@ export async function importMateriels(items, idNAuteur) {
     }
     if (skipped.length > 0) {
         message += `, ${skipped.length} ligne(s) ignorée(s)`;
+    }
+    if (codesAttribues.length > 0) {
+        message += `, ${codesAttribues.length} code(s) PC attribué(s)`;
     }
 
     return {
@@ -918,6 +931,7 @@ export async function importMateriels(items, idNAuteur) {
         warnings: warnings,
         skipped: skipped,
         createdUsers: createdUsers,
+        codesAttribues,
         message
     };
 }

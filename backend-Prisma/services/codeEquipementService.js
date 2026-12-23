@@ -56,3 +56,89 @@ export const resoudreEcran = async (db, reference) => {
         ?? candidats.find((e) => cle(e.code_ecran) === cle(reference));
     return ecran?.id_ecran ?? commeIdentifiant(reference);
 };
+
+// --- Code PC attribué automatiquement -------------------------------------
+// Format du parc : PCP-<2 lettres de la marque>-<numéro sur 4 chiffres>-<société>,
+// par exemple PCP-HP-0141-CPA. Chaque site a sa plage de numéros ; un local
+// absent de cette liste (RESERVE ET HS…) ne reçoit pas de code automatique.
+export const PLAGES_CODE_PC = {
+    MADAFIT: { debut: 1, fin: 299, suffixe: 'CPA' },
+    BNI: { debut: 300, fin: 499, suffixe: 'RFC' },
+    MATURA: { debut: 500, fin: 799, suffixe: 'CPA' },
+    ANTSIRABE: { debut: 800, fin: 1199, suffixe: 'CPA' },
+};
+
+// Verrou des attributions : deux ajouts simultanés ne prennent pas le même numéro
+const VERROU_CODE_PC = 734001;
+
+const sansAccents = (texte) => String(texte ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+/** Plage du local (nom libre, majuscules et accents ignorés), ou null. */
+export const plageDuLocal = (nomLocal) => PLAGES_CODE_PC[sansAccents(nomLocal).trim().toUpperCase()] ?? null;
+
+/** 'HP' pour HP, 'DE' pour DELL, 'LE' pour LENOVO… ; null sans marque exploitable. */
+export const prefixeMarque = (nomMarque) => {
+    const lettres = sansAccents(nomMarque).toUpperCase().replace(/[^A-Z]/g, '');
+    return lettres.length >= 2 ? lettres.slice(0, 2) : null;
+};
+
+/**
+ * Numéro suivant le plus grand déjà pris dans la plage (codes PC, y compris des
+ * fiches supprimées, et codes écran) : un numéro n'est jamais réattribué, une
+ * ancienne étiquette ne peut donc pas désigner un autre PC. null si la plage est pleine.
+ */
+export const prochainNumero = (codes, plage) => {
+    const motif = new RegExp(`^[A-Z]+-[A-Z]+-(\\d{4})-${plage.suffixe}$`, 'i');
+    let max = plage.debut - 1;
+    for (const code of codes) {
+        const n = Number(motif.exec(String(code ?? '').trim())?.[1]);
+        if (n >= plage.debut && n <= plage.fin && n > max) max = n;
+    }
+    return max < plage.fin ? max + 1 : null;
+};
+
+/**
+ * Donne un code aux PC listés qui n'en ont pas (fiches « Sans poste » et
+ * supprimées exclues). À appeler dans une transaction : le verrou est relâché
+ * à sa fin. @returns {Promise<Array<{ id_materiels, code_pc, utilisateur }>>} codes attribués
+ */
+export const attribuerCodesPc = async (tx, idsMateriels) => {
+    if (!idsMateriels.length) return [];
+    const sansCode = await tx.materiels.findMany({
+        where: {
+            id_materiels: { in: idsMateriels },
+            date_suppression: null,
+            est_vide: false,
+            OR: [{ code_pc: null }, { code_pc: '' }],
+        },
+        select: {
+            id_materiels: true,
+            utilisateur: true,
+            local: { select: { nom_local: true } },
+            marque: { select: { nom_marque: true } },
+        },
+        orderBy: { id_materiels: 'asc' },
+    });
+    if (!sansCode.length) return [];
+
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${VERROU_CODE_PC})`;
+    const [pcs, ecrans] = await Promise.all([
+        tx.materiels.findMany({ where: { code_pc: { not: null } }, select: { code_pc: true } }),
+        tx.ecran.findMany({ select: { code_ecran: true } }),
+    ]);
+    const codes = [...pcs.map((p) => p.code_pc), ...ecrans.map((e) => e.code_ecran)];
+
+    const attribues = [];
+    for (const pc of sansCode) {
+        const plage = plageDuLocal(pc.local?.nom_local);
+        const prefixe = prefixeMarque(pc.marque?.nom_marque);
+        if (!plage || !prefixe) continue;
+        const numero = prochainNumero(codes, plage);
+        if (numero === null) continue;
+        const code_pc = `PCP-${prefixe}-${String(numero).padStart(4, '0')}-${plage.suffixe}`;
+        await tx.materiels.update({ where: { id_materiels: pc.id_materiels }, data: { code_pc } });
+        codes.push(code_pc);
+        attribues.push({ id_materiels: pc.id_materiels, code_pc, utilisateur: pc.utilisateur });
+    }
+    return attribues;
+};

@@ -538,6 +538,10 @@ export const useMaterielImportExport = ({ materiels, filteredMateriels, filterNo
             if (stats.sansPoste > 0) {
                 successText += `\nDont ${stats.sansPoste} personne(s) sans poste.`;
             }
+            const codesAttribues = response.data.codesAttribues || [];
+            if (codesAttribues.length > 0) {
+                successText += `\n${codesAttribues.length} code(s) PC attribué(s) automatiquement : étiquettes QR prêtes à imprimer.`;
+            }
             if (warningCount > 0) {
                 successText += `\n${warningCount} avertissement(s).`;
             }

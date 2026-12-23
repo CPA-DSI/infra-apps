@@ -201,8 +201,10 @@ const AddModal = ({ onClose, onMaterialAdded }) => {
         };
 
         try {
-            const { compteCree } = await addMateriel(dataToSend);
-            showNotification("Matériel ajouté avec succès !", 'success');
+            const { compteCree, materiel } = await addMateriel(dataToSend);
+            // Code PC laissé vide : le serveur a attribué celui du site
+            const codeAttribue = !String(formData.code_pc || '').trim() && materiel?.code_pc;
+            showNotification(codeAttribue ? `Matériel ajouté avec le code ${materiel.code_pc} !` : "Matériel ajouté avec succès !", 'success');
             setError(null);
             
             if (typeof onMaterialAdded === 'function') {
@@ -329,7 +331,7 @@ const AddModal = ({ onClose, onMaterialAdded }) => {
                     <FormItem label="Marque Laptop" name="id_marque" type="select" options={marqueOptions} formData={formData} handleChange={handleChange} disabled={isLoadingMarques} icon={getMaterielFieldIcon("id_marque")} />
                 </div>
                 <div>
-                    <FormItem label="Code PC" name="code_pc" formData={formData} handleChange={handleChange} icon={getMaterielFieldIcon("code_pc")} />
+                    <FormItem label="Code PC" name="code_pc" formData={formData} handleChange={handleChange} icon={getMaterielFieldIcon("code_pc")} placeholder="Vide : attribué automatiquement" />
                 </div>
 
                 <div>

@@ -6,6 +6,8 @@ import { FaExchangeAlt, FaHistory, FaLaptopCode, FaBarcode, FaDesktop, FaCheckCi
 import { MdMonitor, MdComputer, MdSecurity, MdComment } from 'react-icons/md';
 import { fetchAffectationsMateriel, fetchMaterielPassword } from '../../services/api';
 import AffectationModal from './AffectationModal';
+import EtiquettesModal, { CodeQr } from './EtiquettesModal';
+import { cheminPoste } from '../../utils/liensFiches';
 import AppModal from '../../components/AppModal/AppModal';
 import MotDePasseMasque from '../../components/MotDePasse/MotDePasseMasque';
 import { useAuth } from '../../contexts/AuthContext';
@@ -100,6 +102,7 @@ function PasswordField({ label, name, data }) {
 
 const DetailsModal = ({ isOpen, onClose, data, canManage = false }) => {
     const [affectationMode, setAffectationMode] = useState(null); // 'pc' | 'ecran' | null
+    const [etiquetteOuverte, setEtiquetteOuverte] = useState(false);
     const navigate = useNavigate();
     const { user } = useAuth();
     const peutSaisirIntervention = hasPermission(user?.role, PERMISSIONS.INTERVENTIONS_WRITE);
@@ -315,6 +318,28 @@ const DetailsModal = ({ isOpen, onClose, data, canManage = false }) => {
                         <InfoCard label="Code Écran" value={data.code_ecran} name="code_ecran" />
                         <InfoCard label="Date Écran" value={data.date_ecran ? new Date(data.date_ecran).toLocaleDateString('fr-FR') : 'N/A'} name="date_ecran" />
                     </div>
+                    {/* Étiquette QR du poste : même lien que les planches d'étiquettes */}
+                    {!data.est_vide && (
+                        <div className="mat-details-qr">
+                            {data.code_pc?.trim() ? (
+                                <>
+                                    <CodeQr texte={window.location.origin + cheminPoste(data)} />
+                                    <div className="mat-details-qr-texte">
+                                        <strong>Étiquette QR · {data.code_pc}</strong>
+                                        <span>Scannée avec un téléphone, elle ouvre la fiche de ce poste.</span>
+                                        <button type="button" className="add-modal-submit-btn" onClick={() => setEtiquetteOuverte(true)}>
+                                            <FaQrcode aria-hidden="true" /> Imprimer l'étiquette
+                                        </button>
+                                    </div>
+                                </>
+                            ) : (
+                                <p className="mat-details-qr-texte mb-0">
+                                    <strong>Pas d'étiquette QR</strong>
+                                    <span>Ce PC n'a pas de code : complétez le code PC dans sa fiche.</span>
+                                </p>
+                            )}
+                        </div>
+                    )}
                 </div>
 
                 {/* Section 3: Connectiques */}
@@ -382,6 +407,13 @@ const DetailsModal = ({ isOpen, onClose, data, canManage = false }) => {
                         // Les données du poste ont changé : on ferme, ce qui recharge la liste.
                         onClose();
                     }}
+                />
+            )}
+            {etiquetteOuverte && (
+                <EtiquettesModal
+                    materiels={[data]}
+                    sousTitre={`Étiquette du PC ${data.code_pc.trim()}`}
+                    onClose={() => setEtiquetteOuverte(false)}
                 />
             )}
         </>

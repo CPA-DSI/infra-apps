@@ -25,7 +25,7 @@ import { avecFiltre, filtreMateriels } from '../services/societeService.js';
 import { sendError } from '../middleware/errorHandler.js';
 import { SYSTEMES } from '../services/etatParcService.js';
 import { formatTicket } from '../services/ticketService.js';
-import { codePcDejaPris, resoudrePoste } from '../services/codeEquipementService.js';
+import { attribuerCodesPc, codePcDejaPris, resoudrePoste } from '../services/codeEquipementService.js';
 import { raisonCompteProtege, SuppressionCompteError, supprimerCompte } from '../services/suppressionCompteService.js';
 
 
@@ -482,6 +482,8 @@ router.post('/', requirePermission(PERMISSIONS.MATERIELS_WRITE), asyncHandler(as
             }
 
             const materiel = await tx.materiels.create({ data: dataMateriel });
+            // Sans code saisi : code du site (PCP-<marque>-<numéro>-<société>)
+            await attribuerCodesPc(tx, [materiel.id_materiels]);
             await ouvrirAffectationInitiale(tx, materiel, req.user?.id_n);
             await rattacherEcranParCode(tx, materiel.id_materiels, { code_ecran, modele: ecran, date_ecran }, req.user?.id_n, 'Création du poste');
             return tx.materiels.findUnique({ where: { id_materiels: materiel.id_materiels } });

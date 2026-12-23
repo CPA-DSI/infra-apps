@@ -65,9 +65,10 @@ const enumerer = (noms) => noms.slice(0, LISTE_MAX).join(', ') + (noms.length > 
 
 /**
  * Étiquettes des PC (`materiels` affichés, `parc` complet) ou, si `ecrans` est
- * fourni, des écrans.
+ * fourni, des écrans. `sousTitre` remplace le rappel des filtres (étiquette d'un
+ * seul équipement, ouverte depuis sa fiche).
  */
-const EtiquettesModal = ({ onClose, materiels, parc = materiels, ecrans }) => {
+const EtiquettesModal = ({ onClose, materiels, parc = materiels, ecrans, sousTitre }) => {
   const [decoupe, setDecoupe] = useState(false);
   const { etiquettes, sansCode = [], doublons = [] } = ecrans
     ? { etiquettes: etiquettesEcran(ecrans) }
@@ -82,7 +83,7 @@ const EtiquettesModal = ({ onClose, materiels, parc = materiels, ecrans }) => {
       size="xl"
       icon={<FaQrcode />}
       title={ecrans ? 'Étiquettes QR des écrans' : 'Étiquettes QR des PC'}
-      subtitle={ecrans ? `${n} écran${n > 1 ? 's' : ''}, selon les filtres de la liste` : `${n} PC, selon les filtres de la page`}
+      subtitle={sousTitre ?? (ecrans ? `${n} écran${n > 1 ? 's' : ''}, selon les filtres de la liste` : `${n} PC, selon les filtres de la page`)}
       overlayClassName="etq-overlay"
       footer={
         <>
