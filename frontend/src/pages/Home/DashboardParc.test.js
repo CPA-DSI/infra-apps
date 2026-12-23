@@ -58,12 +58,15 @@ describe('correspond', () => {
 });
 
 describe('DashboardParc', () => {
-  test('affiche les chiffres clés et, par défaut, les PC à remplacer en priorité avec la raison', async () => {
+  test('affiche les chiffres clés ; la liste est cachée jusqu\'au clic', async () => {
     fetchEtatParc.mockResolvedValue(reponse);
     render(<DashboardParc />);
 
     expect(await screen.findByText('PC non compatibles Windows 11')).toBeTruthy();
     expect(screen.getByTitle('7 PC analysés')).toBeTruthy();
+    expect(screen.queryByRole('table')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'voir le PC à remplacer en priorité' }));
     expect(screen.getByRole('heading', { name: /À remplacer en priorité \(1\)/ })).toBeTruthy();
     expect(lignes()).toEqual(['1']);
     expect(screen.getByText(/4 Go de RAM$/)).toBeTruthy();
@@ -87,6 +90,25 @@ describe('DashboardParc', () => {
     fireEvent.click(boutonOK);
     expect(lignes()).toEqual(['4', '6']);
     expect(boutonOK.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  test('un second clic sur le même élément ou le bouton × referme la liste', async () => {
+    fetchEtatParc.mockResolvedValue(reponse);
+    render(<DashboardParc />);
+    await screen.findByText('PC non compatibles Windows 11');
+
+    const carte = screen.getByText('PC non compatibles Windows 11').closest('button');
+    fireEvent.click(carte);
+    expect(lignes()).toEqual(['1', '2', '7']);
+    fireEvent.click(carte);
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(carte.getAttribute('aria-pressed')).toBe('false');
+
+    fireEvent.click(screen.getByText('À migrer vers Windows 11').closest('button'));
+    expect(lignes()).toEqual(['5']);
+    fireEvent.click(screen.getByRole('button', { name: 'Fermer la liste des PC' }));
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.getByText(/pour afficher la liste des PC/)).toBeTruthy();
   });
 
   test('Windows 10 : PC à migrer et PC encore sous Windows 10', async () => {

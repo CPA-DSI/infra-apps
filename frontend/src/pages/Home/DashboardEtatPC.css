@@ -252,3 +252,51 @@
     grid-template-columns: 7em minmax(0, 1fr) 2em;
   }
 }
+
+/* Liste des PC, cachée au départ (même principe que Dashboard Marques et Disques) */
+.detat-astuce {
+  margin: 16px 0 0;
+  text-align: center;
+}
+
+.detat-lien {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--dparc-actif);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.detat-liste-entete {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.detat-liste-entete .dparc-section-titre {
+  margin: 0;
+}
+
+.detat-fermer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border: 1px solid var(--dparc-border);
+  border-radius: var(--radius-md, 8px);
+  background: transparent;
+  color: var(--dash-text-sub);
+  cursor: pointer;
+}
+
+.detat-fermer:hover,
+.detat-fermer:focus-visible {
+  color: var(--dash-text);
+  border-color: var(--dparc-actif);
+}

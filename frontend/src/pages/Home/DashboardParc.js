@@ -8,7 +8,7 @@ import Chart from 'react-apexcharts';
 import {
   FaLaptop, FaWindows, FaHdd, FaMemory,
   FaExclamationCircle, FaExclamationTriangle, FaTools, FaCheckCircle, FaQuestionCircle,
-  FaArrowCircleUp, FaBatteryQuarter, FaBan, FaTimesCircle,
+  FaArrowCircleUp, FaBatteryQuarter, FaBan, FaTimesCircle, FaTimes,
 } from 'react-icons/fa';
 import { fetchEtatParc } from '../../services/api';
 import { getChartTheme, darkChartBase } from '../../styles/chartTheme';
@@ -55,6 +55,10 @@ const INDICATEURS = [
 
 const filtrePriorite = (cle) => ({ type: 'priorite', valeur: cle, libelle: PRIORITE_PAR_CLE[cle].libelle });
 
+// Deux filtres désignent-ils le même élément cliqué ?
+export const memeFiltre = (a, b) => Boolean(a && b) && a.type === b.type && a.valeur === b.valeur
+  && a.groupe === b.groupe;
+
 // Prédicat d'un filtre de la liste ; mêmes seuils que le serveur.
 export const correspond = (filtre, pc) => {
   switch (filtre.type) {
@@ -76,7 +80,12 @@ const DashboardParc = () => {
   const [donnees, setDonnees] = useState(null);
   const [erreur, setErreur] = useState(null);
   const [chargement, setChargement] = useState(true);
-  const [filtre, setFiltre] = useState(() => filtrePriorite('remplacer'));
+  // Élément cliqué ; null : liste des PC cachée. Recliquer sur le même élément la referme.
+  const [filtre, setFiltreBrut] = useState(null);
+  const setFiltre = useCallback(
+    (f) => setFiltreBrut(actuel => (memeFiltre(actuel, f) ? null : f)),
+    [],
+  );
   // Équipe choisie ('' = tout le parc) ; le serveur recalcule tout pour elle.
   const [equipe, setEquipe] = useState('');
   // Numéro de la dernière demande : la réponse d'un ancien choix d'équipe,
@@ -158,10 +167,10 @@ const DashboardParc = () => {
         states: { active: { filter: { type: 'none' } } },
       },
     };
-  }, [groupes, priorites, theme]);
+  }, [groupes, priorites, theme, setFiltre]);
 
   const liste = useMemo(
-    () => (donnees?.postes ?? []).filter(pc => correspond(filtre, pc)),
+    () => (filtre ? (donnees?.postes ?? []).filter(pc => correspond(filtre, pc)) : []),
     [donnees, filtre],
   );
 
@@ -195,7 +204,8 @@ const DashboardParc = () => {
     );
   }
 
-  const estActif = (f) => filtre.type === f.type && filtre.valeur === f.valeur && !filtre.groupe;
+  const estActif = (f) => memeFiltre(filtre, f);
+  const nbARemplacer = donnees.par_priorite.remplacer ?? 0;
 
   return (
     <div className={`dash-card dparc${chargement ? ' is-chargement' : ''}`} aria-busy={chargement}>
@@ -299,12 +309,29 @@ const DashboardParc = () => {
         </div>
       </div>
 
-      {/* Liste des PC du filtre choisi */}
-      <div className="dparc-section">
+      {/* Liste des PC de l'élément cliqué, cachée tant que rien n'est choisi (comme Dashboard Marques) */}
+      {!filtre ? (
+        <p className="dparc-aide dparc-astuce">
+          Cliquez sur un chiffre clé, une priorité ou un segment du graphique pour afficher la liste des PC
+          {nbARemplacer > 0 && (
+            <>
+              , ou{' '}
+              <button type="button" className="dparc-lien" onClick={() => setFiltre(filtrePriorite('remplacer'))}>
+                {nbARemplacer > 1 ? `voir les ${nbARemplacer} PC` : 'voir le PC'} à remplacer en priorité
+              </button>
+            </>
+          )}
+          .
+        </p>
+      ) : (
+      <section className="dparc-section" aria-label={filtre.libelle}>
         <div className="dparc-liste-entete">
           <h4 className="dparc-section-titre">
             {filtre.libelle} <span className="dparc-compte">({liste.length})</span>
           </h4>
+          <button type="button" className="dparc-fermer" onClick={() => setFiltreBrut(null)} aria-label="Fermer la liste des PC">
+            <FaTimes aria-hidden="true" />
+          </button>
         </div>
         {liste.length === 0 ? (
           <p className="dparc-muted">Aucun PC dans cette catégorie.</p>
@@ -351,7 +378,8 @@ const DashboardParc = () => {
             </table>
           </div>
         )}
-      </div>
+      </section>
+      )}
     </div>
   );
 };

@@ -7,7 +7,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   FaHeartbeat, FaCheckCircle, FaThumbsUp, FaExclamationTriangle, FaExclamationCircle,
-  FaTimesCircle, FaQuestionCircle, FaBatteryEmpty, FaClipboardList, FaTools,
+  FaTimesCircle, FaQuestionCircle, FaBatteryEmpty, FaClipboardList, FaTools, FaTimes,
 } from 'react-icons/fa';
 import { fetchEtatPhysique } from '../../services/api';
 import './DashboardParc.css';
@@ -38,6 +38,10 @@ const INDICATEURS = [
 ];
 
 const filtreEtat = (cle) => ({ type: 'etat', valeur: cle, libelle: `PC « ${ETAT_PAR_CLE[cle].libelle} »` });
+
+// Deux filtres désignent-ils le même élément cliqué ?
+export const memeFiltre = (a, b) => Boolean(a && b) && a.type === b.type && a.valeur === b.valeur
+  && a.equipe === b.equipe && a.tranche === b.tranche;
 
 export const correspond = (filtre, pc) => {
   switch (filtre.type) {
@@ -89,7 +93,12 @@ const DashboardEtatPC = () => {
   const [donnees, setDonnees] = useState(null);
   const [erreur, setErreur] = useState(null);
   const [chargement, setChargement] = useState(true);
-  const [filtre, setFiltre] = useState(FILTRE_INTERVENIR);
+  // Élément cliqué ; null : liste des PC cachée. Recliquer sur le même élément la referme.
+  const [filtre, setFiltreBrut] = useState(null);
+  const setFiltre = useCallback(
+    (f) => setFiltreBrut(actuel => (memeFiltre(actuel, f) ? null : f)),
+    [],
+  );
   const [equipe, setEquipe] = useState('');
   // La réponse d'un ancien choix d'équipe, arrivée en retard, est ignorée.
   const demande = useRef(0);
@@ -111,7 +120,7 @@ const DashboardEtatPC = () => {
   useEffect(() => { charger(); }, [charger]);
 
   const liste = useMemo(
-    () => (donnees?.postes ?? []).filter(pc => correspond(filtre, pc)),
+    () => (filtre ? (donnees?.postes ?? []).filter(pc => correspond(filtre, pc)) : []),
     [donnees, filtre],
   );
 
@@ -144,7 +153,7 @@ const DashboardEtatPC = () => {
   }
 
   const { indicateurs, par_etat: parEtat, par_equipe: parEquipe, par_age: parAge } = donnees;
-  const estActif = (f) => filtre.type === f.type && filtre.valeur === f.valeur && !filtre.equipe && !filtre.tranche;
+  const estActif = (f) => memeFiltre(filtre, f);
   const maxCase = Math.max(0, ...parEquipe.flatMap(e => ETATS.map(s => e[s.cle])));
   const tranches = parAge;
   const maxTranche = Math.max(1, ...tranches.map(t => t.total));
@@ -265,7 +274,7 @@ const DashboardEtatPC = () => {
                     <th scope="row">{ligne.equipe}</th>
                     {ETATS.map(e => {
                       const n = ligne[e.cle];
-                      const actif = filtre.type === 'equipe' && filtre.equipe === ligne.equipe && filtre.valeur === e.cle;
+                      const actif = filtre?.type === 'equipe' && filtre.equipe === ligne.equipe && filtre.valeur === e.cle;
                       return (
                         <td key={e.cle}>
                           <button
@@ -303,7 +312,7 @@ const DashboardEtatPC = () => {
           </p>
           <div className="detat-ages">
             {tranches.map(t => {
-              const actif = filtre.type === 'age' && filtre.tranche === t.tranche;
+              const actif = filtre?.type === 'age' && filtre.tranche === t.tranche;
               const choisirTranche = () => setFiltre({ type: 'age', tranche: t.tranche, libelle: `PC — ${t.libelle}` });
               return (
                 <div key={t.tranche} className={`detat-age${actif ? ' is-actif' : ''}${t.total ? '' : ' is-vide'}`}>
@@ -314,7 +323,7 @@ const DashboardEtatPC = () => {
                   <span className="detat-age-piste">
                     <span className="detat-age-barre" style={{ width: `${(t.total / maxTranche) * 100}%` }}>
                       {ETATS.filter(e => t[e.cle] > 0).map(e => {
-                        const actifPortion = filtre.type === 'age_etat' && filtre.tranche === t.tranche && filtre.valeur === e.cle;
+                        const actifPortion = filtre?.type === 'age_etat' && filtre.tranche === t.tranche && filtre.valeur === e.cle;
                         return (
                           <button key={e.cle} type="button"
                             className={`detat-age-portion${actifPortion ? ' is-actif' : ''}`}
@@ -346,11 +355,30 @@ const DashboardEtatPC = () => {
         </div>
       </div>
 
-      {/* Liste des PC du filtre choisi */}
-      <div className="dparc-section">
-        <h4 className="dparc-section-titre">
-          {filtre.libelle} <span className="dparc-compte">({liste.length})</span>
-        </h4>
+      {/* Liste des PC de l'élément cliqué, cachée tant que rien n'est choisi (comme Dashboard Marques) */}
+      {!filtre ? (
+        <p className="dparc-aide detat-astuce">
+          Cliquez sur l'indice, un chiffre clé, un état, une case ou une tranche d'âge pour afficher la liste des PC
+          {indicateurs.a_intervenir > 0 && (
+            <>
+              , ou{' '}
+              <button type="button" className="detat-lien" onClick={() => setFiltre(FILTRE_INTERVENIR)}>
+                {indicateurs.a_intervenir > 1 ? `voir les ${indicateurs.a_intervenir} PC` : 'voir le PC'} à intervenir
+              </button>
+            </>
+          )}
+          .
+        </p>
+      ) : (
+      <section className="dparc-section detat-liste" aria-label={filtre.libelle}>
+        <div className="detat-liste-entete">
+          <h4 className="dparc-section-titre">
+            {filtre.libelle} <span className="dparc-compte">({liste.length})</span>
+          </h4>
+          <button type="button" className="detat-fermer" onClick={() => setFiltreBrut(null)} aria-label="Fermer la liste des PC">
+            <FaTimes aria-hidden="true" />
+          </button>
+        </div>
         {liste.length === 0 ? (
           <p className="dparc-muted">Aucun PC dans cette catégorie.</p>
         ) : (
@@ -398,7 +426,8 @@ const DashboardEtatPC = () => {
             </table>
           </div>
         )}
-      </div>
+      </section>
+      )}
     </div>
   );
 };

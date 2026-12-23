@@ -63,13 +63,16 @@ describe('correspond', () => {
 });
 
 describe('DashboardEtatPC', () => {
-  test('affiche l\'indice, les chiffres clés et, par défaut, les PC à intervenir', async () => {
+  test('affiche l\'indice et les chiffres clés ; la liste est cachée jusqu\'au clic', async () => {
     fetchEtatPhysique.mockResolvedValue(reponse);
     render(<DashboardEtatPC />);
 
     expect(await screen.findByText('Indice de santé')).toBeTruthy();
     expect(screen.getByTitle('5 PC analysés')).toBeTruthy();
     expect(screen.getByText('2 PC à intervenir')).toBeTruthy();
+    expect(document.querySelector('.dparc-table')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'voir les 2 PC à intervenir' }));
     expect(screen.getByRole('heading', { name: /PC à intervenir \(HS ou en mauvais état\) \(2\)/ })).toBeTruthy();
     expect(lignes()).toEqual(['1', '2']);
     expect(screen.getByText('Sortir du parc et remplacer')).toBeTruthy();
@@ -99,6 +102,25 @@ describe('DashboardEtatPC', () => {
     fireEvent.click(screen.getByLabelText('3 à 5 ans — Mauvais : 1 PC'));
     expect(lignes()).toEqual(['2']);
     expect(screen.getByRole('heading', { name: /PC — 3 à 5 ans — Mauvais \(1\)/ })).toBeTruthy();
+  });
+
+  test('un second clic sur le même élément ou le bouton × referme la liste', async () => {
+    fetchEtatPhysique.mockResolvedValue(reponse);
+    render(<DashboardEtatPC />);
+    await screen.findByText('Indice de santé');
+
+    const batteries = screen.getByText('Batteries à remplacer').closest('button');
+    fireEvent.click(batteries);
+    expect(lignes()).toEqual(['1']);
+    fireEvent.click(batteries);
+    expect(document.querySelector('.dparc-table')).toBeNull();
+    expect(batteries.getAttribute('aria-pressed')).toBe('false');
+
+    fireEvent.click(screen.getByLabelText('7 ans et plus : 1 PC'));
+    expect(lignes()).toEqual(['1']);
+    fireEvent.click(screen.getByRole('button', { name: 'Fermer la liste des PC' }));
+    expect(document.querySelector('.dparc-table')).toBeNull();
+    expect(screen.getByText(/pour afficher la liste des PC/)).toBeTruthy();
   });
 
   test('cases vides et tranche d\'âge vide non cliquables', async () => {
