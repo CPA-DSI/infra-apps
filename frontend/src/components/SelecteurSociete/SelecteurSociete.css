@@ -47,6 +47,31 @@
 .selecteur-societe__choix.is-actif.societe-RFC { background: var(--societe-rfc); }
 .selecteur-societe__choix.is-actif.societe-CPA { background: var(--societe-cpa); }
 
+/* Pastille de la barre du haut (société choisie à la connexion) */
+.pastille-societe {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--color-bg-alt);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-sub);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.pastille-societe.societe-RFC,
+.pastille-societe.societe-CPA {
+  border-color: transparent;
+  color: #fff;
+}
+
+.pastille-societe.societe-RFC { background: var(--societe-rfc); }
+.pastille-societe.societe-CPA { background: var(--societe-cpa); }
+
 @media (prefers-reduced-motion: reduce) {
   .selecteur-societe__choix { transition: none; }
 }

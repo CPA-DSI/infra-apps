@@ -1,5 +1,5 @@
 import React from 'react';
-import { SOCIETES } from '../../services/societe';
+import { SOCIETES, libelleSociete } from '../../services/societe';
 import { useSociete } from '../../contexts/SocieteContext';
 import './SelecteurSociete.css';
 
@@ -34,6 +34,26 @@ const SelecteurSociete = ({ ariaLabelledBy }) => {
         );
       })}
     </div>
+  );
+};
+
+/**
+ * Pastille de la barre du haut : rappelle la société choisie à la connexion
+ * (IT_ADMIN et DIRECTION, seuls concernés par le filtre ; rien pour les autres).
+ */
+export const PastilleSociete = () => {
+  const { societe, selecteurVisible } = useSociete();
+  if (!selecteurVisible) return null;
+
+  const libelle = societe ? libelleSociete(societe) : 'Toutes sociétés';
+  return (
+    <span
+      className={`pastille-societe societe-${societe || 'tous'}`}
+      title="Société choisie à la connexion. Déconnectez-vous pour en changer."
+      aria-label={`Société affichée : ${libelle}`}
+    >
+      {libelle}
+    </span>
   );
 };
 
