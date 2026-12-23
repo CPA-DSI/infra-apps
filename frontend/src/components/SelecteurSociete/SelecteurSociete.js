@@ -1,5 +1,5 @@
 import React from 'react';
-import { SOCIETES } from '../../services/societe';
+import { SOCIETES, libelleSociete } from '../../services/societe';
 import { useSociete } from '../../contexts/SocieteContext';
 import './SelecteurSociete.css';
 
@@ -38,7 +38,7 @@ export const BandeauSociete = () => {
 
   return (
     <div className={`bandeau-societe societe-${societe}`} role="status">
-      <strong>Données {societe} uniquement.</strong>{' '}
+      <strong>Données {libelleSociete(societe)} uniquement.</strong>{' '}
       <span>Le stock et les documents restent communs aux deux sociétés.</span>
     </div>
   );

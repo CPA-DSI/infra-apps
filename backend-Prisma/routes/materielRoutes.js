@@ -297,7 +297,7 @@ router.get('/mail-count', async (req, res) => {
       totalEmails,
       details: [
         { label: 'Mail RFC', count: countRFC },
-        { label: 'Mail CPA', count: countCPA }
+        { label: 'Mail EXPERTS CPA', count: countCPA }
       ]
     });
   } catch (error) {

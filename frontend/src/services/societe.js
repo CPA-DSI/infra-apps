@@ -9,7 +9,7 @@ export const CLE_STOCKAGE = 'infra-apps:societe';
 export const SOCIETES = [
   { valeur: '', libelle: 'Tous' },
   { valeur: 'RFC', libelle: 'RFC' },
-  { valeur: 'CPA', libelle: 'CPA' },
+  { valeur: 'CPA', libelle: 'EXPERTS CPA' },
 ];
 
 const VALEURS = SOCIETES.map((s) => s.valeur);
@@ -46,3 +46,6 @@ export const appliquerSociete = (valeur) => {
 
 /** En-têtes à ajouter à une requête : X-Societe si une société est choisie. */
 export const entetesSociete = () => (societeActive ? { [SOCIETE_HEADER]: societeActive } : {});
+
+/** Libellé affiché d'une société ('CPA' → 'EXPERTS CPA'), la valeur telle quelle sinon. */
+export const libelleSociete = (valeur) => SOCIETES.find((s) => s.valeur === valeur)?.libelle ?? valeur;

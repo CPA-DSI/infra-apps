@@ -8,7 +8,7 @@ import AppModal from "../../components/AppModal/AppModal";
 
 const OPTIONS_SOCIETE = [
   { value: "RFC", label: "RFC" },
-  { value: "CPA", label: "CPA" },
+  { value: "CPA", label: "EXPERTS CPA" },
 ];
 
 const LocationModal = ({ show, handleClose, onSaveSuccess, initialData, existingLocations = [], existingProducts = [] }) => {
