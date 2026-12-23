@@ -63,7 +63,7 @@ describe('DashboardParc', () => {
     render(<DashboardParc />);
 
     expect(await screen.findByText('PC non compatibles Windows 11')).toBeTruthy();
-    expect(screen.getByText(/7 PC analysés/)).toBeTruthy();
+    expect(screen.getByTitle('7 PC analysés')).toBeTruthy();
     expect(screen.getByRole('heading', { name: /À remplacer en priorité \(1\)/ })).toBeTruthy();
     expect(lignes()).toEqual(['1']);
     expect(screen.getByText(/4 Go de RAM$/)).toBeTruthy();
@@ -124,7 +124,7 @@ describe('DashboardParc', () => {
     fireEvent.change(screen.getByLabelText('Équipe'), { target: { value: 'Compta' } });
 
     expect(fetchEtatParc).toHaveBeenLastCalledWith('Compta');
-    expect(await screen.findByText(/2 PC analysés/)).toBeTruthy();
+    expect(await screen.findByTitle('2 PC analysés')).toBeTruthy();
     expect(screen.getByText(/dans l'équipe Compta/)).toBeTruthy();
     expect(screen.getByLabelText('Équipe').value).toBe('Compta');
   });

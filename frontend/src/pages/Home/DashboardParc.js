@@ -203,10 +203,16 @@ const DashboardParc = () => {
         <div className="dparc-titre">
           <div className="dparc-titre-icone" aria-hidden="true"><FaLaptop /></div>
           <div>
-            <h3 className="dash-title">État du parc</h3>
+            <div className="dparc-titre-ligne">
+              <h3 className="dash-title">État du parc</h3>
+              <span className="dparc-total" title={`${total} PC analysés`}>
+                <span className="dparc-total-valeur">{total}</span>
+                <span className="dparc-total-libelle">PC{equipe ? ` · ${equipe}` : ''}</span>
+              </span>
+            </div>
             <p className="dash-subtitle">
-              Renouvellement et mises à niveau des PC — {total} PC analysés
-              {equipe ? ` dans l'équipe ${equipe}` : ' d\'après leur état et leurs caractéristiques'}
+              Renouvellement et mises à niveau des PC
+              {equipe ? `, analysés dans l'équipe ${equipe}` : ', analysés d\'après leur état et leurs caractéristiques'}
             </p>
           </div>
         </div>

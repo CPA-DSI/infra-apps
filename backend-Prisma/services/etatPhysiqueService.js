@@ -21,13 +21,14 @@ export const POIDS = { tres_bon: 100, bon: 75, moyen: 50, mauvais: 25, hs: 0 };
 // Ordre de la liste : du plus urgent au moins urgent.
 const GRAVITE = ['hs', 'mauvais', 'moyen', 'non_renseigne', 'bon', 'tres_bon'];
 
-// Tranches d'âge (en années depuis date_pc), dans l'ordre d'affichage.
+// Tranches d'âge (en années depuis date_pc), dans l'ordre d'affichage. Un PC
+// sans date (ou à date future) est compté dans « 7 ans et plus » : à vérifier
+// en priorité, comme un PC ancien.
 export const TRANCHES_AGE = [
     { cle: 'moins_3', libelle: 'Moins de 3 ans', max: 3 },
     { cle: '3_5', libelle: '3 à 5 ans', max: 5 },
     { cle: '5_7', libelle: '5 à 7 ans', max: 7 },
     { cle: 'plus_7', libelle: '7 ans et plus', max: Infinity },
-    { cle: 'inconnue', libelle: 'Date inconnue', max: null },
 ];
 export const AGE_REMPLACEMENT_ANS = 7;
 
@@ -49,8 +50,8 @@ export const ageEnAnnees = (datePc, maintenant = new Date()) => {
 };
 
 export const trancheAge = (age) => {
-    if (age === null) return 'inconnue';
-    return TRANCHES_AGE.find(t => t.max !== null && age < t.max).cle;
+    if (age === null) return 'plus_7';
+    return TRANCHES_AGE.find(t => age < t.max).cle;
 };
 
 // Action conseillée pour un PC ; null si rien à faire. Un PC en stock HS ou en

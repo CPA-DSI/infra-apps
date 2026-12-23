@@ -6,8 +6,232 @@
   color: var(--dash-text-sub);
 }
 
-.ddisq-alerte .dparc-indicateur-icone {
+.ddisq-barre {
+  height: 18px;
+}
+
+.ddisq-segment {
+  padding: 0;
+  border: 0;
+  cursor: pointer;
+  transition: filter 0.15s, box-shadow 0.15s;
+}
+
+.ddisq-segment:hover,
+.ddisq-segment:focus-visible {
+  filter: brightness(1.2);
+  outline: none;
+}
+
+.ddisq-segment.is-actif {
+  box-shadow: inset 0 0 0 2px #fff;
+}
+
+/* Carte « SSD comme disque principal » : partie cliquable + puces seul / + HDD */
+.ddisq-carte-ssd {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  cursor: default;
+}
+
+.ddisq-carte-principale {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  grid-template-areas:
+    "icone libelle valeur"
+    "icone libelle part";
+  align-items: center;
+  gap: 0 10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ddisq-carte-principale:focus-visible,
+.ddisq-puce:focus-visible {
+  outline: 2px solid var(--dparc-actif);
+  outline-offset: 2px;
+}
+
+.ddisq-puces {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ddisq-puce {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border: 1px solid var(--dparc-border);
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.08);
+  color: var(--dash-text-sub);
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.ddisq-puce strong {
+  color: var(--dash-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.ddisq-puce:hover {
+  border-color: rgba(148, 163, 184, 0.4);
+}
+
+.ddisq-puce.is-actif {
+  border-color: var(--dparc-actif);
+  background: rgba(99, 102, 241, 0.2);
+}
+
+/* Carte d'une configuration à traiter (HDD principal, non renseigné) */
+.ddisq-config-alerte {
+  border-color: rgba(251, 179, 21, 0.45);
+  background: rgba(251, 179, 21, 0.08);
+}
+
+.ddisq-verifier-lien {
+  margin-top: 10px;
+}
+
+.ddisq-blocs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.ddisq-blocs > .dparc-section {
+  margin: 0;
+  min-width: 0;
+}
+
+.ddisq-blocs .dparc-section-titre {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Lignes de capacité : libellé | barre | nombre | part */
+.ddisq-barres {
+  display: grid;
+  gap: 4px;
+}
+
+.ddisq-ligne {
+  display: grid;
+  grid-template-columns: 4.5em minmax(0, 1fr) 2.5em 3.2em;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md, 8px);
+  background: transparent;
+  color: var(--dash-text);
+  font: inherit;
+  font-size: 0.8125rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ddisq-ligne:hover {
+  border-color: var(--dparc-border);
+}
+
+.ddisq-ligne.is-actif {
+  border-color: var(--dparc-actif);
+  background: rgba(99, 102, 241, 0.14);
+}
+
+.ddisq-ligne-libelle {
+  color: var(--dash-text-sub);
+  white-space: nowrap;
+}
+
+.ddisq-ligne-piste {
+  display: block;
+  height: 18px;
+  border-radius: 4px;
+  background: rgba(148, 163, 184, 0.12);
+  overflow: hidden;
+}
+
+.ddisq-ligne-barre {
+  display: block;
+  height: 100%;
+  min-width: 3px;
+  border-radius: 4px;
+}
+
+.ddisq-ligne-valeur {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.ddisq-ligne-part {
+  color: var(--dash-text-sub);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.ddisq-groupe-titre {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 6px;
+  color: var(--dash-text);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+/* HDD comme disque principal (sans SSD) : partie à traiter, en orange */
+.ddisq-groupe-alerte {
+  margin-top: 14px;
+  padding-top: 4px;
+  border-top: 1px solid var(--dparc-border);
+}
+
+.ddisq-principal {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid rgba(251, 179, 21, 0.45);
+  border-radius: var(--radius-md, 8px);
+  background: rgba(251, 179, 21, 0.1);
+  color: var(--dash-text);
+  font: inherit;
+  font-size: 0.8125rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ddisq-principal svg {
+  flex-shrink: 0;
   color: var(--color-warning);
+}
+
+.ddisq-principal strong {
+  margin-left: auto;
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.ddisq-principal:hover,
+.ddisq-principal.is-actif {
+  border-color: var(--color-warning);
+  background: rgba(251, 179, 21, 0.18);
 }
 
 .ddisq-legende {
@@ -37,7 +261,7 @@
 }
 
 .ddisq-graphique {
-  min-height: 220px;
+  min-height: 160px;
 }
 
 .ddisq-verifier {
@@ -48,6 +272,12 @@
   color: var(--color-warning);
   font-size: 0.75rem;
   font-weight: 600;
+}
+
+@media (max-width: 1000px) {
+  .ddisq-blocs {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 768px) {

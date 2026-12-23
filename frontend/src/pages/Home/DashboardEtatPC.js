@@ -48,6 +48,7 @@ export const correspond = (filtre, pc) => {
     case 'batterie': return pc.batterie === 'hs';
     case 'equipe': return (pc.equipe || 'Sans équipe') === filtre.equipe && pc.etat === filtre.valeur;
     case 'age': return pc.tranche_age === filtre.tranche;
+    case 'age_etat': return pc.tranche_age === filtre.tranche && pc.etat === filtre.valeur;
     default: return true;
   }
 };
@@ -145,7 +146,7 @@ const DashboardEtatPC = () => {
   const { indicateurs, par_etat: parEtat, par_equipe: parEquipe, par_age: parAge } = donnees;
   const estActif = (f) => filtre.type === f.type && filtre.valeur === f.valeur && !filtre.equipe && !filtre.tranche;
   const maxCase = Math.max(0, ...parEquipe.flatMap(e => ETATS.map(s => e[s.cle])));
-  const tranches = parAge.filter(t => t.tranche !== 'inconnue' || t.total > 0);
+  const tranches = parAge;
   const maxTranche = Math.max(1, ...tranches.map(t => t.total));
   const vieux = parAge.find(t => t.tranche === 'plus_7');
   const vieuxAIntervenir = vieux ? vieux.hs + vieux.mauvais : 0;
@@ -156,9 +157,15 @@ const DashboardEtatPC = () => {
         <div className="dparc-titre">
           <div className="dparc-titre-icone detat-titre-icone" aria-hidden="true"><FaHeartbeat /></div>
           <div>
-            <h3 className="dash-title">État physique des PC</h3>
+            <div className="dparc-titre-ligne">
+              <h3 className="dash-title">État physique des PC</h3>
+              <span className="dparc-total" title={`${total} PC analysés`}>
+                <span className="dparc-total-valeur">{total}</span>
+                <span className="dparc-total-libelle">PC{equipe ? ` · ${equipe}` : ''}</span>
+              </span>
+            </div>
             <p className="dash-subtitle">
-              Usure, batterie et âge — {total} PC{equipe ? ` dans l'équipe ${equipe}` : ' d\'après le champ « État PC »'}
+              Usure, batterie et âge{equipe ? `, analysés dans l'équipe ${equipe}` : ', d\'après le champ « État PC »'}
             </p>
           </div>
         </div>
@@ -290,30 +297,44 @@ const DashboardEtatPC = () => {
         {/* État selon l'âge */}
         <div className="dparc-section">
           <h4 className="dparc-section-titre">État selon l'âge du PC</h4>
-          <p className="dparc-aide">Âge calculé depuis la « Date PC ». Cliquez sur une barre pour voir les PC.</p>
+          <p className="dparc-aide">
+            Âge calculé depuis la « Date PC » ; les PC sans date sont comptés dans « 7 ans et plus ».
+            Cliquez sur une tranche ou sur une portion de couleur pour voir les PC.
+          </p>
           <div className="detat-ages">
             {tranches.map(t => {
               const actif = filtre.type === 'age' && filtre.tranche === t.tranche;
+              const choisirTranche = () => setFiltre({ type: 'age', tranche: t.tranche, libelle: `PC — ${t.libelle}` });
               return (
-                <button
-                  key={t.tranche}
-                  type="button"
-                  className={`detat-age${actif ? ' is-actif' : ''}`}
-                  disabled={!t.total}
-                  onClick={() => setFiltre({ type: 'age', tranche: t.tranche, libelle: `PC — ${t.libelle}` })}
-                  aria-label={`${t.libelle} : ${t.total} PC`}
-                >
-                  <span className="detat-age-libelle">{t.libelle}</span>
+                <div key={t.tranche} className={`detat-age${actif ? ' is-actif' : ''}${t.total ? '' : ' is-vide'}`}>
+                  <button type="button" className="detat-age-libelle" disabled={!t.total}
+                    onClick={choisirTranche} aria-pressed={actif} aria-label={`${t.libelle} : ${t.total} PC`}>
+                    {t.libelle}
+                  </button>
                   <span className="detat-age-piste">
                     <span className="detat-age-barre" style={{ width: `${(t.total / maxTranche) * 100}%` }}>
-                      {ETATS.filter(e => t[e.cle] > 0).map(e => (
-                        <span key={e.cle} style={{ flexGrow: t[e.cle], background: e.couleur }}
-                          title={`${e.libelle} : ${t[e.cle]}`} />
-                      ))}
+                      {ETATS.filter(e => t[e.cle] > 0).map(e => {
+                        const actifPortion = filtre.type === 'age_etat' && filtre.tranche === t.tranche && filtre.valeur === e.cle;
+                        return (
+                          <button key={e.cle} type="button"
+                            className={`detat-age-portion${actifPortion ? ' is-actif' : ''}`}
+                            style={{ flexGrow: t[e.cle], background: e.couleur }}
+                            title={`${e.libelle} : ${t[e.cle]} PC`}
+                            aria-label={`${t.libelle} — ${e.libelle} : ${t[e.cle]} PC`}
+                            aria-pressed={actifPortion}
+                            onClick={() => setFiltre({
+                              type: 'age_etat', tranche: t.tranche, valeur: e.cle,
+                              libelle: `PC — ${t.libelle} — ${e.libelle}`,
+                            })} />
+                        );
+                      })}
                     </span>
                   </span>
-                  <span className="detat-age-total">{t.total}</span>
-                </button>
+                  <button type="button" className="detat-age-total" disabled={!t.total}
+                    onClick={choisirTranche} tabIndex={-1} aria-hidden="true">
+                    {t.total}
+                  </button>
+                </div>
               );
             })}
           </div>

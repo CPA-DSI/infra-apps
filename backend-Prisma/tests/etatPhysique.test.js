@@ -24,7 +24,7 @@ describe('âge et tranche', () => {
         expect(ageEnAnnees(ilYa(-1), MAINTENANT)).toBeNull();
     });
 
-    it.each([[0, 'moins_3'], [2.9, 'moins_3'], [3, '3_5'], [5, '5_7'], [6.9, '5_7'], [7, 'plus_7'], [12, 'plus_7'], [null, 'inconnue']])(
+    it.each([[0, 'moins_3'], [2.9, 'moins_3'], [3, '3_5'], [5, '5_7'], [6.9, '5_7'], [7, 'plus_7'], [12, 'plus_7'], [null, 'plus_7']])(
         '%s an(s) -> %s', (age, tranche) => {
             expect(trancheAge(age)).toBe(tranche);
         },
@@ -75,7 +75,7 @@ describe('construireEtatPhysique', () => {
         // De la moins bonne à la meilleure, indice inconnu en dernier.
         expect(r.par_equipe.map(e => [e.equipe, e.indice])).toEqual([['AUDIT', 50], ['COMPTA', 50], ['Sans équipe', null]]);
         expect(r.par_age.map(t => [t.tranche, t.total])).toEqual([
-            ['moins_3', 1], ['3_5', 1], ['5_7', 1], ['plus_7', 1], ['inconnue', 1],
+            ['moins_3', 1], ['3_5', 1], ['5_7', 1], ['plus_7', 2],
         ]);
         expect(r.par_age.find(t => t.tranche === 'plus_7').hs).toBe(1);
     });

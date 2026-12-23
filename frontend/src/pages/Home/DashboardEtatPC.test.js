@@ -30,7 +30,6 @@ const reponse = {
     tranche('3_5', '3 à 5 ans', { mauvais: 1, non_renseigne: 1 }),
     tranche('5_7', '5 à 7 ans', {}),
     tranche('plus_7', '7 ans et plus', { hs: 1 }),
-    tranche('inconnue', 'Date inconnue', {}),
   ],
   postes: [
     pc(1, 'hs', { age: 8, tranche_age: 'plus_7', etat_batterie: '0H', batterie: 'hs', action: 'Sortir du parc et remplacer' }),
@@ -54,6 +53,8 @@ describe('correspond', () => {
     expect(correspond({ type: 'batterie' }, { batterie: 'faible' })).toBe(false);
     expect(correspond({ type: 'equipe', equipe: 'Sans équipe', valeur: 'hs' }, { equipe: null, etat: 'hs' })).toBe(true);
     expect(correspond({ type: 'age', tranche: 'plus_7' }, { tranche_age: 'plus_7' })).toBe(true);
+    expect(correspond({ type: 'age_etat', tranche: '3_5', valeur: 'bon' }, { tranche_age: '3_5', etat: 'bon' })).toBe(true);
+    expect(correspond({ type: 'age_etat', tranche: '3_5', valeur: 'bon' }, { tranche_age: '3_5', etat: 'moyen' })).toBe(false);
     expect(correspond({ type: 'hors_service' }, { etat: 'mauvais', hors_service: true })).toBe(true);
     expect(correspond({ type: 'hors_service' }, { etat: 'mauvais', hors_service: false })).toBe(false);
     expect(correspond({ type: 'mauvais' }, { etat: 'mauvais', hors_service: true })).toBe(false);
@@ -67,7 +68,7 @@ describe('DashboardEtatPC', () => {
     render(<DashboardEtatPC />);
 
     expect(await screen.findByText('Indice de santé')).toBeTruthy();
-    expect(screen.getByText(/5 PC d'après le champ/)).toBeTruthy();
+    expect(screen.getByTitle('5 PC analysés')).toBeTruthy();
     expect(screen.getByText('2 PC à intervenir')).toBeTruthy();
     expect(screen.getByRole('heading', { name: /PC à intervenir \(HS ou en mauvais état\) \(2\)/ })).toBeTruthy();
     expect(lignes()).toEqual(['1', '2']);
@@ -94,15 +95,20 @@ describe('DashboardEtatPC', () => {
 
     fireEvent.click(screen.getByLabelText('7 ans et plus : 1 PC'));
     expect(lignes()).toEqual(['1']);
+
+    fireEvent.click(screen.getByLabelText('3 à 5 ans — Mauvais : 1 PC'));
+    expect(lignes()).toEqual(['2']);
+    expect(screen.getByRole('heading', { name: /PC — 3 à 5 ans — Mauvais \(1\)/ })).toBeTruthy();
   });
 
-  test('cases vides et tranche « Date inconnue » vide non cliquables', async () => {
+  test('cases vides et tranche d\'âge vide non cliquables', async () => {
     fetchEtatPhysique.mockResolvedValue(reponse);
     render(<DashboardEtatPC />);
     await screen.findByText('Indice de santé');
 
     expect(screen.getByLabelText('RH — HS : 0 PC').disabled).toBe(true);
-    expect(screen.queryByLabelText(/Date inconnue/)).toBeNull();
+    expect(screen.getByLabelText('5 à 7 ans : 0 PC').disabled).toBe(true);
+    expect(screen.queryByText('Date inconnue')).toBeNull();
   });
 
   test('le choix d\'une équipe recharge les données pour cette équipe', async () => {
@@ -115,7 +121,7 @@ describe('DashboardEtatPC', () => {
     fireEvent.change(screen.getByLabelText('Équipe'), { target: { value: 'RH' } });
 
     expect(fetchEtatPhysique).toHaveBeenLastCalledWith('RH');
-    expect(await screen.findByText(/1 PC dans l'équipe RH/)).toBeTruthy();
+    expect(await screen.findByTitle('1 PC analysés')).toBeTruthy();
   });
 
   test('erreur : message et bouton Réessayer', async () => {

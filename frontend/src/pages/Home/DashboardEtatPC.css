@@ -143,20 +143,31 @@
   padding: 6px 8px;
   border: 1px solid transparent;
   border-radius: var(--radius-md, 8px);
-  background: transparent;
   color: var(--dash-text);
-  font: inherit;
   font-size: 0.8125rem;
+}
+
+.detat-age:not(.is-vide):hover {
+  border-color: var(--dparc-border);
+}
+
+.detat-age.is-vide {
+  opacity: 0.6;
+}
+
+.detat-age-libelle,
+.detat-age-total {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
   text-align: left;
   cursor: pointer;
 }
 
-.detat-age:not(:disabled):hover {
-  border-color: var(--dparc-border);
-}
-
-.detat-age:disabled {
-  opacity: 0.6;
+.detat-age-libelle:disabled,
+.detat-age-total:disabled {
   cursor: default;
 }
 
@@ -178,8 +189,22 @@
   border-radius: 4px;
 }
 
-.detat-age-barre > span {
+.detat-age-portion {
   min-width: 3px;
+  padding: 0;
+  border: 0;
+  cursor: pointer;
+  transition: filter 0.15s, box-shadow 0.15s;
+}
+
+.detat-age-portion:hover,
+.detat-age-portion:focus-visible {
+  filter: brightness(1.2);
+  outline: none;
+}
+
+.detat-age-portion.is-actif {
+  box-shadow: inset 0 0 0 2px #fff;
 }
 
 .detat-age-total {

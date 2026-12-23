@@ -95,6 +95,38 @@
   gap: 16px;
 }
 
+.dparc-titre-ligne {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+/* Nombre total de PC, bien visible à côté du titre */
+.dparc-total {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 4px 14px;
+  border: 1px solid rgba(99, 102, 241, 0.45);
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.22) 0%, rgba(139, 92, 246, 0.22) 100%);
+  line-height: 1.2;
+}
+
+.dparc-total-valeur {
+  color: var(--dash-text);
+  font-size: 1.5rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.dparc-total-libelle {
+  color: var(--dash-text-sub);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
 .dparc-titre-icone {
   display: flex;
   align-items: center;

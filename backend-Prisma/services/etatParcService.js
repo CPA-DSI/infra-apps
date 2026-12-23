@@ -83,18 +83,24 @@ const versGo = (valeur, unite) => {
     return /^t/i.test(unite) ? Math.round(n * 1000) : Math.round(n);
 };
 
-// Somme des disques d'un type (« 250Go SSD + 256 Go SSD » = 506).
+// Somme des disques d'un type (« 250Go SSD + 256 Go SSD » = 506). Un disque
+// de « 0 Go » est une saisie vide : il compte comme absent (null si seul).
 const lireDisques = (texte, motsCles) => {
     const unite = '(go|gb|to|tb)';
     const apres = new RegExp(`(\\d+(?:[.,]\\d+)?)\\s*${unite}\\s*(?:${motsCles})`, 'gi');
     const avant = new RegExp(`(?:${motsCles})\\s*(?:de\\s*)?(\\d+(?:[.,]\\d+)?)\\s*${unite}`, 'gi');
-    let total = null;
     for (const re of [apres, avant]) {
+        let trouve = false;
+        let total = null;
         for (const m of texte.matchAll(re)) {
             const go = versGo(m[1], m[2]);
-            if (go !== null) total = (total ?? 0) + go;
+            if (go === null) continue;
+            trouve = true;
+            if (go > 0) total = (total ?? 0) + go;
         }
-        if (total !== null) return total;
+        // « 0Go SSD » trouvé : ne pas chercher plus loin (« 0Go SSD 500Go HDD »
+        // ne doit pas donner un SSD de 500 Go).
+        if (trouve) return total;
     }
     return null;
 };

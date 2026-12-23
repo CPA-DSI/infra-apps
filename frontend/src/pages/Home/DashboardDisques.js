@@ -1,34 +1,34 @@
 // Disques SSD / HDD du parc, lus par le serveur dans les caractéristiques des PC.
-// Même présentation que l'état du parc (styles dparc-*) : chaque chiffre est
-// cliquable et filtre la liste des PC concernés.
+// Même présentation que l'état du parc (styles dparc-*) : la barre de
+// configuration, chaque carte et chaque barre de capacité sont cliquables et
+// filtrent la liste des PC concernés.
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import Chart from 'react-apexcharts';
-import { FaHdd, FaServer, FaDatabase, FaExclamationTriangle, FaLayerGroup, FaQuestionCircle } from 'react-icons/fa';
+import { FaHdd, FaDatabase, FaExclamationTriangle, FaQuestionCircle } from 'react-icons/fa';
 import { fetchDisques } from '../../services/api';
-import { getChartTheme, darkChartBase } from '../../styles/chartTheme';
 import './DashboardParc.css';
 import './DashboardDisques.css';
 
 // Deux couleurs de catégorie, distinctes des couleurs de priorité de l'état du parc.
 export const COULEURS = { SSD: '#338ced', HDD: '#00a888' };
 
+const COULEUR_ALERTE = '#fbb315';
+
+// Configurations, dans l'ordre de la barre. « alerte » : PC à traiter (orange).
 const CONFIGURATIONS = [
-  { cle: 'ssd_seul', libelle: 'SSD seul', Icone: FaHdd },
-  { cle: 'ssd_hdd', libelle: 'SSD + HDD', Icone: FaLayerGroup },
-  { cle: 'hdd_seul', libelle: 'HDD seul', Icone: FaDatabase },
-  { cle: 'inconnue', libelle: 'Disque non renseigné', Icone: FaQuestionCircle },
+  { cle: 'ssd_seul', libelle: 'SSD seul', court: 'seul', couleur: COULEURS.SSD },
+  { cle: 'ssd_hdd', libelle: 'SSD + HDD', court: '+ HDD', couleur: '#8fc0f7' },
+  { cle: 'hdd_seul', libelle: 'HDD comme disque principal', Icone: FaDatabase, couleur: COULEUR_ALERTE, alerte: true,
+    filtre: 'PC avec un HDD comme disque principal (sans SSD)' },
+  { cle: 'inconnue', libelle: 'Disque non renseigné', Icone: FaQuestionCircle, couleur: '#94a3b8', alerte: true,
+    filtre: 'PC dont le disque n\'est pas renseigné (fiche à compléter)' },
 ];
+
+const filtreConfiguration = ({ cle, libelle, filtre }) => ({ type: 'configuration', valeur: cle, libelle: filtre ?? `PC en ${libelle}` });
 
 const FILTRE_HDD = { type: 'hdd', libelle: 'PC avec un disque dur (données à récupérer avant remplacement)' };
-
-const INDICATEURS = [
-  { cle: 'ssd', libelle: 'SSD', Icone: FaHdd, couleur: COULEURS.SSD, filtre: { type: 'ssd', libelle: 'PC avec un SSD' } },
-  { cle: 'hdd', libelle: 'HDD (disques durs)', Icone: FaDatabase, couleur: COULEURS.HDD, filtre: FILTRE_HDD },
-  { cle: 'disques', libelle: 'Disques au total', Icone: FaServer, filtre: { type: 'tous', libelle: 'Tous les PC' } },
-  { cle: 'a_verifier', libelle: 'Capacités à vérifier', Icone: FaExclamationTriangle,
-    filtre: { type: 'verifier', libelle: 'Capacités à vérifier' } },
-];
+const FILTRE_VERIFIER = { type: 'verifier', libelle: 'Capacités à vérifier' };
+const FILTRE_SSD_PRINCIPAL = { type: 'ssd', libelle: 'PC avec un SSD comme disque principal' };
 
 export const correspond = (filtre, pc) => {
   switch (filtre.type) {
@@ -39,7 +39,9 @@ export const correspond = (filtre, pc) => {
     case 'capacite': {
       const go = filtre.disque === 'SSD' ? pc.ssd_go : pc.hdd_go;
       const douteux = filtre.disque === 'SSD' ? pc.ssd_douteux : pc.hdd_douteux;
-      return go === filtre.valeur && !douteux;
+      // HDD : premier disque si le PC n'a pas de SSD, second disque sinon.
+      const rang = filtre.disque === 'SSD' || pc.ssd_go === null ? 'premier' : 'second';
+      return go === filtre.valeur && !douteux && rang === (filtre.rang ?? rang);
     }
     default: return true;
   }
@@ -52,8 +54,58 @@ export const libelleCapacite = (go) => {
 
 const pourcentage = (n, total) => (total > 0 ? Math.round((n / total) * 100) : 0);
 
+// « < 1 % » plutôt que « 0 % » quand il y a au moins un PC.
+export const formatPart = (n, total) => {
+  if (n > 0 && pourcentage(n, total) === 0) return '< 1 %';
+  return `${pourcentage(n, total)} %`;
+};
+
+const libelleFiltreCapacite = (c) => {
+  const capacite = libelleCapacite(c.capacite_go);
+  if (c.type === 'SSD') return `PC avec un SSD de ${capacite}`;
+  return c.rang === 'premier'
+    ? `PC avec un HDD de ${capacite} comme disque principal (sans SSD)`
+    : `PC avec un HDD de ${capacite} en second disque`;
+};
+
+const somme = (capacites) => capacites.reduce((n, c) => n + c.pc, 0);
+
+// Barres d'un groupe de capacités : une ligne par capacité (libellé, barre à
+// l'échelle de la plus grande du groupe, nombre et part), cliquable.
+const BarresCapacites = ({ capacites, couleur, filtre, setFiltre }) => {
+  const total = somme(capacites);
+  const max = Math.max(1, ...capacites.map(c => c.pc));
+  return (
+    <div className="ddisq-barres">
+      {capacites.map((c) => {
+        const actif = filtre.type === 'capacite' && filtre.disque === c.type
+          && filtre.rang === c.rang && filtre.valeur === c.capacite_go;
+        const libelle = libelleCapacite(c.capacite_go);
+        return (
+          <button
+            key={`${c.type}-${c.rang}-${c.capacite_go}`}
+            type="button"
+            className={`ddisq-ligne${actif ? ' is-actif' : ''}`}
+            onClick={() => setFiltre({
+              type: 'capacite', disque: c.type, rang: c.rang, valeur: c.capacite_go, libelle: libelleFiltreCapacite(c),
+            })}
+            aria-pressed={actif}
+            aria-label={`${c.type} ${c.rang === 'premier' ? 'premier' : 'second'} disque ${libelle} : ${c.pc} PC`}
+          >
+            <span className="ddisq-ligne-libelle">{libelle}</span>
+            <span className="ddisq-ligne-piste">
+              <span className="ddisq-ligne-barre" style={{ width: `${(c.pc / max) * 100}%`, background: couleur }} />
+            </span>
+            <span className="ddisq-ligne-valeur">{c.pc}</span>
+            <span className="ddisq-ligne-part">{formatPart(c.pc, total)}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+};
+
 const DashboardDisques = () => {
-  const theme = useMemo(getChartTheme, []);
   const [donnees, setDonnees] = useState(null);
   const [erreur, setErreur] = useState(null);
   const [chargement, setChargement] = useState(true);
@@ -73,62 +125,6 @@ const DashboardDisques = () => {
 
   useEffect(() => { charger(); }, [charger]);
 
-  const capacites = useMemo(() => donnees?.capacites ?? [], [donnees]);
-
-  const graphique = useMemo(() => {
-    const base = darkChartBase(theme);
-    return {
-      series: [{ name: 'PC', data: capacites.map(c => c.pc) }],
-      options: {
-        ...base,
-        chart: {
-          ...base.chart,
-          type: 'bar',
-          toolbar: { show: false },
-          animations: { enabled: false },
-          events: {
-            dataPointSelection: (_e, _ctx, { dataPointIndex }) => {
-              const c = capacites[dataPointIndex];
-              if (!c) return;
-              setFiltre({ type: 'capacite', disque: c.type, valeur: c.capacite_go, libelle: `PC avec un ${c.libelle}` });
-            },
-          },
-        },
-        colors: capacites.map(c => COULEURS[c.type]),
-        plotOptions: {
-          bar: {
-            horizontal: true,
-            distributed: true,
-            barHeight: '62%',
-            borderRadius: 4,
-            borderRadiusApplication: 'end',
-            dataLabels: { position: 'top' },
-          },
-        },
-        dataLabels: {
-          enabled: true,
-          offsetX: 28,
-          style: { colors: [theme.text], fontSize: '12px', fontWeight: 600 },
-          formatter: (v) => `${v} PC`,
-        },
-        xaxis: {
-          categories: capacites.map(c => c.libelle),
-          axisBorder: { color: theme.grid },
-          axisTicks: { show: false },
-          labels: { style: { colors: theme.textSub }, formatter: (v) => Math.round(v) },
-          title: { text: 'Nombre de PC', style: { color: theme.textSub, fontWeight: 500 } },
-        },
-        yaxis: { labels: { style: { colors: theme.textSub, fontSize: '12px' } } },
-        grid: { ...base.grid, yaxis: { lines: { show: false } }, padding: { right: 40 } },
-        legend: { show: false },
-        tooltip: {
-          theme: 'dark',
-          y: { formatter: (v) => `${v} PC`, title: { formatter: () => '' } },
-        },
-        states: { active: { filter: { type: 'none' } } },
-      },
-    };
-  }, [capacites, theme]);
 
   const liste = useMemo(
     () => (donnees?.postes ?? []).filter(pc => correspond(filtre, pc)),
@@ -163,6 +159,11 @@ const DashboardDisques = () => {
     );
   }
 
+  const groupe = (type, rang) => (donnees.capacites ?? []).filter(c => c.type === type && c.rang === rang);
+  const capacitesSsd = groupe('SSD', 'premier');
+  const capacitesHddPremier = groupe('HDD', 'premier');
+  const capacitesHddSecond = groupe('HDD', 'second');
+  const ssdPrincipal = donnees.configurations.ssd_seul + donnees.configurations.ssd_hdd;
   const estActif = (f) => filtre.type === f.type && filtre.valeur === f.valeur;
 
   return (
@@ -171,79 +172,142 @@ const DashboardDisques = () => {
         <div className="dparc-titre">
           <div className="dparc-titre-icone" aria-hidden="true"><FaHdd /></div>
           <div>
-            <h3 className="dash-title">Disques SSD / HDD</h3>
-            <p className="dash-subtitle">
-              {donnees.indicateurs.disques} disques sur {totalPC} PC, lus dans leurs caractéristiques
-            </p>
+            <div className="dparc-titre-ligne">
+              <h3 className="dash-title">Disques SSD / HDD</h3>
+              <span className="dparc-total" title={`${totalPC} PC analysés`}>
+                <span className="dparc-total-valeur">{totalPC}</span>
+                <span className="dparc-total-libelle">PC</span>
+              </span>
+            </div>
+            <p className="dash-subtitle">Configuration des disques, lue dans les caractéristiques des PC</p>
           </div>
         </div>
       </div>
 
-      {/* Chiffres clés */}
-      <div className="dparc-indicateurs">
-        {INDICATEURS.map(({ cle, libelle, Icone, couleur, filtre: f }) => {
-          const valeur = donnees.indicateurs[cle];
-          const alerte = cle === 'a_verifier' && valeur > 0;
-          return (
-            <button
-              key={cle}
-              type="button"
-              className={`dparc-indicateur${estActif(f) ? ' is-actif' : ''}${alerte ? ' ddisq-alerte' : ''}`}
-              onClick={() => setFiltre(f)}
-              aria-pressed={estActif(f)}
-            >
-              <Icone className="dparc-indicateur-icone" style={couleur ? { color: couleur } : undefined} aria-hidden="true" />
-              <span className="dparc-indicateur-valeur">{valeur}</span>
-              <span className="dparc-indicateur-libelle">{libelle}</span>
-              <span className="dparc-indicateur-part">
-                {cle === 'ssd' || cle === 'hdd'
-                  ? `dans ${pourcentage(valeur, totalPC)} % des PC`
-                  : cle === 'disques' ? `${totalPC} PC` : 'fautes de frappe probables'}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Configurations */}
+      {/* Configuration des PC : barre de répartition et cartes, cliquables */}
       <div className="dparc-section">
         <h4 className="dparc-section-titre">Configuration des PC</h4>
-        <div className="dparc-priorites">
-          {CONFIGURATIONS.map(({ cle, libelle, Icone }) => {
-            const f = { type: 'configuration', valeur: cle, libelle: `PC en ${libelle}` };
-            const n = donnees.configurations[cle];
+        <div className="dparc-barre ddisq-barre">
+          {CONFIGURATIONS.filter(c => donnees.configurations[c.cle] > 0).map(c => {
+            const f = filtreConfiguration(c);
+            const n = donnees.configurations[c.cle];
             return (
               <button
-                key={cle}
+                key={c.cle}
                 type="button"
-                className={`dparc-priorite${estActif(f) ? ' is-actif' : ''}`}
+                className={`dparc-barre-segment ddisq-segment${estActif(f) ? ' is-actif' : ''}`}
+                style={{ flexGrow: n, background: c.couleur }}
+                title={`${c.libelle} : ${n} PC (${formatPart(n, totalPC)})`}
+                aria-label={`Barre — ${c.libelle} : ${n} PC`}
+                onClick={() => setFiltre(f)}
+              />
+            );
+          })}
+        </div>
+        {/* Cartes par disque principal : elles totalisent 100 % du parc */}
+        <div className="dparc-priorites">
+          <div className={`dparc-priorite ddisq-carte-ssd${estActif(FILTRE_SSD_PRINCIPAL) ? ' is-actif' : ''}`}>
+            <button
+              type="button"
+              className="ddisq-carte-principale"
+              onClick={() => setFiltre(FILTRE_SSD_PRINCIPAL)}
+              aria-pressed={estActif(FILTRE_SSD_PRINCIPAL)}
+            >
+              <FaHdd className="dparc-priorite-icone" style={{ color: COULEURS.SSD }} aria-hidden="true" />
+              <span className="dparc-priorite-libelle">SSD comme disque principal</span>
+              <span className="dparc-priorite-valeur">{ssdPrincipal}</span>
+              <span className="dparc-priorite-part">{formatPart(ssdPrincipal, totalPC)}</span>
+            </button>
+            <div className="ddisq-puces">
+              {CONFIGURATIONS.filter(c => c.court).map((c) => {
+                const f = filtreConfiguration(c);
+                return (
+                  <button
+                    key={c.cle}
+                    type="button"
+                    className={`ddisq-puce${estActif(f) ? ' is-actif' : ''}`}
+                    onClick={() => setFiltre(f)}
+                    aria-pressed={estActif(f)}
+                    aria-label={`${c.libelle} : ${donnees.configurations[c.cle]} PC`}
+                  >
+                    <span className="ddisq-pastille" style={{ background: c.couleur }} aria-hidden="true" />
+                    {c.court} <strong>{donnees.configurations[c.cle]}</strong>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          {CONFIGURATIONS.filter(c => !c.court).map((c) => {
+            const f = filtreConfiguration(c);
+            const n = donnees.configurations[c.cle];
+            const alerte = c.alerte && n > 0;
+            return (
+              <button
+                key={c.cle}
+                type="button"
+                className={`dparc-priorite${estActif(f) ? ' is-actif' : ''}${alerte ? ' ddisq-config-alerte' : ''}`}
                 onClick={() => setFiltre(f)}
                 aria-pressed={estActif(f)}
               >
-                <Icone className="dparc-priorite-icone ddisq-config-icone" aria-hidden="true" />
-                <span className="dparc-priorite-libelle">{libelle}</span>
+                <c.Icone className="dparc-priorite-icone" style={{ color: c.couleur }} aria-hidden="true" />
+                <span className="dparc-priorite-libelle">{c.libelle}</span>
                 <span className="dparc-priorite-valeur">{n}</span>
-                <span className="dparc-priorite-part">{pourcentage(n, totalPC)} %</span>
+                <span className="dparc-priorite-part">{formatPart(n, totalPC)}</span>
               </button>
             );
           })}
         </div>
+        {donnees.indicateurs.a_verifier > 0 && (
+          <button
+            type="button"
+            className={`ddisq-principal ddisq-verifier-lien${estActif(FILTRE_VERIFIER) ? ' is-actif' : ''}`}
+            onClick={() => setFiltre(FILTRE_VERIFIER)}
+            aria-pressed={estActif(FILTRE_VERIFIER)}
+          >
+            <FaExclamationTriangle aria-hidden="true" />
+            <span>Capacités à vérifier (fautes de frappe probables)</span>
+            <strong>{donnees.indicateurs.a_verifier}</strong>
+          </button>
+        )}
       </div>
 
-      {/* Capacités */}
-      <div className="dparc-section">
-        <h4 className="dparc-section-titre">Disques par type et capacité</h4>
-        <div className="ddisq-legende">
-          {Object.entries(COULEURS).map(([type, couleur]) => (
-            <span key={type} className="ddisq-legende-item">
-              <span className="ddisq-pastille" style={{ background: couleur }} aria-hidden="true" />
-              {type === 'SSD' ? 'SSD' : 'HDD (disque dur)'}
-            </span>
-          ))}
-          <span className="dparc-aide ddisq-legende-aide">Cliquez sur une barre pour voir les PC.</span>
+      {/* Capacités : premier disque (SSD, ou HDD sans SSD) et second disque (HDD), côte à côte */}
+      <div className="ddisq-blocs">
+        <div className="dparc-section">
+          <h4 className="dparc-section-titre">
+            Premier disque{' '}
+            <span className="dparc-compte">({somme(capacitesSsd) + somme(capacitesHddPremier)} PC)</span>
+          </h4>
+          <p className="dparc-aide">Disque principal de chaque PC. Cliquez sur une ligne pour voir les PC.</p>
+
+          <h5 className="ddisq-groupe-titre">
+            <span className="ddisq-pastille" style={{ background: COULEURS.SSD }} aria-hidden="true" />
+            SSD <span className="dparc-compte">({somme(capacitesSsd)} PC)</span>
+          </h5>
+          {capacitesSsd.length === 0
+            ? <p className="dparc-muted">Aucun SSD renseigné.</p>
+            : <BarresCapacites capacites={capacitesSsd} couleur={COULEURS.SSD} filtre={filtre} setFiltre={setFiltre} />}
+
+          {donnees.configurations.hdd_seul > 0 && (
+            <div className="ddisq-groupe-alerte">
+              <h5 className="ddisq-groupe-titre">
+                <span className="ddisq-pastille" style={{ background: COULEUR_ALERTE }} aria-hidden="true" />
+                HDD — sans SSD <span className="dparc-compte">({somme(capacitesHddPremier)} PC)</span>
+              </h5>
+              <BarresCapacites capacites={capacitesHddPremier} couleur={COULEUR_ALERTE} filtre={filtre} setFiltre={setFiltre} />
+            </div>
+          )}
         </div>
-        <div className="ddisq-graphique">
-          <Chart options={graphique.options} series={graphique.series} type="bar" height={Math.max(220, capacites.length * 46)} />
+
+        <div className="dparc-section">
+          <h4 className="dparc-section-titre">
+            <span className="ddisq-pastille" style={{ background: COULEURS.HDD }} aria-hidden="true" />
+            Second disque — HDD <span className="dparc-compte">({somme(capacitesHddSecond)} PC)</span>
+          </h4>
+          <p className="dparc-aide">Disque dur ajouté au SSD. Cliquez sur une ligne pour voir les PC.</p>
+          {capacitesHddSecond.length === 0
+            ? <p className="dparc-muted">Aucun HDD en second disque.</p>
+            : <BarresCapacites capacites={capacitesHddSecond} couleur={COULEURS.HDD} filtre={filtre} setFiltre={setFiltre} />}
         </div>
       </div>
 
