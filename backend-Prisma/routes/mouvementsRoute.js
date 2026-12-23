@@ -9,7 +9,7 @@ import { importLimiter } from '../middleware/rateLimiters.js';
 import { ProduitDejaExistantError } from '../services/produitsService.js';
 import {
     StockError, TYPES_MOUVEMENT, creerMouvement, creerProduitAvecStock,
-    annulerEffetMouvement, modifierEffetMouvement, verrouillerMouvement
+    annulerEffetMouvement, modifierEffetMouvement, verrouillerMouvement, sensMouvement
 } from '../services/stockService.js';
 import { toDateOnly, todayDateOnly } from '../services/dateOnly.js';
 import { parseAnnee, statsProduitsAnnee, historiqueProduit, estAjustement, estCorrectionStock, MOTIFS_AJUSTEMENT } from '../services/mouvementsStatsService.js';
@@ -235,6 +235,30 @@ router.get('/derniere-entree', requirePermission(PERMISSIONS.STOCKS_READ), async
     select: { date_mouvement: true },
   });
   res.json({ date: derniere ? derniere.date_mouvement.toISOString().slice(0, 10) : null });
+}));
+
+// ----------------------------------------------------
+// STOCK AU 1ER JANVIER (GET /stock-debut/:year)
+// { stock_debut, stock_actuel } : stock total au 1er janvier de l'année, remonté
+// depuis le stock réel des fiches produits (ajustements manuels compris, qui ne
+// créent pas de mouvement) en retirant les mouvements datés de ce jour ou après.
+// Le Bilan en déduit le stock en début et en fin de période.
+// ----------------------------------------------------
+router.get('/stock-debut/:year', requirePermission(PERMISSIONS.STOCKS_READ), asyncHandler(async (req, res) => {
+  const annee = parseAnnee(req.params.year);
+  if (!annee) return res.status(400).json({ error: 'Année invalide.' });
+
+  const [stock, parType] = await Promise.all([
+    prisma.produits.aggregate({ _sum: { quantite_en_stock: true } }),
+    prisma.mouvement.groupBy({
+      by: ['type_mouvement'],
+      where: { date_mouvement: { gte: new Date(Date.UTC(annee, 0, 1)) } },
+      _sum: { quantite: true },
+    }),
+  ]);
+  const stockActuel = stock._sum.quantite_en_stock ?? 0;
+  const variationDepuis = parType.reduce((acc, t) => acc + sensMouvement(t.type_mouvement) * (t._sum.quantite ?? 0), 0);
+  res.json({ stock_debut: stockActuel - variationDepuis, stock_actuel: stockActuel });
 }));
 
 // ----------------------------------------------------

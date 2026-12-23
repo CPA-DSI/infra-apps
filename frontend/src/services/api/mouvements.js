@@ -27,6 +27,19 @@ export const fetchDerniereEntree = async (signal) => {
   }
 };
 
+// Stock total au 1er janvier de l'année : { stock_debut, stock_actuel }
+export const fetchStockDebut = async (year, signal) => {
+  try {
+    const response = await apiClient.get(`/mouvements/stock-debut/${year}`, { signal });
+    return response.data;
+  } catch (error) {
+    if (axios.isCancel(error) || error.name === 'CanceledError') {
+      return null;
+    }
+    throw new Error(getErrorMessage(error));
+  }
+};
+
 // Récupère la plage d'années réellement couvertes par les mouvements en base
 export const fetchAnneesDisponibles = async (signal) => {
   try {

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import Chart from 'react-apexcharts';
-import { fetchAllMouvements, fetchAnneesDisponibles, fetchDerniereEntree } from '../../services/api';
+import { fetchAllMouvements, fetchAnneesDisponibles, fetchDerniereEntree, fetchStockDebut } from '../../services/api';
 import { cssVar } from '../../styles/cssVar';
 import './DashboardHistoriqueChart.css';
 
@@ -49,7 +49,7 @@ const THEME = {
   in:      cssVar('--color-primary'),
   out:     cssVar('--color-rose'),
   net:     cssVar('--color-success'),
-  ratio:   cssVar('--color-warning'),
+  stock:   cssVar('--color-warning'),
   sub:     cssVar('--color-text-sub'),
   inGrad:  cssVar('--color-primary-light'),
   outGrad: cssVar('--color-rose-border'),
@@ -90,6 +90,32 @@ export const computeTrend = (current, previous) => {
   if (previous === 0) return current === 0 ? 0 : null;
   if (current * previous < 0) return null;
   return ((current - previous) / Math.abs(previous)) * 100;
+};
+
+/**
+ * Stock en début et en fin de la période [debut, fin] (mois 0-11), à partir du
+ * stock au 1er janvier et des mouvements mensuels : tous comptent, ajustements et
+ * corrections de stock compris. null si le stock au 1er janvier est inconnu.
+ */
+export const stockPeriode = (stockDebutAnnee, mensuel, debut, fin) => {
+  if (stockDebutAnnee === null || stockDebutAnnee === undefined || !mensuel) return null;
+  const variation = (i) => (mensuel.entrees[i] || 0) + (mensuel.ajustements[i] || 0)
+    - (mensuel.sorties[i] || 0) - (mensuel.corrections[i] || 0);
+  let stock = stockDebutAnnee;
+  for (let i = 0; i < debut; i++) stock += variation(i);
+  const auDebut = stock;
+  for (let i = debut; i <= fin; i++) stock += variation(i);
+  return { debut: auDebut, fin: stock };
+};
+
+/**
+ * Stock à la fin de chaque mois de l'année (12 valeurs), null si le stock au
+ * 1er janvier est inconnu. Pour l'année en cours, `dernierMois` arrête la série
+ * au mois courant (les mois à venir n'ont pas de stock).
+ */
+export const stockFinDeMois = (stockDebutAnnee, mensuel, dernierMois = 11) => {
+  if (stockDebutAnnee === null || stockDebutAnnee === undefined || !mensuel) return null;
+  return Array.from({ length: dernierMois + 1 }, (_, i) => stockPeriode(stockDebutAnnee, mensuel, 0, i).fin);
 };
 
 // ─── Icônes SVG inline ────────────────────────────────────────────────────────
@@ -166,6 +192,7 @@ const StatCard = ({
   type, icon, label, value, unit,
   prevLabel, prevValue, trendValue, trendPositiveWhen,
   sparkData, trendAbsentTitle = 'Aucune valeur N-1 sur la même période : variation non calculable',
+  detail = null, sansTendance = false,
 }) => {
   const hasTrend   = trendValue !== null && Number.isFinite(trendValue);
   const isPositive = trendPositiveWhen === 'up' ? trendValue >= 0 : trendValue <= 0;
@@ -174,7 +201,7 @@ const StatCard = ({
   const sign       = trendValue > 0 ? '+' : '';
 
   // Couleur du sparkline selon le type de carte
-  const sparkColor = { in: THEME.in, out: THEME.out, net: THEME.net, ratio: THEME.ratio }[type] || THEME.in;
+  const sparkColor = { in: THEME.in, out: THEME.out, net: THEME.net, stock: THEME.stock, neutral: THEME.sub }[type] || THEME.in;
 
   const sparkOptions = useMemo(() => ({
     chart: {
@@ -203,6 +230,8 @@ const StatCard = ({
           <span className="dhc-stat-value">{fmt(value)}</span>
           <span className="dhc-stat-unit">{unit}</span>
         </div>
+        {/* Toujours présente (vide au besoin) : les trois cartes gardent la même hauteur */}
+        <div className="dhc-stat-detail" title={detail?.title}>{detail?.texte}</div>
 
         <div className="dhc-stat-sparkline">
           {showSpark && (
@@ -215,7 +244,7 @@ const StatCard = ({
             <span className="dhc-stat-label-prev">{prevLabel} :</span>
             <span className="dhc-stat-value-prev">{fmt(prevValue)}</span>
           </div>
-          {hasTrend ? (
+          {sansTendance ? null : hasTrend ? (
             <div className={`dhc-stat-trend ${trendClass}`}>
               <TrendIcon />
               <span>{sign}{trendValue.toFixed(1)}%</span>
@@ -438,7 +467,7 @@ const DashboardHistoriqueChart = () => {
   // ── États ─────────────────────────────────────────────────────────────────
   const [year,       setYear]       = useState(CURRENT_YEAR);
   const [yearBounds, setYearBounds] = useState(DEFAULT_YEAR_BOUNDS);
-  const [data,       setData]       = useState(null); // { entrees, sorties, ajustements, prevEntrees, prevSorties }
+  const [data,       setData]       = useState(null); // { entrees, sorties, ajustements, corrections, prevEntrees, prevSorties, stockDebut }
   const [chartType,  setChartType]  = useState('bar'); // 'bar' | 'line'
   const [period,     setPeriod]     = useState('all'); // clé de PERIODS
   const [loading,    setLoading]    = useState(true);
@@ -487,8 +516,10 @@ const DashboardHistoriqueChart = () => {
       fetchAllMouvements(year, signal),
       // N-1 sert uniquement à la comparaison : son échec ne bloque pas l'affichage
       fetchAllMouvements(year - 1, signal).catch(() => null),
+      // Stock au 1er janvier : affiché à titre indicatif, son échec ne bloque rien
+      fetchStockDebut(year, signal).catch(() => null),
     ])
-      .then(([currentRows, prevRows]) => {
+      .then(([currentRows, prevRows, stock]) => {
         if (signal.aborted) return;
         const current = toMonthly(currentRows);
         const prev    = toMonthly(prevRows);
@@ -499,6 +530,8 @@ const DashboardHistoriqueChart = () => {
           corrections: current.corrections,
           prevEntrees: prev.entrees,
           prevSorties: prev.sorties,
+          stockDebut: stock?.stock_debut ?? null,
+          stockActuel: stock?.stock_actuel ?? null,
         });
       })
       .catch(err => {
@@ -556,6 +589,27 @@ const DashboardHistoriqueChart = () => {
   const sortiesPercent  = hasPrevData ? computeTrend(periodSorties, periodPrevSorties) : null;
   const netValuePercent = hasPrevData ? computeTrend(netValue, prevNetValue) : null;
   const netChangeDeSigne = hasPrevData && netValue * prevNetValue < 0;
+  // Pour l'année en cours, la fin s'arrête au mois courant : les mois à venir sont vides
+  const stock = data ? stockPeriode(data.stockDebut, data, rangeStart, rangeEnd) : null;
+  // Niveau de stock en fin de mois sur la période affichée (courbe de la carte Stock actuel)
+  const niveauxStock = useMemo(() => {
+    if (!data || isFuturePeriod) return null;
+    const dernier = year === CURRENT_YEAR ? Math.min(rangeEnd, CURRENT_MONTH) : rangeEnd;
+    return stockFinDeMois(data.stockDebut, data, dernier)?.slice(rangeStart) ?? null;
+  }, [data, year, rangeStart, rangeEnd, isFuturePeriod]);
+  const afficherStockActuel = data?.stockActuel !== null && data?.stockActuel !== undefined;
+
+  // Écart entre l'évolution du stock et la variation affichée : ajustements − corrections
+  const horsBilan = periodAjustements - periodCorrections;
+  const detailStock = stock && !isFuturePeriod ? {
+    texte: `Stock : ${fmt(stock.debut)} → ${fmt(stock.fin)} unités`
+      + (horsBilan ? ` (dont ${horsBilan > 0 ? '+' : '−'}${fmt(Math.abs(horsBilan))} de corrections)` : ''),
+    title: horsBilan
+      ? `Variation ${fmt(netValue)} (entrées − sorties) et ${horsBilan > 0 ? '+' : '−'}${fmt(Math.abs(horsBilan))} `
+        + 'd\'ajustements et de corrections de stock, hors bilan : '
+        + `${fmt(stock.debut)} ${netValue + horsBilan >= 0 ? '+' : '−'} ${fmt(Math.abs(netValue + horsBilan))} = ${fmt(stock.fin)}`
+      : undefined,
+  } : null;
 
   const prevLabel = isPartialYear && !isFuturePeriod
     ?`N-1 (${year - 1}, ${MONTHS_SHORT[rangeStart].toLowerCase()}.–${MONTHS_SHORT[cmpEnd].toLowerCase()}.)`
@@ -732,7 +786,7 @@ const DashboardHistoriqueChart = () => {
         )}
 
         {/* ── Grille des statistiques ── */}
-        <div className="dhc-stats-grid">
+        <div className="dhc-stats-grid" style={{ '--dhc-cartes': afficherStockActuel ? 4 : 3 }}>
           <StatCard
             type="in"
             icon={<Icons.ArrowUp />}
@@ -758,9 +812,9 @@ const DashboardHistoriqueChart = () => {
             sparkData={filteredSorties}
           />
           <StatCard
-            type={netValue >= 0 ? 'net' : 'out'}
+            type={netValue >= 0 ? 'net' : 'neutral'}
             icon={<Icons.Box />}
-            label="Solde Net"
+            label="Variation du stock"
             value={netValue}
             unit="unités"
             prevLabel={prevLabel}
@@ -768,10 +822,31 @@ const DashboardHistoriqueChart = () => {
             trendValue={netValuePercent}
             trendPositiveWhen="up"
             sparkData={filteredNet}
+            detail={detailStock}
             trendAbsentTitle={netChangeDeSigne
-              ? 'Le solde change de signe par rapport à N-1 : un pourcentage n\'aurait pas de sens'
+              ? 'La variation change de signe par rapport à N-1 : un pourcentage n\'aurait pas de sens'
               : undefined}
           />
+          {/* Stock réel des fiches produits : le même quelle que soit l'année affichée */}
+          {afficherStockActuel && (
+            <StatCard
+              // Pas « ratio » : Bootstrap a une classe .ratio qui place les enfants en absolu
+              type="stock"
+              icon={<Icons.Box />}
+              label="Stock actuel"
+              value={data.stockActuel}
+              unit="unités"
+              prevLabel={`Au 01/01/${year}`}
+              prevValue={data.stockDebut}
+              trendValue={null}
+              sparkData={niveauxStock}
+              sansTendance
+              detail={{
+                texte: `Au ${NOW.toLocaleDateString('fr-FR')}, toutes fiches produits`,
+                title: 'Total des quantités en stock des fiches produits. La courbe montre le stock en fin de mois.',
+              }}
+            />
+          )}
         </div>
 
         {/* ── Barre de progression Entrées vs Sorties ── */}

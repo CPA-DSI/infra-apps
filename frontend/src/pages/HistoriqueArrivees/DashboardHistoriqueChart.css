@@ -224,7 +224,8 @@
 /* ── Grille des statistiques ──────────────────────────────────────────────── */
 .dhc-stats-grid {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    /* 3 cartes, ou 4 avec Stock actuel (--dhc-cartes posée par le composant) */
+    grid-template-columns: repeat(var(--dhc-cartes, 3), minmax(0, 1fr));
     gap: 16px;
     margin-bottom: 20px;
 }
@@ -259,7 +260,11 @@
     border-color: rgba(16, 185, 129, 0.3);
     background: linear-gradient(145deg, rgba(16, 185, 129, 0.08) 0%, rgba(15, 23, 42, 0.9) 100%);
 }
-.dhc-stat-card.ratio {
+.dhc-stat-card.neutral {
+    border-color: rgba(148, 163, 184, 0.3);
+    background: linear-gradient(145deg, rgba(148, 163, 184, 0.08) 0%, rgba(15, 23, 42, 0.9) 100%);
+}
+.dhc-stat-card.stock {
     border-color: rgba(245, 158, 11, 0.3);
     background: linear-gradient(145deg, rgba(245, 158, 11, 0.08) 0%, rgba(15, 23, 42, 0.9) 100%);
 }
@@ -296,7 +301,12 @@
     border: 1px solid rgba(16, 185, 129, 0.25);
     color: var(--color-success);
 }
-.dhc-stat-card.ratio .dhc-stat-icon-box {
+.dhc-stat-card.neutral .dhc-stat-icon-box {
+    background: rgba(148, 163, 184, 0.15);
+    border: 1px solid rgba(148, 163, 184, 0.25);
+    color: var(--color-text-muted);
+}
+.dhc-stat-card.stock .dhc-stat-icon-box {
     background: rgba(245, 158, 11, 0.15);
     border: 1px solid rgba(245, 158, 11, 0.25);
     color: var(--color-warning);
@@ -333,7 +343,17 @@
 .dhc-stat-card.in .dhc-stat-value    { color: var(--color-primary-light); }
 .dhc-stat-card.out .dhc-stat-value   { color: var(--dhc-out); }
 .dhc-stat-card.net .dhc-stat-value   { color: var(--color-success); }
-.dhc-stat-card.ratio .dhc-stat-value { color: var(--color-warning); }
+.dhc-stat-card.stock .dhc-stat-value { color: var(--color-warning); }
+
+/* Variation du stock : stock en début → fin de période */
+.dhc-stat-detail {
+    color: var(--color-text-muted);
+    font-size: 0.78rem;
+    font-weight: 500;
+    /* Réservée dans chaque carte, même vide : pieds de carte alignés */
+    min-height: 1.2em;
+    line-height: 1.2;
+}
 
 .dhc-stat-unit {
     color: var(--color-text-sub);
@@ -357,6 +377,8 @@
     padding-top: 8px;
     border-top: 1px solid rgba(100, 116, 139, 0.12);
     flex-wrap: wrap;
+    /* Hauteur du badge de tendance : pied aligné aussi sur une carte sans badge */
+    min-height: 34px;
 }
 
 .dhc-stat-prev-year {

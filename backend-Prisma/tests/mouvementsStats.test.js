@@ -147,6 +147,21 @@ describe('Routes stats des mouvements par produit', () => {
         expect(body[11]).toEqual({ mois: 12, total_entrees: 600, total_sorties: 40, total_ajustements: 3, total_corrections: 900 });
     });
 
+    it('GET /api/mouvements/stock-debut/:year remonte le stock réel au 1er janvier', async () => {
+        const souris = await createProduit({ nom: 'Souris' });
+        // Stock réel : 9 (peut différer de la somme des mouvements : ajustement manuel)
+        await prisma.produits.update({ where: { id_produit: souris.id_produit }, data: { quantite_en_stock: 9 } });
+        await mouvement(souris, 'ENTREE', 10, '2025-12-31');
+        await mouvement(souris, 'ENTREE_QUANTITE', 5, '2026-01-01');
+        await mouvement(souris, 'SORTIE', 7, '2026-03-10', { motif: 'Correction de stock 22/12/2026' });
+        await mouvement(souris, 'SORTIE', 2, '2026-06-01');
+        // 9 − (5 − 7 − 2) = 13
+        expect((await as(admin).get('/api/mouvements/stock-debut/2026')).body).toEqual({ stock_debut: 13, stock_actuel: 9 });
+        expect((await as(admin).get('/api/mouvements/stock-debut/2027')).body).toEqual({ stock_debut: 9, stock_actuel: 9 });
+        expect((await as(admin).get('/api/mouvements/stock-debut/abc')).status).toBe(400);
+        expect((await as(simpleUser).get('/api/mouvements/stock-debut/2026')).status).toBe(403);
+    });
+
     it('GET /api/mouvements/derniere-entree ignore les ajustements automatiques et les sorties', async () => {
         expect((await as(admin).get('/api/mouvements/derniere-entree')).body).toEqual({ date: null });
         const souris = await createProduit({ nom: 'Souris' });
