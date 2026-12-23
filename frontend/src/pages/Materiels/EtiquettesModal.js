@@ -2,11 +2,12 @@
 // fiche du poste (/m/<code PC>) ou de l'écran (/e/<code écran>), après connexion
 // (pages/FichePoste). Un PC sans code, ou dont le code est en double, n'a pas
 // d'étiquette : il est signalé pour être corrigé.
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { create } from 'qrcode';
 import { FaQrcode, FaPrint, FaExclamationTriangle } from 'react-icons/fa';
 import AppModal from '../../components/AppModal/AppModal';
 import { cheminPoste, cheminEcran } from '../../utils/liensFiches';
+import { attribuerCodesManquants, fetchCodesManquants } from '../../services/api';
 import './Etiquettes.css';
 
 
@@ -64,11 +65,85 @@ const LISTE_MAX = 10;
 const enumerer = (noms) => noms.slice(0, LISTE_MAX).join(', ') + (noms.length > LISTE_MAX ? ` et ${noms.length - LISTE_MAX} autres` : '');
 
 /**
+ * PC sans code de la page : code proposé pour chacun (règle du site) ou raison
+ * de le saisir, puis attribution en un clic. Masqué à l'impression (etq-alerte).
+ */
+const CodesManquants = ({ sansCode, onCodesAttribues }) => {
+  const [propositions, setPropositions] = useState(null);
+  const [erreur, setErreur] = useState(null);
+  const [enCours, setEnCours] = useState(false);
+  const ids = sansCode.map((m) => m.id_materiels).join(',');
+
+  useEffect(() => {
+    let annule = false;
+    const affiches = new Set(ids.split(',').map(Number));
+    setPropositions(null);
+    fetchCodesManquants()
+      .then((liste) => { if (!annule) setPropositions(liste.filter((p) => affiches.has(p.id_materiels))); })
+      .catch((e) => { if (!annule) setErreur(e.message); });
+    return () => { annule = true; };
+  }, [ids]);
+
+  const possibles = (propositions || []).filter((p) => p.code_pc);
+
+  const attribuer = async () => {
+    setEnCours(true);
+    setErreur(null);
+    try {
+      await attribuerCodesManquants(possibles.map((p) => p.id_materiels));
+      await onCodesAttribues();
+    } catch (e) {
+      setErreur(e.message);
+    } finally {
+      setEnCours(false);
+    }
+  };
+
+  return (
+    <div className="etq-alerte etq-codes" role="status">
+      <p className="etq-codes-titre">
+        <FaExclamationTriangle aria-hidden="true" /> {sansCode.length} PC sans code, donc sans étiquette.
+      </p>
+      {!propositions && !erreur && <p>Recherche des codes du site…</p>}
+      {propositions && (
+        <div className="etq-codes-liste">
+          <table>
+            <thead>
+              <tr><th>Utilisateur</th><th>Local</th><th>Code proposé</th></tr>
+            </thead>
+            <tbody>
+              {propositions.map((p) => (
+                <tr key={p.id_materiels}>
+                  <td>{p.id_n ? `${p.id_n} - ${p.utilisateur}` : p.utilisateur}</td>
+                  <td>{p.nom_local || '—'}</td>
+                  <td>{p.code_pc ? <strong>{p.code_pc}</strong> : <em>{p.raison}</em>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {erreur && <p className="etq-codes-erreur" role="alert">{erreur}</p>}
+      {possibles.length > 0 && (
+        <button type="button" className="add-modal-submit-btn" onClick={attribuer} disabled={enCours}>
+          <FaQrcode aria-hidden="true" />{' '}
+          {enCours ? 'Attribution…' : `Attribuer ${possibles.length > 1 ? `les ${possibles.length} codes proposés` : 'le code proposé'}`}
+        </button>
+      )}
+      {propositions && possibles.length < propositions.length && (
+        <p className="etq-codes-aide">Les autres PC sont à compléter avec « Modifier » dans la liste.</p>
+      )}
+    </div>
+  );
+};
+
+/**
  * Étiquettes des PC (`materiels` affichés, `parc` complet) ou, si `ecrans` est
  * fourni, des écrans. `sousTitre` remplace le rappel des filtres (étiquette d'un
- * seul équipement, ouverte depuis sa fiche).
+ * seul équipement, ouverte depuis sa fiche). Avec `onCodesAttribues` (rechargement
+ * de la liste), les PC sans code peuvent recevoir le code de leur site.
  */
-const EtiquettesModal = ({ onClose, materiels, parc = materiels, ecrans, sousTitre }) => {
+const EtiquettesModal = ({ onClose, materiels, parc = materiels, ecrans, sousTitre, onCodesAttribues }) => {
   const [decoupe, setDecoupe] = useState(false);
   const { etiquettes, sansCode = [], doublons = [] } = ecrans
     ? { etiquettes: etiquettesEcran(ecrans) }
@@ -104,7 +179,10 @@ const EtiquettesModal = ({ onClose, materiels, parc = materiels, ecrans, sousTit
           valable sur cet ordinateur seulement. Ouvrez l&apos;application par son adresse définitive avant d&apos;imprimer.
         </p>
       )}
-      {sansCode.length > 0 && (
+      {sansCode.length > 0 && onCodesAttribues && (
+        <CodesManquants sansCode={sansCode} onCodesAttribues={onCodesAttribues} />
+      )}
+      {sansCode.length > 0 && !onCodesAttribues && (
         <p className="etq-alerte" role="status">
           <FaExclamationTriangle aria-hidden="true" /> {sansCode.length} PC sans code, donc sans étiquette. Complétez le code PC
           de : {enumerer(sansCode.map((m) => `${m.utilisateur} (${m.caracteristiques || `fiche ${m.id_materiels}`})`))}.

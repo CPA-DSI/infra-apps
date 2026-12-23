@@ -1,6 +1,12 @@
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import EtiquettesModal from './EtiquettesModal';
+import { attribuerCodesManquants, fetchCodesManquants } from '../../services/api';
+
+vi.mock('../../services/api', () => ({
+  fetchCodesManquants: vi.fn(),
+  attribuerCodesManquants: vi.fn().mockResolvedValue({ attribues: [] }),
+}));
 
 const PC = [
   { id_materiels: 4, code_pc: 'PCP-HP-0004' },
@@ -50,4 +56,31 @@ test('Imprimer ouvre l\'impression du navigateur ; inactif sans PC', () => {
   unmount();
   render(<EtiquettesModal materiels={[]} onClose={() => {}} />);
   expect(screen.getByRole('button', { name: 'Imprimer' })).toBeDisabled();
+});
+
+test('PC sans code : codes proposés puis attribués, la liste est rechargée', async () => {
+  fetchCodesManquants.mockResolvedValue([
+    { id_materiels: 5, id_n: 105, utilisateur: 'Bob', nom_local: 'MADAFIT', code_pc: 'PCP-HP-0141-CPA', raison: null },
+    { id_materiels: 9, id_n: 109, utilisateur: 'Hors page', nom_local: 'BNI', code_pc: 'PCP-DE-0434-RFC', raison: null },
+  ]);
+  const recharger = vi.fn().mockResolvedValue();
+  render(<EtiquettesModal materiels={PC} onClose={() => {}} onCodesAttribues={recharger} />);
+
+  expect(await screen.findByText('PCP-HP-0141-CPA')).toBeInTheDocument();
+  // Seuls les PC sans code de la page sont proposés
+  expect(screen.queryByText('Hors page')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /Attribuer le code proposé/ }));
+
+  await waitFor(() => expect(recharger).toHaveBeenCalled());
+  expect(attribuerCodesManquants).toHaveBeenCalledWith([5]);
+});
+
+test('PC sans code possible : la raison remplace le code', async () => {
+  fetchCodesManquants.mockResolvedValue([
+    { id_materiels: 5, id_n: 105, utilisateur: 'Bob', nom_local: 'RESERVE ET HS', code_pc: null, raison: 'Pas de plage.' },
+  ]);
+  render(<EtiquettesModal materiels={PC} onClose={() => {}} onCodesAttribues={vi.fn()} />);
+
+  expect(await screen.findByText('Pas de plage.')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Attribuer/ })).not.toBeInTheDocument();
 });

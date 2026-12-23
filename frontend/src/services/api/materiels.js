@@ -242,3 +242,24 @@ export const fetchFichePoste = async (reference) => {
     throw new Error(getErrorMessage(error));
   }
 };
+
+// --- Codes PC manquants (étiquettes QR) ---
+const avecErreurLisible = async (requete) => {
+  try {
+    return (await requete).data;
+  } catch (error) {
+    throw new Error(getErrorMessage(error));
+  }
+};
+
+/** PC sans code, avec le code proposé ou la raison de le saisir (aperçu). */
+export const fetchCodesManquants = () => avecErreurLisible(apiClient.get('/materiels_all/codes-manquants'));
+
+/** Attribue les codes proposés aux PC listés : { attribues: [{ id_materiels, code_pc, … }] }. */
+export const attribuerCodesManquants = (ids) => avecErreurLisible(apiClient.post('/materiels_all/codes-manquants', { ids }));
+
+/** Code proposé pour un PC : { code_pc } ou { code_pc: null, raison }. */
+export const fetchCodePropose = (id) => avecErreurLisible(apiClient.get(`/materiels_all/${id}/code-propose`));
+
+/** Attribue au PC le code de son site : { code_pc }. */
+export const attribuerCodeAuto = (id) => avecErreurLisible(apiClient.post(`/materiels_all/${id}/code-auto`));

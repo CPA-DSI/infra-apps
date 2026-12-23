@@ -108,3 +108,87 @@ describe('attribution à l\'ajout et à l\'import', () => {
         expect(res.body.codesAttribues).toEqual([]);
     });
 });
+
+describe('PC existants sans code (détails du PC, fenêtre Étiquettes)', () => {
+    let admin;
+    let lecteur;
+    let madafit;
+    let reserve;
+    let hp;
+
+    beforeEach(async () => {
+        await resetDatabase();
+        admin = await createUser({ idN: 1, role: 'IT_ADMIN' });
+        lecteur = await createUser({ idN: 2, role: 'USER' });
+        madafit = await prisma.locaux.create({ data: { nom_local: 'MADAFIT', societe: 'CPA' } });
+        reserve = await prisma.locaux.create({ data: { nom_local: 'RESERVE ET HS', societe: 'RFC' } });
+        hp = await prisma.marques.create({ data: { nom_marque: 'HP' } });
+    });
+
+    afterAll(async () => {
+        await prisma.$disconnect();
+    });
+
+    const pc = (champs = {}) => prisma.materiels.create({
+        data: { utilisateur: 'Rakoto', equipe: 'TIIME', caracteristiques: 'i5', id_local: madafit.id_local, id_marque: hp.id_marque, ...champs },
+    });
+
+    it('aperçu : code proposé ou raison, sans rien enregistrer ; ignore les PC codés et « Sans poste »', async () => {
+        await pc({ code_pc: 'PCP-HP-0140-CPA' });
+        await pc({ est_vide: true });
+        const a = await pc();
+        const b = await pc();
+        const c = await pc({ id_local: reserve.id_local });
+        const d = await pc({ id_marque: null });
+
+        const res = await as(admin).get('/api/materiels_all/codes-manquants').expect(200);
+        expect(res.body.map((p) => [p.id_materiels, p.code_pc])).toEqual([
+            [a.id_materiels, 'PCP-HP-0141-CPA'],
+            [b.id_materiels, 'PCP-HP-0142-CPA'],
+            [c.id_materiels, null],
+            [d.id_materiels, null],
+        ]);
+        expect(res.body[2].raison).toMatch(/RESERVE ET HS n'a pas de plage/);
+        expect(res.body[3].raison).toMatch(/Marque non renseignée/);
+        expect(await prisma.materiels.count({ where: { code_pc: null, est_vide: false } })).toBe(4);
+    });
+
+    it('attribution groupée : seulement les PC demandés qui ont un code possible', async () => {
+        const a = await pc();
+        const c = await pc({ id_local: reserve.id_local });
+        const autre = await pc();
+
+        const res = await as(admin).post('/api/materiels_all/codes-manquants').send({ ids: [a.id_materiels, c.id_materiels] }).expect(200);
+        expect(res.body.attribues.map((p) => p.code_pc)).toEqual(['PCP-HP-0001-CPA']);
+        expect((await prisma.materiels.findUnique({ where: { id_materiels: c.id_materiels } })).code_pc).toBeNull();
+        expect((await prisma.materiels.findUnique({ where: { id_materiels: autre.id_materiels } })).code_pc).toBeNull();
+
+        await as(admin).post('/api/materiels_all/codes-manquants').send({ ids: [] }).expect(400);
+    });
+
+    it('un PC : proposition puis attribution', async () => {
+        const a = await pc();
+
+        const proposition = await as(admin).get(`/api/materiels_all/${a.id_materiels}/code-propose`).expect(200);
+        expect(proposition.body).toEqual({ code_pc: 'PCP-HP-0001-CPA', raison: null });
+
+        const res = await as(admin).post(`/api/materiels_all/${a.id_materiels}/code-auto`).expect(200);
+        expect(res.body.code_pc).toBe('PCP-HP-0001-CPA');
+
+        // Déjà codé : rien ne change
+        await as(admin).post(`/api/materiels_all/${a.id_materiels}/code-auto`).expect(409);
+        await as(admin).get(`/api/materiels_all/${a.id_materiels}/code-propose`).expect(409);
+    });
+
+    it('un PC sans code possible : 400 avec la raison', async () => {
+        const c = await pc({ id_local: reserve.id_local });
+        const res = await as(admin).post(`/api/materiels_all/${c.id_materiels}/code-auto`).expect(400);
+        expect(res.body.error).toMatch(/saisissez le code/);
+    });
+
+    it('réservé à ceux qui gèrent le parc', async () => {
+        const a = await pc();
+        await as(lecteur).get('/api/materiels_all/codes-manquants').expect(403);
+        await as(lecteur).post(`/api/materiels_all/${a.id_materiels}/code-auto`).expect(403);
+    });
+});

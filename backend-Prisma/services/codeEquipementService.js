@@ -97,48 +97,83 @@ export const prochainNumero = (codes, plage) => {
     return max < plage.fin ? max + 1 : null;
 };
 
+// PC à compléter : sans code, hors fiches « Sans poste » et supprimées
+const SANS_CODE = { date_suppression: null, est_vide: false, OR: [{ code_pc: null }, { code_pc: '' }] };
+const SELECT_SANS_CODE = {
+    id_materiels: true,
+    id_n: true,
+    utilisateur: true,
+    local: { select: { nom_local: true } },
+    marque: { select: { nom_marque: true } },
+};
+
+/** PC sans code répondant à `where` (filtre de société, liste d'identifiants…). */
+const pcSansCode = (db, where = {}) => db.materiels.findMany({
+    where: { AND: [SANS_CODE, where] },
+    select: SELECT_SANS_CODE,
+    orderBy: { id_materiels: 'asc' },
+});
+
+/** Codes déjà pris : PC (fiches supprimées comprises) et écrans. */
+const codesPris = async (db) => {
+    const [pcs, ecrans] = await Promise.all([
+        db.materiels.findMany({ where: { code_pc: { not: null } }, select: { code_pc: true } }),
+        db.ecran.findMany({ select: { code_ecran: true } }),
+    ]);
+    return [...pcs.map((p) => p.code_pc), ...ecrans.map((e) => e.code_ecran)];
+};
+
+/** Code proposé pour un PC, ou la raison pour laquelle il faut le saisir. */
+const proposer = (pc, codes) => {
+    const nomLocal = pc.local?.nom_local?.trim();
+    const plage = plageDuLocal(nomLocal);
+    if (!nomLocal) return { code_pc: null, raison: 'Local non renseigné : choisissez le local du PC ou saisissez le code.' };
+    if (!plage) return { code_pc: null, raison: `Le local ${nomLocal} n'a pas de plage de codes : saisissez le code.` };
+    const prefixe = prefixeMarque(pc.marque?.nom_marque);
+    if (!prefixe) return { code_pc: null, raison: 'Marque non renseignée : complétez la marque du PC ou saisissez le code.' };
+    const numero = prochainNumero(codes, plage);
+    if (numero === null) {
+        return { code_pc: null, raison: `La plage de ${nomLocal} (${plage.debut}-${plage.fin}) est pleine : saisissez le code.` };
+    }
+    return { code_pc: `PCP-${prefixe}-${String(numero).padStart(4, '0')}-${plage.suffixe}`, raison: null };
+};
+
+/** Propositions dans l'ordre des PC : chaque code proposé compte pour le suivant. */
+const proposerTous = (pcs, codesExistants) => {
+    const codes = [...codesExistants];
+    return pcs.map((pc) => {
+        const proposition = proposer(pc, codes);
+        if (proposition.code_pc) codes.push(proposition.code_pc);
+        return {
+            id_materiels: pc.id_materiels,
+            id_n: pc.id_n,
+            utilisateur: pc.utilisateur,
+            nom_local: pc.local?.nom_local ?? null,
+            ...proposition,
+        };
+    });
+};
+
+/**
+ * Aperçu, sans rien enregistrer : PC sans code répondant à `where`, avec le
+ * code qu'ils recevraient ou la raison pour laquelle il faut le saisir.
+ */
+export const proposerCodesPc = async (db, where = {}) => proposerTous(await pcSansCode(db, where), await codesPris(db));
+
 /**
  * Donne un code aux PC listés qui n'en ont pas (fiches « Sans poste » et
  * supprimées exclues). À appeler dans une transaction : le verrou est relâché
- * à sa fin. @returns {Promise<Array<{ id_materiels, code_pc, utilisateur }>>} codes attribués
+ * à sa fin. @returns {Promise<Array<{ id_materiels, code_pc, utilisateur, ... }>>} codes attribués
  */
 export const attribuerCodesPc = async (tx, idsMateriels) => {
     if (!idsMateriels.length) return [];
-    const sansCode = await tx.materiels.findMany({
-        where: {
-            id_materiels: { in: idsMateriels },
-            date_suppression: null,
-            est_vide: false,
-            OR: [{ code_pc: null }, { code_pc: '' }],
-        },
-        select: {
-            id_materiels: true,
-            utilisateur: true,
-            local: { select: { nom_local: true } },
-            marque: { select: { nom_marque: true } },
-        },
-        orderBy: { id_materiels: 'asc' },
-    });
-    if (!sansCode.length) return [];
-
+    // Verrou d'abord : un PC complété entre-temps n'est plus « sans code »
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(${VERROU_CODE_PC})`;
-    const [pcs, ecrans] = await Promise.all([
-        tx.materiels.findMany({ where: { code_pc: { not: null } }, select: { code_pc: true } }),
-        tx.ecran.findMany({ select: { code_ecran: true } }),
-    ]);
-    const codes = [...pcs.map((p) => p.code_pc), ...ecrans.map((e) => e.code_ecran)];
-
-    const attribues = [];
-    for (const pc of sansCode) {
-        const plage = plageDuLocal(pc.local?.nom_local);
-        const prefixe = prefixeMarque(pc.marque?.nom_marque);
-        if (!plage || !prefixe) continue;
-        const numero = prochainNumero(codes, plage);
-        if (numero === null) continue;
-        const code_pc = `PCP-${prefixe}-${String(numero).padStart(4, '0')}-${plage.suffixe}`;
-        await tx.materiels.update({ where: { id_materiels: pc.id_materiels }, data: { code_pc } });
-        codes.push(code_pc);
-        attribues.push({ id_materiels: pc.id_materiels, code_pc, utilisateur: pc.utilisateur });
+    const pcs = await pcSansCode(tx, { id_materiels: { in: idsMateriels } });
+    if (!pcs.length) return [];
+    const attribues = proposerTous(pcs, await codesPris(tx)).filter((p) => p.code_pc);
+    for (const { id_materiels, code_pc } of attribues) {
+        await tx.materiels.update({ where: { id_materiels }, data: { code_pc } });
     }
     return attribues;
 };

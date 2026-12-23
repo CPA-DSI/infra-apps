@@ -25,7 +25,7 @@ import { avecFiltre, filtreMateriels } from '../services/societeService.js';
 import { sendError } from '../middleware/errorHandler.js';
 import { SYSTEMES } from '../services/etatParcService.js';
 import { formatTicket } from '../services/ticketService.js';
-import { attribuerCodesPc, codePcDejaPris, resoudrePoste } from '../services/codeEquipementService.js';
+import { attribuerCodesPc, codePcDejaPris, proposerCodesPc, resoudrePoste } from '../services/codeEquipementService.js';
 import { raisonCompteProtege, SuppressionCompteError, supprimerCompte } from '../services/suppressionCompteService.js';
 
 
@@ -162,6 +162,22 @@ router.get('/simple', requirePermission(PERMISSIONS.MATERIELS_READ), asyncHandle
         : { date_suppression: null, id_n: req.user?.id_n };
 
     res.json(await prisma.Materiels.findMany({ where }));
+}));
+
+// PC sans code (donc sans étiquette QR), avec le code que chacun recevrait
+// (règle du site : PCP-<marque>-<numéro>-<société>) ou la raison de le saisir.
+// Suit le sélecteur de société. Rien n'est enregistré.
+router.get('/codes-manquants', requirePermission(PERMISSIONS.MATERIELS_WRITE), asyncHandler(async (req, res) => {
+    res.json(await proposerCodesPc(prisma, filtreMateriels(req.societe) ?? {}));
+}));
+
+// Attribue les codes proposés. body : { ids: [id_materiels…] }, les PC vus dans
+// l'aperçu ; un PC complété entre-temps ou sans code possible est laissé tel quel.
+router.post('/codes-manquants', requirePermission(PERMISSIONS.MATERIELS_WRITE), asyncHandler(async (req, res) => {
+    const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(Number).filter((id) => Number.isInteger(id) && id > 0) : [];
+    if (!ids.length) return res.status(400).json({ error: 'Aucun PC à compléter.' });
+    const attribues = await prisma.$transaction((tx) => attribuerCodesPc(tx, ids));
+    res.json({ attribues });
 }));
 
 // 1quater. GET corbeille : fiches supprimées (suppression logique), avec la
@@ -349,6 +365,25 @@ router.post('/:id/mot-de-passe', requirePermission(PERMISSIONS.MATERIELS_WRITE),
         idNAuteur: req.user?.id_n,
     });
     res.json({ motDePasse });
+}));
+
+// Code proposé pour un PC sans code (aperçu, rien n'est enregistré) :
+// { code_pc } ou { code_pc: null, raison }.
+router.get('/:id/code-propose', requirePermission(PERMISSIONS.MATERIELS_WRITE), asyncHandler(async (req, res) => {
+    const id = parseInt(req.params.id, 10);
+    const [proposition] = await proposerCodesPc(prisma, { id_materiels: id });
+    if (!proposition) return res.status(409).json({ error: 'Ce PC a déjà un code, ou n\'est pas un PC (fiche « Sans poste » ou supprimée).' });
+    res.json({ code_pc: proposition.code_pc, raison: proposition.raison });
+}));
+
+// Attribue au PC le code de son site. 400 avec la raison si c'est impossible.
+router.post('/:id/code-auto', requirePermission(PERMISSIONS.MATERIELS_WRITE), asyncHandler(async (req, res) => {
+    const id = parseInt(req.params.id, 10);
+    const [attribue] = await prisma.$transaction((tx) => attribuerCodesPc(tx, [id]));
+    if (attribue) return res.json({ code_pc: attribue.code_pc });
+    const [proposition] = await proposerCodesPc(prisma, { id_materiels: id });
+    if (!proposition) return res.status(409).json({ error: 'Ce PC a déjà un code, ou n\'est pas un PC (fiche « Sans poste » ou supprimée).' });
+    res.status(400).json({ error: proposition.raison });
 }));
 
 // 3. POST create new materiel (URL complète: /api/materiels_all/)

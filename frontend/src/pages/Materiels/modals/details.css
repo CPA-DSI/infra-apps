@@ -173,3 +173,13 @@
   color: var(--color-text-main);
   font-size: 0.95rem;
 }
+
+.mat-details-qr--manquant {
+  border-color: var(--color-warning-dark);
+  background: var(--color-warning-soft);
+}
+
+.mat-details-qr-erreur {
+  color: var(--color-danger-dark);
+  font-weight: 600;
+}

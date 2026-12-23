@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FaExchangeAlt, FaHistory, FaLaptopCode, FaBarcode, FaDesktop, FaCheckCircle, FaTimesCircle, FaVideo, FaNetworkWired, FaUsb, FaKeyboard as FaKeyboardIcon, FaBatteryFull, FaMicrochip, FaCommentAlt, FaQrcode, FaBuilding, FaHeart, FaUserCircle, FaTerminal, FaPlug, FaShieldAlt, FaHdd, FaTimes, FaCalendarAlt, FaUserFriends, FaKey, FaLocationArrow, FaTools, FaWindows } from 'react-icons/fa';
 import { MdMonitor, MdComputer, MdSecurity, MdComment } from 'react-icons/md';
-import { fetchAffectationsMateriel, fetchMaterielPassword } from '../../services/api';
+import { attribuerCodeAuto, fetchAffectationsMateriel, fetchCodePropose, fetchMaterielPassword } from '../../services/api';
 import AffectationModal from './AffectationModal';
 import EtiquettesModal, { CodeQr } from './EtiquettesModal';
 import { cheminPoste } from '../../utils/liensFiches';
@@ -100,12 +100,86 @@ function PasswordField({ label, name, data }) {
     );
 }
 
+/**
+ * Étiquette QR du poste dans ses détails. Sans code PC : le code du site est
+ * proposé (PCP-<marque>-<numéro>-<société>) à ceux qui gèrent le parc, ou la
+ * raison pour laquelle il faut le saisir.
+ */
+const EtiquetteQrPoste = ({ poste, peutCoder, onImprimer, onCodeAttribue }) => {
+    const sansCode = !poste.code_pc?.trim();
+    const [proposition, setProposition] = useState(null); // { code_pc, raison }
+    const [enCours, setEnCours] = useState(false);
+    const [erreur, setErreur] = useState(null);
+
+    useEffect(() => {
+        if (!sansCode || !peutCoder) return undefined;
+        let annule = false;
+        fetchCodePropose(poste.id_materiels)
+            .then((p) => { if (!annule) setProposition(p); })
+            .catch((e) => { if (!annule) setProposition({ code_pc: null, raison: e.message }); });
+        return () => { annule = true; };
+    }, [sansCode, peutCoder, poste.id_materiels]);
+
+    const attribuer = async () => {
+        setEnCours(true);
+        setErreur(null);
+        try {
+            const { code_pc } = await attribuerCodeAuto(poste.id_materiels);
+            onCodeAttribue(code_pc);
+        } catch (e) {
+            setErreur(e.message);
+        } finally {
+            setEnCours(false);
+        }
+    };
+
+    if (!sansCode) {
+        return (
+            <div className="mat-details-qr">
+                <CodeQr texte={window.location.origin + cheminPoste(poste)} />
+                <div className="mat-details-qr-texte">
+                    <strong>Étiquette QR · {poste.code_pc}</strong>
+                    <span>Scannée avec un téléphone, elle ouvre la fiche de ce poste.</span>
+                    <button type="button" className="add-modal-submit-btn" onClick={onImprimer}>
+                        <FaQrcode aria-hidden="true" /> Imprimer l'étiquette
+                    </button>
+                </div>
+            </div>
+        );
+    }
+
+    return (
+        <div className="mat-details-qr mat-details-qr--manquant">
+            <div className="mat-details-qr-texte">
+                <strong>Pas d'étiquette QR : ce PC n'a pas de code.</strong>
+                {!peutCoder && <span>Demandez à la DSI de compléter le code PC.</span>}
+                {peutCoder && !proposition && <span>Recherche du code du site…</span>}
+                {peutCoder && proposition?.code_pc && (
+                    <>
+                        <span>Code proposé d'après le site et la marque du PC.</span>
+                        <button type="button" className="add-modal-submit-btn" onClick={attribuer} disabled={enCours}>
+                            <FaQrcode aria-hidden="true" /> {enCours ? 'Attribution…' : `Attribuer ${proposition.code_pc}`}
+                        </button>
+                    </>
+                )}
+                {peutCoder && proposition && !proposition.code_pc && (
+                    <span>{proposition.raison} Pour saisir un code, utilisez « Modifier » dans la liste.</span>
+                )}
+                {erreur && <span className="mat-details-qr-erreur" role="alert">{erreur}</span>}
+            </div>
+        </div>
+    );
+};
+
 const DetailsModal = ({ isOpen, onClose, data, canManage = false }) => {
     const [affectationMode, setAffectationMode] = useState(null); // 'pc' | 'ecran' | null
     const [etiquetteOuverte, setEtiquetteOuverte] = useState(false);
+    // Code attribué depuis cette fenêtre : la liste se recharge à sa fermeture
+    const [codeAttribue, setCodeAttribue] = useState(null);
     const navigate = useNavigate();
     const { user } = useAuth();
     const peutSaisirIntervention = hasPermission(user?.role, PERMISSIONS.INTERVENTIONS_WRITE);
+    const peutCoder = hasPermission(user?.role, PERMISSIONS.MATERIELS_WRITE);
 
     const ajouterIntervention = () => {
         onClose();
@@ -115,6 +189,7 @@ const DetailsModal = ({ isOpen, onClose, data, canManage = false }) => {
     };
 
     if (!isOpen || !data) return null;
+    const poste = codeAttribue ? { ...data, code_pc: codeAttribue } : data;
 
     const getIcon = (name) => {
         switch(name) {
@@ -241,10 +316,10 @@ const DetailsModal = ({ isOpen, onClose, data, canManage = false }) => {
                 </div>
             </div>
             <div className="mat-modal-header-actions">
-                {data.code_pc && (
+                {poste.code_pc && (
                     <div className="mat-modal-code-badge">
                         <span className="mat-modal-code-badge-label">Code</span>
-                        <span className="mat-modal-code-badge-value">{data.code_pc}</span>
+                        <span className="mat-modal-code-badge-value">{poste.code_pc}</span>
                     </div>
                 )}
                 {data.url && (
@@ -311,7 +386,7 @@ const DetailsModal = ({ isOpen, onClose, data, canManage = false }) => {
                     <SectionHeader section={sections[1]} />
                     <div className="add-modal-form-grid mat-info-grid">
                         <InfoCard label="Marque Laptop" value={data.nom_marque} name="id_marque" />
-                        <InfoCard label="Code PC" value={data.code_pc} name="code_pc" />
+                        <InfoCard label="Code PC" value={poste.code_pc} name="code_pc" />
                         <InfoCard label="Date PC" value={data.date_pc ? new Date(data.date_pc).toLocaleDateString('fr-FR') : 'N/A'} name="date_pc" />
                         <InfoCard label="État PC" value={data.etat_pc} name="etat_pc" />
                         <InfoCard label="Marque Écran" value={data.ecran} name="ecran" />
@@ -320,25 +395,12 @@ const DetailsModal = ({ isOpen, onClose, data, canManage = false }) => {
                     </div>
                     {/* Étiquette QR du poste : même lien que les planches d'étiquettes */}
                     {!data.est_vide && (
-                        <div className="mat-details-qr">
-                            {data.code_pc?.trim() ? (
-                                <>
-                                    <CodeQr texte={window.location.origin + cheminPoste(data)} />
-                                    <div className="mat-details-qr-texte">
-                                        <strong>Étiquette QR · {data.code_pc}</strong>
-                                        <span>Scannée avec un téléphone, elle ouvre la fiche de ce poste.</span>
-                                        <button type="button" className="add-modal-submit-btn" onClick={() => setEtiquetteOuverte(true)}>
-                                            <FaQrcode aria-hidden="true" /> Imprimer l'étiquette
-                                        </button>
-                                    </div>
-                                </>
-                            ) : (
-                                <p className="mat-details-qr-texte mb-0">
-                                    <strong>Pas d'étiquette QR</strong>
-                                    <span>Ce PC n'a pas de code : complétez le code PC dans sa fiche.</span>
-                                </p>
-                            )}
-                        </div>
+                        <EtiquetteQrPoste
+                            poste={poste}
+                            peutCoder={peutCoder}
+                            onImprimer={() => setEtiquetteOuverte(true)}
+                            onCodeAttribue={setCodeAttribue}
+                        />
                     )}
                 </div>
 
@@ -411,8 +473,8 @@ const DetailsModal = ({ isOpen, onClose, data, canManage = false }) => {
             )}
             {etiquetteOuverte && (
                 <EtiquettesModal
-                    materiels={[data]}
-                    sousTitre={`Étiquette du PC ${data.code_pc.trim()}`}
+                    materiels={[poste]}
+                    sousTitre={`Étiquette du PC ${poste.code_pc.trim()}`}
                     onClose={() => setEtiquetteOuverte(false)}
                 />
             )}
