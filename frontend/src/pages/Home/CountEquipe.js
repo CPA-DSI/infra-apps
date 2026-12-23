@@ -2,6 +2,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import Chart from 'react-apexcharts';
 import DataTable from 'react-data-table-component';
+import { FaUsers, FaSyncAlt, FaExclamationTriangle } from 'react-icons/fa';
 import FilterComponent from './FilterComponent';
 import { fetchCountEquipe } from '../../services/api';
 import { getChartTheme, darkTitleStyle } from '../../styles/chartTheme';
@@ -13,6 +14,15 @@ const TOP_N = 10;
 const normalize = (value) => (value || '').toString().toLowerCase();
 
 const NON_RENSEIGNE = 'Non renseigné';
+
+/** L'« équipe » Stock regroupe les PC non affectés : ce n'est pas une équipe. */
+export const estStock = (equipe) => normalize(equipe).trim() === 'stock';
+
+/** Pôle d'une équipe : la partie avant « / » (« OPTIQUE / Sata » → « OPTIQUE »). */
+export const poleDe = (equipe) => {
+  const nom = (equipe || NON_RENSEIGNE).toString();
+  return nom.split('/')[0].trim() || nom;
+};
 
 /** Total de PC par local, du plus au moins équipé ; « Non renseigné » en dernier. */
 export const totauxParLocal = (rows) => {
@@ -28,6 +38,20 @@ export const totauxParLocal = (rows) => {
       || b.total - a.total
       || a.local.localeCompare(b.local, 'fr'));
 };
+
+/** Total de PC par clé (équipe ou pôle), du plus grand au plus petit. */
+const agreger = (rows, cle) => {
+  const totaux = new Map();
+  rows.forEach((row) => {
+    const k = cle(row);
+    totaux.set(k, (totaux.get(k) || 0) + (row.nombre_equipe || 0));
+  });
+  return [...totaux.entries()]
+    .map(([nom, total]) => ({ nom, total }))
+    .sort((a, b) => b.total - a.total || a.nom.localeCompare(b.nom, 'fr'));
+};
+
+const nomEquipe = (row) => row.equipe || NON_RENSEIGNE;
 
 // Thème partagé des tableaux, adapté au fond sombre du dashboard
 const equipeTableStyles = tableStyles({
@@ -68,6 +92,12 @@ const equipeTableStyles = tableStyles({
   },
 });
 
+const tableColumns = [
+  { id: 'equipe', name: 'Équipe', selector: (row) => row.equipe || NON_RENSEIGNE, sortable: true, grow: 2, wrap: true },
+  { id: 'local', name: 'Local', selector: (row) => row.nom_local || NON_RENSEIGNE, sortable: true, grow: 2, wrap: true },
+  { id: 'nombre', name: 'Ordinateurs', selector: (row) => row.nombre_equipe || 0, sortable: true, right: true, grow: 1 },
+];
+
 const CountEquipe = () => {
   const t = useMemo(getChartTheme, []);
   const [rows, setRows] = useState([]);
@@ -75,6 +105,8 @@ const CountEquipe = () => {
   const [error, setError] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
   const [filterText, setFilterText] = useState('');
+  const [localChoisi, setLocalChoisi] = useState(null);   // null = tous les locaux
+  const [regroupement, setRegroupement] = useState('equipe'); // 'equipe' | 'pole'
 
   const loadData = useCallback(async () => {
     try {
@@ -104,8 +136,8 @@ const CountEquipe = () => {
     loadData();
   };
 
-  // Filtrage par nom d'équipe ou de local
-  const filteredRows = useMemo(() => {
+  // Recherche par nom d'équipe ou de local
+  const rowsRecherche = useMemo(() => {
     const term = normalize(filterText);
     if (!term) return rows;
     return rows.filter(
@@ -113,49 +145,64 @@ const CountEquipe = () => {
     );
   }, [rows, filterText]);
 
-  // Une équipe peut apparaître dans plusieurs locaux : on agrège son total
-  const equipeAggregates = useMemo(() => {
-    const totals = new Map();
-    filteredRows.forEach((row) => {
-      const key = row.equipe || 'Non renseigné';
-      totals.set(key, (totals.get(key) || 0) + (row.nombre_equipe || 0));
-    });
-    return [...totals.entries()]
-      .map(([equipe, total]) => ({ equipe, total }))
-      .sort((a, b) => b.total - a.total);
-  }, [filteredRows]);
+  // Totaux par local : suivent la recherche, pas le local choisi (sinon les autres boutons tomberaient à 0)
+  const parLocal = useMemo(() => totauxParLocal(rowsRecherche), [rowsRecherche]);
+
+  // Un local choisi qui n'a plus de PC (recherche) n'est plus appliqué
+  const localActif = localChoisi && parLocal.some(({ local }) => local === localChoisi) ? localChoisi : null;
+
+  const filteredRows = useMemo(
+    () => (localActif ? rowsRecherche.filter((row) => (row.nom_local || NON_RENSEIGNE) === localActif) : rowsRecherche),
+    [rowsRecherche, localActif]
+  );
+
+  const rowsEquipes = useMemo(() => filteredRows.filter((row) => !estStock(row.equipe)), [filteredRows]);
 
   const totalEquipements = useMemo(
     () => filteredRows.reduce((sum, row) => sum + (row.nombre_equipe || 0), 0),
     [filteredRows]
   );
+  const totalAffectes = useMemo(
+    () => rowsEquipes.reduce((sum, row) => sum + (row.nombre_equipe || 0), 0),
+    [rowsEquipes]
+  );
+  const totalStock = totalEquipements - totalAffectes;
 
-  const nombreLocaux = useMemo(
-    () => new Set(filteredRows.map((row) => row.nom_local || NON_RENSEIGNE)).size,
-    [filteredRows]
+  const equipes = useMemo(() => agreger(rowsEquipes, nomEquipe), [rowsEquipes]);
+  const poles = useMemo(() => agreger(rowsEquipes, (row) => poleDe(row.equipe)), [rowsEquipes]);
+
+  // Pôle le mieux équipé, avec le détail de ses équipes
+  const topPole = useMemo(() => {
+    const pole = poles[0];
+    if (!pole) return null;
+    const sesEquipes = equipes.filter((e) => poleDe(e.nom) === pole.nom);
+    return { ...pole, equipes: sesEquipes };
+  }, [poles, equipes]);
+
+  const partDe = useCallback(
+    (n) => (totalEquipements > 0 ? Math.round((n / totalEquipements) * 100) : 0),
+    [totalEquipements]
   );
 
-  const parLocal = useMemo(() => totauxParLocal(filteredRows), [filteredRows]);
-
-  const topEquipe = equipeAggregates[0];
-
-  // Top équipes pour le graphique, le reste regroupé dans "Autres"
+  // Barres : les N premiers (équipes ou pôles), « Autres », puis le Stock à part
   const chartData = useMemo(() => {
-    const top = equipeAggregates.slice(0, TOP_N);
-    const reste = equipeAggregates.slice(TOP_N);
+    const groupes = regroupement === 'pole' ? poles : equipes;
+    const top = groupes.slice(0, TOP_N);
+    const reste = groupes.slice(TOP_N);
     const resteSum = reste.reduce((sum, item) => sum + item.total, 0);
+    const motGroupe = regroupement === 'pole' ? 'pôles' : 'équipes';
 
-    const categories = top.map((item) => item.equipe);
-    const data = top.map((item) => item.total);
+    const barres = top.map((item) => ({ nom: item.nom, total: item.total, couleur: t.secondary }));
+    if (resteSum > 0) barres.push({ nom: `${reste.length} autres ${motGroupe}`, total: resteSum, couleur: t.textSub });
+    if (totalStock > 0) barres.push({ nom: 'Stock (non affecté)', total: totalStock, couleur: t.success });
 
-    if (resteSum > 0) {
-      categories.push(`Autres (${reste.length} équipes)`);
-      data.push(resteSum);
-    }
-
-    // ApexCharts empile les barres horizontales du bas vers le haut
-    return { categories: categories.reverse(), data: data.reverse() };
-  }, [equipeAggregates]);
+    return {
+      categories: barres.map((b) => b.nom),
+      data: barres.map((b) => b.total),
+      colors: barres.map((b) => b.couleur),
+      titre: groupes.length > TOP_N ? `Top ${TOP_N} ${motGroupe} par nombre d'ordinateurs` : `Ordinateurs par ${regroupement === 'pole' ? 'pôle' : 'équipe'}`,
+    };
+  }, [regroupement, poles, equipes, totalStock, t]);
 
   const chartOptions = useMemo(() => ({
     chart: {
@@ -165,48 +212,41 @@ const CountEquipe = () => {
       animations: { enabled: true, easing: 'easeinout', speed: 800 },
     },
     title: {
-      text: equipeAggregates.length > TOP_N
-        ? `👥 Top ${TOP_N} équipes par nombre d'ordinateurs`
-        : "👥 Équipes par nombre d'ordinateurs",
-      align: 'center',
+      text: chartData.titre,
+      align: 'left',
       style: { ...darkTitleStyle(t), fontSize: '15px' },
     },
     plotOptions: {
-      bar: { horizontal: true, borderRadius: 6, barHeight: '65%', dataLabels: { position: 'top' } },
+      // distributed : une couleur par barre (Autres en gris, Stock en vert)
+      bar: { horizontal: true, distributed: true, borderRadius: 4, barHeight: '65%', dataLabels: { position: 'top' } },
     },
+    colors: chartData.colors,
+    legend: { show: false },
     xaxis: { categories: chartData.categories, labels: { style: { colors: t.textSub } } },
-    yaxis: { labels: { style: { colors: t.textSub, fontSize: '12px' } } },
+    yaxis: { labels: { maxWidth: 200, style: { colors: t.text, fontSize: '12px' } } },
     dataLabels: {
       enabled: true,
-      offsetX: 24,
+      offsetX: 36,
+      formatter: (val) => `${val} · ${partDe(val)} %`,
       style: { colors: [t.text], fontSize: '11px' },
     },
-    colors: [t.secondary],
     grid: { borderColor: t.grid, strokeDashArray: 5 },
     tooltip: {
       theme: 'dark',
-      y: {
-        formatter: (val) =>
-          `${val} ordinateur(s)${totalEquipements ? ` (${((val / totalEquipements) * 100).toFixed(1)}%)` : ''}`,
-      },
+      y: { formatter: (val) => `${val} ordinateur(s) (${partDe(val)} %)` },
     },
-  }), [t, chartData, equipeAggregates.length, totalEquipements]);
+  }), [t, chartData, partDe]);
 
   const chartSeries = useMemo(
     () => [{ name: "Nombre d'ordinateurs", data: chartData.data }],
     [chartData]
   );
-
-  const tableColumns = useMemo(() => [
-    { name: 'Équipe', selector: (row) => row.equipe || 'Non renseigné', sortable: true, grow: 2 },
-    { name: 'Local', selector: (row) => row.nom_local || 'Non renseigné', sortable: true, grow: 2 },
-    { name: 'Ordinateurs', selector: (row) => row.nombre_equipe || 0, sortable: true, right: true, grow: 1 },
-  ], []);
+  const chartHeight = Math.max(260, chartData.data.length * 34 + 90);
 
   if (loading) {
     return (
       <div className="dash-card dash-card--state count-equipe count-equipe-loading">
-        <div className="count-equipe-spinner-icon">🔄</div>
+        <FaSyncAlt className="count-equipe-spinner-icon" aria-hidden="true" />
         <p>Chargement des équipes...</p>
       </div>
     );
@@ -215,10 +255,12 @@ const CountEquipe = () => {
   if (error) {
     return (
       <div className="dash-card dash-card--state count-equipe count-equipe-error">
-        <div className="count-equipe-error-icon">⚠️</div>
+        <FaExclamationTriangle className="count-equipe-error-icon" aria-hidden="true" />
         <h3>Erreur de chargement</h3>
         <p>{error}</p>
-        <button className="count-equipe-retry-btn" onClick={handleRefresh}>🔄 Réessayer</button>
+        <button className="count-equipe-retry-btn" onClick={handleRefresh}>
+          <FaSyncAlt aria-hidden="true" /> Réessayer
+        </button>
       </div>
     );
   }
@@ -227,10 +269,10 @@ const CountEquipe = () => {
     <div className="dash-card count-equipe">
       <div className="count-equipe-header">
         <div className="count-equipe-header-title">
-          <span className="count-equipe-header-icon">👥</span>
+          <span className="count-equipe-header-icon" aria-hidden="true"><FaUsers /></span>
           <div>
             <h2>Ordinateurs par équipe</h2>
-            <p className="count-equipe-header-subtitle">Répartition des ordinateurs par équipe et par local</p>
+            <p className="count-equipe-header-subtitle">Qui a combien de PC, et combien en reste-t-il en stock</p>
           </div>
         </div>
         <button
@@ -238,39 +280,81 @@ const CountEquipe = () => {
           onClick={handleRefresh}
           disabled={refreshing}
         >
-          <span className={refreshing ? 'count-equipe-spin' : ''}>🔄</span>
+          <FaSyncAlt className={refreshing ? 'count-equipe-spin' : ''} aria-hidden="true" />
           <span>{refreshing ? 'Chargement...' : 'Rafraîchir'}</span>
         </button>
       </div>
 
       <div className="count-equipe-stats">
         <div className="count-equipe-stat-card">
-          <div className="count-equipe-stat-value">{equipeAggregates.length}</div>
-          <div className="count-equipe-stat-label">Équipes</div>
+          <span className="count-equipe-stat-label">Ordinateurs</span>
+          <span className="count-equipe-stat-value">{totalEquipements}</span>
+          {parLocal.length > 1 && !localActif && (
+            <div className="count-equipe-stat-bar" aria-hidden="true">
+              {parLocal.map(({ local, total }, i) => (
+                <div key={local} style={{ flex: total, background: i === 0 ? t.secondary : t.warning }} />
+              ))}
+            </div>
+          )}
+          <span className="count-equipe-stat-note">
+            {(localActif ? parLocal.filter(({ local }) => local === localActif) : parLocal)
+              .map(({ local, total }) => `${total} ${local}`).join(' · ')}
+          </span>
         </div>
-        <div className="count-equipe-stat-card highlight">
-          <div className="count-equipe-stat-value">{totalEquipements}</div>
-          <div className="count-equipe-stat-label">Ordinateurs total</div>
-        </div>
+
         <div className="count-equipe-stat-card">
-          <div className="count-equipe-stat-value">{topEquipe?.equipe || '-'}</div>
-          <div className="count-equipe-stat-label">Équipe en tête</div>
-          {topEquipe && <div className="count-equipe-stat-percentage">{topEquipe.total} ordinateur(s)</div>}
+          <span className="count-equipe-stat-label">Disponibles en stock</span>
+          <span className="count-equipe-stat-value count-equipe-stat-value--stock">{totalStock}</span>
+          <span className="count-equipe-stat-note">
+            {totalStock > 0 ? 'PC non affectés, prêts à être attribués' : 'Aucun PC en stock'}
+          </span>
         </div>
+
         <div className="count-equipe-stat-card">
-          <div className="count-equipe-stat-value">{nombreLocaux}</div>
-          <div className="count-equipe-stat-label">Locaux</div>
+          <span className="count-equipe-stat-label">Pôle le mieux équipé</span>
+          <span className="count-equipe-stat-value">
+            {topPole ? topPole.nom : '-'}
+            {topPole && <small className="count-equipe-stat-unit"> {topPole.total} PC</small>}
+          </span>
+          {topPole && (
+            <span className="count-equipe-stat-note">
+              {topPole.equipes.length} équipe{topPole.equipes.length > 1 ? 's' : ''}
+              {topPole.equipes.length > 1 && ` : ${topPole.equipes
+                .map((e) => `${e.nom.split('/').slice(1).join('/').trim() || e.nom} ${e.total}`).join(' · ')}`}
+            </span>
+          )}
+        </div>
+
+        <div className="count-equipe-stat-card">
+          <span className="count-equipe-stat-label">Équipes</span>
+          <span className="count-equipe-stat-value">{equipes.length}</span>
+          <span className="count-equipe-stat-note">hors Stock · {totalAffectes} PC affectés</span>
         </div>
       </div>
 
       {parLocal.length > 0 && (
         <div className="count-equipe-locaux">
-          <span className="count-equipe-locaux-titre">Par local</span>
+          <span className="count-equipe-locaux-titre" id="count-equipe-locaux-titre">Local</span>
+          <button
+            type="button"
+            className={`count-equipe-local ${!localActif ? 'active' : ''}`}
+            aria-pressed={!localActif}
+            onClick={() => setLocalChoisi(null)}
+          >
+            Tous
+          </button>
           <ul className="count-equipe-locaux-liste" aria-label="Ordinateurs par local">
             {parLocal.map(({ local, total }) => (
-              <li key={local} className="count-equipe-local">
-                <span className="count-equipe-local-nom">{local}</span>
-                <span className="count-equipe-local-total">{total} PC</span>
+              <li key={local}>
+                <button
+                  type="button"
+                  className={`count-equipe-local ${localActif === local ? 'active' : ''}`}
+                  aria-pressed={localActif === local}
+                  onClick={() => setLocalChoisi(localActif === local ? null : local)}
+                >
+                  <span className="count-equipe-local-nom">{local}</span>
+                  <span className="count-equipe-local-total">{total} PC</span>
+                </button>
               </li>
             ))}
           </ul>
@@ -285,8 +369,26 @@ const CountEquipe = () => {
 
       <div className="count-equipe-content">
         <div className="count-equipe-chart-card">
+          <div className="count-equipe-regroupement" role="group" aria-label="Regrouper par">
+            <button
+              type="button"
+              className={regroupement === 'equipe' ? 'active' : ''}
+              aria-pressed={regroupement === 'equipe'}
+              onClick={() => setRegroupement('equipe')}
+            >
+              Équipes
+            </button>
+            <button
+              type="button"
+              className={regroupement === 'pole' ? 'active' : ''}
+              aria-pressed={regroupement === 'pole'}
+              onClick={() => setRegroupement('pole')}
+            >
+              Pôles
+            </button>
+          </div>
           {chartData.data.length > 0 ? (
-            <Chart options={chartOptions} series={chartSeries} type="bar" height={360} />
+            <Chart key={regroupement} options={chartOptions} series={chartSeries} type="bar" height={chartHeight} />
           ) : (
             <div className="count-equipe-empty-state">Aucune donnée à afficher</div>
           )}
@@ -297,9 +399,11 @@ const CountEquipe = () => {
             keyField="_id"
             columns={tableColumns}
             data={filteredRows}
+            defaultSortFieldId="nombre"
+            defaultSortAsc={false}
             pagination
-            paginationPerPage={5}
-            paginationRowsPerPageOptions={[5, 10, 20]}
+            paginationPerPage={10}
+            paginationRowsPerPageOptions={[10, 20, 50]}
             customStyles={equipeTableStyles}
             highlightOnHover
             noDataComponent={<div className="count-equipe-empty-state">Aucune équipe trouvée</div>}
