@@ -78,7 +78,8 @@ const [filterStatut, setFilterStatut] = useState('');
 const [filterEtat, setFilterEtat] = useState('');
 const [filterEquipe, setFilterEquipe] = useState('');
 const [filterNomLocal, setFilterNomLocal] = useState('');
-const [filterMarque, setFilterMarque] = useState('');
+// Marque demandée dans l'adresse (/Materiels?marque=HP, lien du Dashboard Marques)
+const [filterMarque, setFilterMarque] = useState(() => new URLSearchParams(window.location.search).get('marque') || '');
 const [filterPeriode, setFilterPeriode] = useState(EMPTY_RANGE);
 const [selectedMateriel, setSelectedMateriel] = useState(null);
 const [modalType, setModalType] = useState(null);

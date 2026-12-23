@@ -124,6 +124,47 @@
   color: var(--color-success);
 }
 
+/* Total par local : une ligne de pastilles sous les chiffres */
+.count-equipe-locaux {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-bottom: 20px;
+  font-size: 0.8125rem;
+}
+
+.count-equipe-locaux-titre {
+  color: var(--dash-text-sub);
+  font-weight: 600;
+}
+
+.count-equipe-locaux-liste {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.count-equipe-local {
+  display: flex;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--dash-border);
+  border-radius: var(--radius-pill);
+}
+
+.count-equipe-local-nom {
+  color: var(--dash-text);
+}
+
+.count-equipe-local-total {
+  color: var(--dash-text-sub);
+  font-weight: 600;
+}
+
 /* Barre de recherche (FilterComponent) */
 .count-equipe .filter-input-wrapper {
   position: relative;

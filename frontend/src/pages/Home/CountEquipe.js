@@ -12,6 +12,23 @@ const TOP_N = 10;
 
 const normalize = (value) => (value || '').toString().toLowerCase();
 
+const NON_RENSEIGNE = 'Non renseigné';
+
+/** Total de PC par local, du plus au moins équipé ; « Non renseigné » en dernier. */
+export const totauxParLocal = (rows) => {
+  const totaux = new Map();
+  (rows || []).forEach((row) => {
+    const local = row.nom_local || NON_RENSEIGNE;
+    totaux.set(local, (totaux.get(local) || 0) + (Number(row.nombre_equipe) || 0));
+  });
+  return [...totaux.entries()]
+    .map(([local, total]) => ({ local, total }))
+    .filter(({ total }) => total > 0)
+    .sort((a, b) => (a.local === NON_RENSEIGNE) - (b.local === NON_RENSEIGNE)
+      || b.total - a.total
+      || a.local.localeCompare(b.local, 'fr'));
+};
+
 // Thème partagé des tableaux, adapté au fond sombre du dashboard
 const equipeTableStyles = tableStyles({
   headRow: {
@@ -114,9 +131,11 @@ const CountEquipe = () => {
   );
 
   const nombreLocaux = useMemo(
-    () => new Set(filteredRows.map((row) => row.nom_local || 'Non renseigné')).size,
+    () => new Set(filteredRows.map((row) => row.nom_local || NON_RENSEIGNE)).size,
     [filteredRows]
   );
+
+  const parLocal = useMemo(() => totauxParLocal(filteredRows), [filteredRows]);
 
   const topEquipe = equipeAggregates[0];
 
@@ -243,6 +262,20 @@ const CountEquipe = () => {
           <div className="count-equipe-stat-label">Locaux</div>
         </div>
       </div>
+
+      {parLocal.length > 0 && (
+        <div className="count-equipe-locaux">
+          <span className="count-equipe-locaux-titre">Par local</span>
+          <ul className="count-equipe-locaux-liste" aria-label="Ordinateurs par local">
+            {parLocal.map(({ local, total }) => (
+              <li key={local} className="count-equipe-local">
+                <span className="count-equipe-local-nom">{local}</span>
+                <span className="count-equipe-local-total">{total} PC</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <FilterComponent
         filterText={filterText}

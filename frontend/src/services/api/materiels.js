@@ -19,15 +19,6 @@ export const fetchMaterielsByMarque = async () => {
   }
 };
 
-export const fetchMaterielsByLocal = async () => {
-  try {
-    const response = await apiClient.get('/materiels/count-by-local');
-    return response.data;
-  } catch (error) {
-    throw new Error(getErrorMessage(error));
-  }
-};
-
 export const fetchEcranStats = async () => {
   try {
     const response = await apiClient.get('/materiels/stats-ecrans');

@@ -19,15 +19,6 @@ export const fetchMarquesWithCount = async () => {
   }
 };
 
-export const fetchStatsEquipesEtats = async () => {
-  try {
-    const response = await apiClient.get('/marques/stats-equipes-etats');
-    return response.data;
-  } catch (error) {
-    throw new Error(getErrorMessage(error));
-  }
-};
-
 export const createMarque = async (nom_marque, url) => {
   try {
     const response = await apiClient.post('/marques', { nom_marque, url });

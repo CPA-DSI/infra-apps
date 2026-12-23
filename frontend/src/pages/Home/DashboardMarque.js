@@ -1,385 +1,291 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import Chart from 'react-apexcharts';
-import {
-  fetchMarquesWithCount,
-  fetchStatsEquipesEtats,
-  fetchMaterielsByLocal
-} from '../../services/api';
-import { getChartTheme } from '../../styles/chartTheme';
+// Dashboard Marques : les ordinateurs par marque, avec la marque en tête en
+// bandeau. Un clic sur une marque affiche ses PC à côté du graphique.
+// Les états, les équipes et le total du parc sont déjà dans Dashboard État PC,
+// CountEquipe et Dashboard Parc (même onglet) : ils ne sont pas répétés ici.
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { Link } from 'react-router-dom';
+import { FaLaptop, FaStar, FaTimes, FaExternalLinkAlt } from 'react-icons/fa';
+import { fetchMarquesWithCount, fetchAllMateriels } from '../../services/api';
 import './DashboardMarque.css';
 
-const DashboardMarque = () => {
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [lastUpdated, setLastUpdated] = useState(null);
-  const [refreshing, setRefreshing] = useState(false);
-  
-  // États pour les données
-  const [marques, setMarques] = useState([]);
-  const [statsEquipes, setStatsEquipes] = useState(null);
-  const [locauxData, setLocauxData] = useState([]);
-  
-  // Couleurs des graphiques (tokens du thème)
-  const t = useMemo(getChartTheme, []);
-  const COLORS = t.palette;
+// Au-delà, les plus petites marques sont regroupées dans « Autres »
+export const MARQUES_AFFICHEES = 10;
 
-  // Chargement initial
-  useEffect(() => {
-    loadAllData();
+const pourcentage = (n, total) => {
+  if (total <= 0 || n <= 0) return '0 %';
+  const p = (n / total) * 100;
+  return p < 1 ? '< 1 %' : `${Math.round(p)} %`;
+};
+
+// Adresse du site de la marque, seulement si c'est un lien web
+const lienWeb = (url) => (typeof url === 'string' && /^https?:\/\//i.test(url.trim()) ? url.trim() : null);
+
+/**
+ * Lignes du graphique : marques ayant au moins un PC, de la plus à la moins
+ * utilisée, les suivantes regroupées dans « Autres ».
+ */
+export const repartitionMarques = (marques, max = MARQUES_AFFICHEES) => {
+  const utilisees = (marques || [])
+    .map(m => ({ id: m.id_marque, nom: m.nom_marque || 'Sans nom', n: Number(m.nombre_equipements) || 0, url: lienWeb(m.url) }))
+    .filter(m => m.n > 0)
+    .sort((a, b) => b.n - a.n);
+  const total = utilisees.reduce((s, m) => s + m.n, 0);
+
+  // « Autres » seulement s'il regroupe au moins 2 marques
+  const lignes = (utilisees.length > max + 1 ? utilisees.slice(0, max) : utilisees)
+    .map(m => ({ ...m, ids: [m.id] }));
+  const reste = utilisees.slice(lignes.length);
+  if (reste.length > 0) {
+    lignes.push({
+      nom: `Autres (${reste.length} marques)`,
+      n: reste.reduce((s, m) => s + m.n, 0),
+      ids: reste.map(m => m.id),
+      url: null,
+      autres: true,
+    });
+  }
+
+  const plusGrand = Math.max(0, ...lignes.map(l => l.n));
+  return {
+    total,
+    nbMarques: utilisees.length,
+    premiere: utilisees[0] || null,
+    deuxieme: utilisees[1] || null,
+    lignes: lignes.map(l => ({
+      ...l,
+      part: pourcentage(l.n, total),
+      largeur: plusGrand > 0 ? `${(l.n / plusGrand) * 100}%` : '0%',
+    })),
+  };
+};
+
+/** PC d'une ligne du graphique : postes réels (pas les fiches « Sans poste ») des marques de la ligne. */
+export const pcsDeLaLigne = (materiels, ligne) => {
+  const ids = new Set(ligne?.ids || []);
+  return (materiels || [])
+    .filter(m => !m.est_vide && ids.has(m.id_marque))
+    .sort((a, b) => (a.code_pc || '').localeCompare(b.code_pc || '', 'fr', { numeric: true }));
+};
+
+const PanneauMarque = ({ ligne, pcs, chargement, erreur, onFermer, onReessayer }) => (
+  <section className="dm-panneau" aria-label={`PC de la marque ${ligne.nom}`}>
+    <div className="dm-panneau-entete">
+      <h4 className="dm-panneau-titre">{ligne.nom} · {pcs ? pcs.length : ligne.n} PC</h4>
+      <button type="button" className="dm-fermer" onClick={onFermer} aria-label="Fermer la liste des PC">
+        <FaTimes aria-hidden="true" />
+      </button>
+    </div>
+
+    {(!ligne.autres || ligne.url) && (
+      <div className="dm-panneau-liens">
+        {!ligne.autres && (
+          <Link to={`/Materiels?marque=${encodeURIComponent(ligne.nom)}`} className="dm-lien dm-lien--principal">
+            Ouvrir dans Matériels, filtré sur {ligne.nom}
+          </Link>
+        )}
+        {ligne.url && (
+          <a href={ligne.url} target="_blank" rel="noopener noreferrer" className="dm-lien">
+            Site de {ligne.nom} <FaExternalLinkAlt aria-hidden="true" />
+          </a>
+        )}
+      </div>
+    )}
+
+    {erreur ? (
+      <div className="dm-panneau-etat">
+        <p className="dm-muted">⚠️ {erreur}</p>
+        <button type="button" className="dm-bouton" onClick={onReessayer}>Réessayer</button>
+      </div>
+    ) : chargement || !pcs ? (
+      <p className="dm-muted dm-panneau-etat">Chargement des PC…</p>
+    ) : pcs.length === 0 ? (
+      <p className="dm-muted dm-panneau-etat">Aucun PC de cette marque.</p>
+    ) : (
+      <div className="dm-tableau-cadre">
+        <table className="dm-tableau">
+          <thead>
+            <tr>
+              <th scope="col">Code PC</th>
+              <th scope="col">Utilisateur</th>
+              <th scope="col">Équipe</th>
+              <th scope="col">Local</th>
+              <th scope="col">État</th>
+            </tr>
+          </thead>
+          <tbody>
+            {pcs.map(pc => (
+              <tr key={pc.id_materiels}>
+                <td>{pc.code_pc || '—'}</td>
+                <td>{pc.utilisateur || '—'}</td>
+                <td>{pc.equipe || '—'}</td>
+                <td>{pc.nom_local || '—'}</td>
+                <td>{pc.etat_pc || 'Non défini'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )}
+  </section>
+);
+
+const DashboardMarque = () => {
+  const [marques, setMarques] = useState([]);
+  const [chargement, setChargement] = useState(true);
+  const [erreur, setErreur] = useState(null);
+  const [miseAJour, setMiseAJour] = useState(null);
+
+  // Ligne choisie (par son nom) et PC du parc, chargés au premier clic
+  const [choix, setChoix] = useState(null);
+  const [materiels, setMateriels] = useState(null);
+  const [chargementPcs, setChargementPcs] = useState(false);
+  const [erreurPcs, setErreurPcs] = useState(null);
+
+  const chargerPcs = useCallback(async () => {
+    setChargementPcs(true);
+    setErreurPcs(null);
+    try {
+      setMateriels((await fetchAllMateriels()) || []);
+    } catch (err) {
+      console.error('Erreur chargement des PC par marque:', err);
+      setErreurPcs(err.message || 'Erreur lors du chargement des PC');
+    } finally {
+      setChargementPcs(false);
+    }
   }, []);
 
-  // Charger toutes les données
-  const loadAllData = async () => {
+  const charger = useCallback(async () => {
+    setChargement(true);
+    setErreur(null);
     try {
-      setLoading(true);
-      setError(null);
-      
-      const [marquesData, statsData, locauxData] = await Promise.all([
-        fetchMarquesWithCount(),
-        fetchStatsEquipesEtats(),
-        fetchMaterielsByLocal()
-      ]);
-      
-      setMarques(marquesData || []);
-      setStatsEquipes(statsData);
-      setLocauxData(locauxData || []);
-      setLastUpdated(new Date());
-      
+      setMarques((await fetchMarquesWithCount()) || []);
+      setMiseAJour(new Date());
     } catch (err) {
-      console.error('Erreur chargement dashboard:', err);
-      setError(err.message || 'Erreur lors du chargement des données');
+      console.error('Erreur chargement dashboard marques:', err);
+      setErreur(err.message || 'Erreur lors du chargement des marques');
     } finally {
-      setLoading(false);
+      setChargement(false);
     }
+  }, []);
+
+  useEffect(() => { charger(); }, [charger]);
+
+  const rafraichir = () => {
+    charger();
+    // Les PC déjà chargés sont relus pour rester d'accord avec les nombres
+    if (materiels || erreurPcs) chargerPcs();
   };
 
-  // Rafraîchir
-  const handleRefresh = async () => {
-    if (refreshing) return;
-    setRefreshing(true);
-    await loadAllData();
-    setRefreshing(false);
-  };
+  const { total, nbMarques, premiere, deuxieme, lignes } = useMemo(() => repartitionMarques(marques), [marques]);
 
-  // Calculs stats
-  const totalEquipements = useMemo(() => {
-    return marques.reduce((sum, m) => sum + (m.nombre_equipements || 0), 0);
-  }, [marques]);
+  const ligneChoisie = lignes.find(l => l.nom === choix) || null;
+  const pcs = useMemo(
+    () => (ligneChoisie && materiels ? pcsDeLaLigne(materiels, ligneChoisie) : null),
+    [ligneChoisie, materiels]
+  );
 
-  const topMarques = useMemo(() => {
-    return [...marques].sort((a, b) => b.nombre_equipements - a.nombre_equipements).slice(0, 5);
-  }, [marques]);
-
-  // Configuration Graphique 1: Bar Chart - Top 10 Marques
-  const barChartOptions = {
-    chart: {
-      type: 'bar',
-      height: 400,
-      background: 'transparent',
-      toolbar: { show: true, tools: { download: true, zoom: false, pan: false } },
-      animations: { enabled: true, easing: 'easeinout', speed: 800 },
-    },
-    title: {
-      text: '📊 Nombre d\'ordinateurs par marque',
-      align: 'center',
-      style: { color: t.text, fontSize: '16px', fontWeight: '600' }
-    },
-    xaxis: {
-      categories: marques.slice(0, 10).map(m => m.nom_marque || 'Sans nom'),
-      labels: { rotate: -45, style: { colors: t.textSub, fontSize: '11px' } }
-    },
-    yaxis: {
-      title: { text: 'Nombre d\'ordinateurs', style: { color: t.textSub } },
-      labels: { style: { colors: t.textSub } }
-    },
-    plotOptions: {
-      bar: { borderRadius: 8, horizontal: false, columnWidth: '60%', dataLabels: { position: 'top' } }
-    },
-    dataLabels: { enabled: true, offsetY: -20, style: { colors: [t.text], fontSize: '11px' } },
-    grid: { borderColor: t.grid, strokeDashArray: 5 },
-    tooltip: { theme: 'dark', y: { formatter: (val) => `${val} ordinateur(s)` } },
-    colors: [COLORS[0]],
-    legend: { position: 'top', labels: { colors: t.textSub } }
-  };
-
-  const barChartSeries = [{
-    name: 'Nombre d\'ordinateurs',
-    data: marques.slice(0, 10).map(m => m.nombre_equipements || 0)
-  }];
-
-  // Configuration Graphique 2: Pie Chart - Répartition des marques
-  const pieChartOptions = {
-    chart: { type: 'donut', background: 'transparent', animations: { enabled: true, speed: 800 } },
-    title: {
-      text: '🥧 Répartition des ordinateurs par marque',
-      align: 'center',
-      style: { color: t.text, fontSize: '16px', fontWeight: '600' }
-    },
-    labels: marques.slice(0, 10).map(m => m.nom_marque || 'Sans nom'),
-    colors: COLORS,
-    legend: { position: 'bottom', labels: { colors: t.textSub }, formatter: (val, opts) => `${val} (${marques[opts.seriesIndex]?.nombre_equipements || 0})` },
-    plotOptions: { pie: { donut: { size: '55%', labels: { show: true, total: { show: true, label: 'Total', color: t.text, formatter: () => totalEquipements } } } } },
-    dataLabels: { enabled: true, style: { colors: ['#fff'], fontSize: '11px' } },
-    tooltip: { theme: 'dark', y: { formatter: (val) => `${val} ordinateur(s) (${((val / totalEquipements) * 100).toFixed(1)}%)` } },
-    responsive: [{ breakpoint: 480, options: { chart: { width: '100%' }, legend: { position: 'bottom' } } }]
-  };
-
-  const pieChartSeries = marques.slice(0, 10).map(m => m.nombre_equipements || 0);
-
-  // Configuration Graphique 3: Horizontal Bar - Top 5 Marques
-  const top5BarOptions = {
-    chart: { type: 'bar', height: 350, background: 'transparent', animations: { enabled: true } },
-    title: { text: '🏆 Top 5 des marques', align: 'center', style: { color: t.text, fontSize: '16px', fontWeight: '600' } },
-    xaxis: { categories: topMarques.map(m => m.nom_marque || 'Sans nom'), labels: { style: { colors: t.textSub } } },
-    yaxis: { title: { text: 'Nombre d\'ordinateurs', style: { color: t.textSub } }, labels: { style: { colors: t.textSub } } },
-    plotOptions: { bar: { borderRadius: 6, horizontal: false, dataLabels: { position: 'top' } } },
-    dataLabels: { enabled: true, offsetY: -20, style: { colors: [t.warning], fontSize: '12px', fontWeight: 'bold' } },
-    colors: [t.warning],
-    grid: { borderColor: t.grid },
-    tooltip: { theme: 'dark', y: { formatter: (val) => `${val} ordinateur(s)` } }
-  };
-
-  const top5BarSeries = [{ name: 'Ordinateurs', data: topMarques.map(m => m.nombre_equipements || 0) }];
-
-  // Configuration Graphique 4: Bar horizontal - Équipes (Top 10 + Reste)
-  const equipeBarData = useMemo(() => {
-    const equipeCount = statsEquipes?.equipeCount || {};
-    const entries = Object.entries(equipeCount).sort((a, b) => b[1] - a[1]);
-    const top10 = entries.slice(0, 10);
-    const reste = entries.slice(10);
-    const resteSum = reste.reduce((sum, [, count]) => sum + count, 0);
-
-    const categories = top10.map(([nom]) => nom);
-    const data = top10.map(([, count]) => count);
-
-    if (resteSum > 0) {
-      categories.push(`Reste (${reste.length} équipes)`);
-      data.push(resteSum);
+  const choisir = (ligne) => {
+    if (ligne.nom === choix) {
+      setChoix(null);
+      return;
     }
-
-    // Ordre croissant car ApexCharts empile les barres horizontales du bas vers le haut
-    return { categories: categories.reverse(), data: data.reverse() };
-  }, [statsEquipes]);
-
-  const equipeBarOptions = {
-    chart: {
-      type: 'bar',
-      height: 420,
-      background: 'transparent',
-      toolbar: { show: true, tools: { download: true, zoom: false, pan: false } },
-      animations: { enabled: true, easing: 'easeinout', speed: 800 },
-    },
-    title: { text: '👥 Répartition par équipe', align: 'center', style: { color: t.text, fontSize: '16px', fontWeight: '600' } },
-    plotOptions: { bar: { horizontal: true, borderRadius: 6, barHeight: '70%', dataLabels: { position: 'top' } } },
-    xaxis: { categories: equipeBarData.categories, labels: { style: { colors: t.textSub } } },
-    yaxis: { labels: { style: { colors: t.textSub, fontSize: '12px' } } },
-    dataLabels: {
-      enabled: true,
-      offsetX: 24,
-      style: { colors: [t.text], fontSize: '11px' },
-      formatter: (val) => val
-    },
-    colors: [t.secondary],
-    grid: { borderColor: t.grid, strokeDashArray: 5 },
-    tooltip: {
-      theme: 'dark',
-      y: { formatter: (val) => `${val} ordinateur(s) (${((val / (statsEquipes?.totalEquipements || 1)) * 100).toFixed(1)}%)` }
-    }
+    setChoix(ligne.nom);
+    if (!materiels && !chargementPcs) chargerPcs();
   };
 
-  const equipeBarSeries = [{ name: 'Ordinateurs', data: equipeBarData.data }];
-
-  // Configuration Graphique 5: Pie - États des PC
-  const etatsPieOptions = {
-    chart: { type: 'pie', background: 'transparent', animations: { enabled: true } },
-    title: { text: '💻 États des ordinateurs', align: 'center', style: { color: t.text, fontSize: '16px', fontWeight: '600' } },
-    labels: statsEquipes?.etatsCount ? Object.keys(statsEquipes.etatsCount) : ['Aucune donnée'],
-    colors: [t.success, t.warning, t.danger, t.primary, t.secondary, t.palette[5]],
-    legend: { position: 'bottom', labels: { colors: t.textSub } },
-    dataLabels: { enabled: true, style: { colors: ['#fff'], fontSize: '11px' } },
-    tooltip: { theme: 'dark', y: { formatter: (val, { seriesIndex }) => {
-      const total = statsEquipes?.totalEquipements || 1;
-      return `${val} ordinateur(s) (${((val / total) * 100).toFixed(1)}%)`;
-    } } }
-  };
-
-  const etatsPieSeries = statsEquipes?.etatsCount ? Object.values(statsEquipes.etatsCount) : [];
-
-  // Configuration Graphique 6: Bar - Localisation
-  const localBarOptions = {
-    chart: { type: 'bar', height: 350, background: 'transparent', animations: { enabled: true } },
-    title: { text: '📍 Ordinateurs par localisation', align: 'center', style: { color: t.text, fontSize: '16px', fontWeight: '600' } },
-    xaxis: { categories: locauxData.map(l => l.nom_local || 'Sans nom'), labels: { rotate: -45, style: { colors: t.textSub, fontSize: '11px' } } },
-    yaxis: { title: { text: 'Nombre d\'ordinateurs', style: { color: t.textSub } }, labels: { style: { colors: t.textSub } } },
-    plotOptions: { bar: { borderRadius: 8, horizontal: false, dataLabels: { position: 'top' } } },
-    dataLabels: { enabled: true, offsetY: -15, style: { colors: [t.text], fontSize: '10px' } },
-    colors: [t.cyan],
-    grid: { borderColor: t.grid },
-    tooltip: { theme: 'dark', y: { formatter: (val) => `${val} ordinateur(s)` } }
-  };
-
-  const localBarSeries = [{ name: 'Ordinateurs', data: locauxData.map(l => l.nombre_materiels || 0) }];
-
-  if (loading) {
+  if (erreur && marques.length === 0) {
     return (
-      <div className="dashboard-marque-loading dash-card dash-card--state">
-        <div>
-          <div className="dm-spinner-icon">🔄</div>
-          <p>Chargement du tableau de bord...</p>
-        </div>
+      <div className="dash-card dash-card--state dm">
+        <p className="dm-muted">⚠️ {erreur}</p>
+        <button type="button" className="dm-bouton" onClick={charger}>Réessayer</button>
       </div>
     );
   }
 
-  if (error) {
+  if (chargement && marques.length === 0) {
     return (
-      <div className="dashboard-marque-error dash-card dash-card--state">
-        <div className="dm-error-icon">⚠️</div>
-        <h3>Erreur de chargement</h3>
-        <p>{error}</p>
-        <button className="dm-retry-btn" onClick={handleRefresh}>
-          🔄 Réessayer
-        </button>
+      <div className="dash-card dash-card--state dm">
+        <p className="dm-muted">Chargement des marques…</p>
       </div>
     );
   }
 
   return (
-    <div className="dashboard-marque dash-card">
-      {/* En-tête */}
+    <div className={`dash-card dm${chargement ? ' is-chargement' : ''}`} aria-busy={chargement}>
       <div className="dash-header">
-        <div className="dm-header-title">
-          <span className="dm-header-icon">💻</span>
+        <div className="dm-titre">
+          <div className="dm-titre-icone" aria-hidden="true"><FaLaptop /></div>
           <div>
-            <h2>Dashboard Marques</h2>
-            <p className="dm-header-subtitle">Analyse des ordinateurs par marque, équipe et localisation</p>
+            <h3 className="dm-titre-texte">Dashboard Marques</h3>
+            <p className="dash-subtitle">Analyse des ordinateurs par marque</p>
           </div>
         </div>
-        <div className="dm-header-actions">
-          {lastUpdated && (
-            <div className="dm-last-updated">
-              <span>🕐</span>
-              <span>Mis à jour: {lastUpdated.toLocaleTimeString()}</span>
-            </div>
+        <div className="dm-actions">
+          {miseAJour && (
+            <span className="dm-mise-a-jour">Mis à jour : {miseAJour.toLocaleTimeString('fr-FR')}</span>
           )}
-          <button 
-            className={`dm-refresh-btn ${refreshing ? 'active' : ''}`} 
-            onClick={handleRefresh} 
-            disabled={refreshing}
-          >
-            <span className={refreshing ? 'dm-spin' : ''}>🔄</span>
-            <span>{refreshing ? 'Chargement...' : 'Rafraîchir'}</span>
+          <button type="button" className="dm-bouton" onClick={rafraichir} disabled={chargement}>
+            {chargement ? 'Chargement…' : 'Rafraîchir'}
           </button>
         </div>
       </div>
 
-      {/* Cartes statistiques */}
-      <div className="dm-stats-cards">
-        <div className="dm-stat-card">
-          <div className="dm-stat-icon-wrapper">🏷️</div>
-          <div className="dm-stat-content">
-            <div className="dm-stat-value">{marques.length}</div>
-            <div className="dm-stat-label">Marques totales</div>
-          </div>
-        </div>
-        <div className="dm-stat-card highlight">
-          <div className="dm-stat-icon-wrapper">🖥️</div>
-          <div className="dm-stat-content">
-            <div className="dm-stat-value">{totalEquipements}</div>
-            <div className="dm-stat-label">Ordinateurs total</div>
-          </div>
-        </div>
-        <div className="dm-stat-card">
-          <div className="dm-stat-icon-wrapper">⭐</div>
-          <div className="dm-stat-content">
-            <div className="dm-stat-value">{topMarques[0]?.nom_marque || '-'}</div>
-            <div className="dm-stat-label">Marque la plus utilisée</div>
-            <div className="dm-stat-percentage">{topMarques[0]?.nombre_equipements || 0} ordinateurs</div>
-          </div>
-        </div>
-        <div className="dm-stat-card">
-          <div className="dm-stat-icon-wrapper">👥</div>
-          <div className="dm-stat-content">
-            <div className="dm-stat-value">{statsEquipes?.nombreEquipes || 0}</div>
-            <div className="dm-stat-label">Équipes concernées</div>
-          </div>
-        </div>
-        <div className="dm-stat-card">
-          <div className="dm-stat-icon-wrapper">📍</div>
-          <div className="dm-stat-content">
-            <div className="dm-stat-value">{locauxData.length}</div>
-            <div className="dm-stat-label">Locaux utilisés</div>
-          </div>
-        </div>
-      </div>
+      {erreur && <p className="dm-muted dm-erreur-legere">⚠️ {erreur}</p>}
 
-      {/* Graphiques principaux - 2 colonnes */}
-      <div className="dm-charts-container">
-        <div className="dm-chart-card">
-          <Chart options={barChartOptions} series={barChartSeries} type="bar" height={400} />
-        </div>
-        <div className="dm-chart-card">
-          <Chart options={pieChartOptions} series={pieChartSeries} type="donut" height={400} />
-        </div>
-      </div>
+      {total === 0 ? (
+        <p className="dm-muted dm-vide">Aucun PC rattaché à une marque.</p>
+      ) : (
+        <>
+          <div className="dm-bandeau">
+            <FaStar className="dm-bandeau-icone" aria-hidden="true" />
+            <span className="dm-bandeau-libelle">Marque la plus utilisée</span>
+            <span className="dm-bandeau-marque">{premiere.nom}</span>
+            <span className="dm-bandeau-chiffre">
+              {premiere.n} ordinateur{premiere.n > 1 ? 's' : ''} · {pourcentage(premiere.n, total)} du parc
+            </span>
+            {deuxieme && <span className="dm-bandeau-suite">devant {deuxieme.nom} ({deuxieme.n})</span>}
+          </div>
 
-      {/* Top 5 et États */}
-      <div className="dm-charts-container">
-        <div className="dm-chart-card">
-          <Chart options={top5BarOptions} series={top5BarSeries} type="bar" height={350} />
-        </div>
-        <div className="dm-chart-card">
-          <Chart options={etatsPieOptions} series={etatsPieSeries} type="pie" height={350} />
-        </div>
-      </div>
-
-      {/* Équipes et Localisation */}
-      <div className="dm-charts-container">
-        <div className="dm-chart-card">
-          <Chart options={equipeBarOptions} series={equipeBarSeries} type="bar" height={420} />
-        </div>
-        <div className="dm-chart-card">
-          <Chart options={localBarOptions} series={localBarSeries} type="bar" height={380} />
-        </div>
-      </div>
-
-      {/* Liste détaillée des marques */}
-      <div className="marque-list-container">
-        <div className="marque-list-header">
-          <h3>
-            <span>📋</span> Liste détaillée des marques
-          </h3>
-          <div className="marque-list-count">{marques.length} marques au total</div>
-        </div>
-        <div className="marque-grid">
-          {marques.map((marque, idx) => {
-            const percentage = totalEquipements > 0 ? ((marque.nombre_equipements / totalEquipements) * 100).toFixed(1) : 0;
-            return (
-              <div key={marque.id_marque} className="marque-item">
-                <div className="marque-rank" style={{ background: `${COLORS[idx % COLORS.length]}20`, color: COLORS[idx % COLORS.length] }}>
-                  #{idx + 1}
-                </div>
-                <div className="marque-info">
-                  <span className="marque-name">{marque.nom_marque || 'Sans nom'}</span>
-                  <span className="marque-count">{marque.nombre_equipements} ordinateurs</span>
-                </div>
-                <div className="marque-bar">
-                  <div 
-                    className="marque-bar-fill" 
-                    style={{ width: `${percentage}%`, background: COLORS[idx % COLORS.length] }}
-                  />
-                </div>
-                <div className="marque-percentage">{percentage}%</div>
-              </div>
-            );
-          })}
-          {marques.length === 0 && (
-            <div className="dm-dashboard-empty-state">
-              <p>Aucune marque trouvée</p>
+          <div className={`dm-corps${ligneChoisie ? ' has-panneau' : ''}`}>
+            <div className="dm-graphique">
+              <p className="dm-resume">
+                {total} PC · {nbMarques} {nbMarques > 1 ? 'marques' : 'marque'}
+                <span className="dm-astuce"> · cliquez sur une marque pour voir ses PC</span>
+              </p>
+              <ul className="dm-barres" aria-label="Ordinateurs par marque">
+                {lignes.map((l, i) => (
+                  <li key={l.nom}>
+                    <button
+                      type="button"
+                      className={`dm-ligne${i === 0 ? ' is-premiere' : ''}${l.autres ? ' is-autres' : ''}${l.nom === choix ? ' is-choisie' : ''}`}
+                      onClick={() => choisir(l)}
+                      aria-pressed={l.nom === choix}
+                    >
+                      <span className="dm-nom" title={l.nom}>{l.nom}</span>
+                      <span className="dm-piste" aria-hidden="true">
+                        <span className="dm-remplissage" style={{ width: l.largeur }} />
+                      </span>
+                      <span className="dm-nombre">{l.n}</span>
+                      <span className="dm-part">{l.part}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
             </div>
-          )}
-        </div>
-      </div>
+
+            {ligneChoisie && (
+              <PanneauMarque
+                ligne={ligneChoisie}
+                pcs={pcs}
+                chargement={chargementPcs}
+                erreur={erreurPcs}
+                onFermer={() => setChoix(null)}
+                onReessayer={chargerPcs}
+              />
+            )}
+          </div>
+        </>
+      )}
     </div>
   );
 };

@@ -94,39 +94,25 @@ export function listMarquesSelect() {
   });
 }
 
-// Marques avec nombre d'équipements (pour DashboardMarque)
+// Marques ayant au moins un PC, avec leur nombre de PC (pour DashboardMarque),
+// de la plus à la moins utilisée. Deux requêtes, quel que soit le nombre de marques.
 export async function listMarquesAvecComptage(societe = null) {
+  const groupes = await prisma.materiels.groupBy({
+    by: ['id_marque'],
+    where: avecFiltre({ ...MATERIELS_ACTIFS, id_marque: { not: null } }, filtreMateriels(societe)),
+    _count: { _all: true },
+  });
+  if (groupes.length === 0) return [];
+
+  const nombreParMarque = new Map(groupes.map(g => [g.id_marque, g._count._all]));
   const marques = await prisma.marques.findMany({
-    select: {
-      id_marque: true,
-      nom_marque: true,
-      url: true,
-      date_modification: true,
-    },
-    orderBy: {
-      nom_marque: 'asc',
-    }
+    where: { id_marque: { in: [...nombreParMarque.keys()] } },
+    select: { id_marque: true, nom_marque: true, url: true, date_modification: true },
   });
 
-  // Compter le nombre d'équipements pour chaque marque
-  const marquesWithCount = await Promise.all(marques.map(async (marque) => {
-    const nombre_equipements = await prisma.materiels.count({
-      where: {
-        AND: [{ id_marque: marque.id_marque }, materielsActifs(societe)],
-      }
-    });
-
-    return {
-      id_marque: marque.id_marque,
-      nom_marque: marque.nom_marque,
-      url: marque.url,
-      date_modification: marque.date_modification,
-      nombre_equipements: nombre_equipements
-    };
-  }));
-
-  // Trier par nombre d'équipements décroissant
-  return marquesWithCount.sort((a, b) => b.nombre_equipements - a.nombre_equipements);
+  return marques
+    .map(m => ({ ...m, nombre_equipements: nombreParMarque.get(m.id_marque) }))
+    .sort((a, b) => b.nombre_equipements - a.nombre_equipements || a.nom_marque.localeCompare(b.nom_marque, 'fr'));
 }
 
 // Statistiques des équipes et états (pour DashboardMarque)

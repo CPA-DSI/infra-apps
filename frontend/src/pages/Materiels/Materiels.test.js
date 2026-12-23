@@ -63,6 +63,22 @@ describe('Materiels : droits de l\'interface', () => {
     }
   });
 
+  test('/Materiels?marque=HP n\'affiche que les postes de cette marque (lien du Dashboard Marques)', async () => {
+    window.history.replaceState(null, '', '/Materiels?marque=HP');
+    try {
+      useAuth.mockReturnValue({ user: { role: 'IT_ADMIN', id_n: 10 } });
+      apiClient.get.mockResolvedValue({
+        data: [{ ...POSTES[0], nom_marque: 'HP' }, { ...POSTES[1], nom_marque: 'Dell' }],
+      });
+      render(<Materiels />);
+
+      await waitFor(() => expect(screen.getAllByText(/Config-Alice/).length).toBeGreaterThan(0));
+      expect(screen.queryByText(/Config-Bob/)).not.toBeInTheDocument();
+    } finally {
+      window.history.replaceState(null, '', '/Materiels');
+    }
+  });
+
   test('le tableau affiche le système avec son badge (Windows 10 signalé)', async () => {
     await afficherAvecLeRole('IT_ADMIN');
 
