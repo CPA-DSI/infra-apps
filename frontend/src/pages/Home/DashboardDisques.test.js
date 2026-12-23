@@ -67,14 +67,37 @@ describe('utilitaires', () => {
 });
 
 describe('DashboardDisques', () => {
-  test('affiche les chiffres clés et, par défaut, les PC avec un disque dur', async () => {
+  test('liste des PC cachée au départ ; lien vers les PC avec un disque dur', async () => {
     fetchDisques.mockResolvedValue(reponse);
     render(<DashboardDisques />);
 
     expect(await screen.findByText('Configuration des PC')).toBeTruthy();
     expect(screen.getByTitle('4 PC analysés')).toBeTruthy();
+    expect(screen.queryByRole('table')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'voir les 3 PC avec un disque dur' }));
     expect(lignes()).toEqual(['1', '2', '5']);
     expect(screen.getByText(/capacité improbable/)).toBeTruthy();
+  });
+
+  test('recliquer sur le même élément ou sur × referme la liste', async () => {
+    fetchDisques.mockResolvedValue(reponse);
+    render(<DashboardDisques />);
+    await screen.findByText('Configuration des PC');
+
+    const ligne250 = screen.getByLabelText('SSD premier disque 250 Go : 2 PC');
+    fireEvent.click(ligne250);
+    expect(lignes()).toEqual(['2', '3']);
+    expect(ligne250.getAttribute('aria-pressed')).toBe('true');
+
+    fireEvent.click(ligne250);
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(ligne250.getAttribute('aria-pressed')).toBe('false');
+
+    fireEvent.click(screen.getByText('Disque non renseigné').closest('button'));
+    expect(lignes()).toEqual(['4']);
+    fireEvent.click(screen.getByLabelText('Fermer la liste des PC'));
+    expect(screen.queryByRole('table')).toBeNull();
   });
 
   test('la barre, les configurations et les capacités à vérifier filtrent la liste', async () => {

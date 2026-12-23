@@ -1,10 +1,11 @@
 // Disques SSD / HDD du parc, lus par le serveur dans les caractéristiques des PC.
 // Même présentation que l'état du parc (styles dparc-*) : la barre de
-// configuration, chaque carte et chaque barre de capacité sont cliquables et
-// filtrent la liste des PC concernés.
+// configuration, chaque carte et chaque barre de capacité sont cliquables.
+// Comme dans Dashboard Marques, la liste des PC est cachée au départ : un clic
+// l'affiche sous les graphiques, recliquer sur le même élément ou sur × la referme.
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { FaHdd, FaDatabase, FaExclamationTriangle, FaQuestionCircle } from 'react-icons/fa';
+import { FaHdd, FaDatabase, FaExclamationTriangle, FaQuestionCircle, FaTimes } from 'react-icons/fa';
 import { fetchDisques } from '../../services/api';
 import './DashboardParc.css';
 import './DashboardDisques.css';
@@ -29,6 +30,10 @@ const filtreConfiguration = ({ cle, libelle, filtre }) => ({ type: 'configuratio
 const FILTRE_HDD = { type: 'hdd', libelle: 'PC avec un disque dur (données à récupérer avant remplacement)' };
 const FILTRE_VERIFIER = { type: 'verifier', libelle: 'Capacités à vérifier' };
 const FILTRE_SSD_PRINCIPAL = { type: 'ssd', libelle: 'PC avec un SSD comme disque principal' };
+
+// Deux filtres désignent-ils le même élément cliqué ?
+export const memeFiltre = (a, b) => Boolean(a && b) && a.type === b.type && a.valeur === b.valeur
+  && a.disque === b.disque && a.rang === b.rang;
 
 export const correspond = (filtre, pc) => {
   switch (filtre.type) {
@@ -78,17 +83,17 @@ const BarresCapacites = ({ capacites, couleur, filtre, setFiltre }) => {
   return (
     <div className="ddisq-barres">
       {capacites.map((c) => {
-        const actif = filtre.type === 'capacite' && filtre.disque === c.type
-          && filtre.rang === c.rang && filtre.valeur === c.capacite_go;
+        const f = {
+          type: 'capacite', disque: c.type, rang: c.rang, valeur: c.capacite_go, libelle: libelleFiltreCapacite(c),
+        };
+        const actif = memeFiltre(filtre, f);
         const libelle = libelleCapacite(c.capacite_go);
         return (
           <button
             key={`${c.type}-${c.rang}-${c.capacite_go}`}
             type="button"
             className={`ddisq-ligne${actif ? ' is-actif' : ''}`}
-            onClick={() => setFiltre({
-              type: 'capacite', disque: c.type, rang: c.rang, valeur: c.capacite_go, libelle: libelleFiltreCapacite(c),
-            })}
+            onClick={() => setFiltre(f)}
             aria-pressed={actif}
             aria-label={`${c.type} ${c.rang === 'premier' ? 'premier' : 'second'} disque ${libelle} : ${c.pc} PC`}
           >
@@ -109,7 +114,12 @@ const DashboardDisques = () => {
   const [donnees, setDonnees] = useState(null);
   const [erreur, setErreur] = useState(null);
   const [chargement, setChargement] = useState(true);
-  const [filtre, setFiltre] = useState(FILTRE_HDD);
+  // Élément cliqué ; null : liste des PC cachée
+  const [filtre, setFiltreBrut] = useState(null);
+  const setFiltre = useCallback(
+    (f) => setFiltreBrut(actuel => (memeFiltre(actuel, f) ? null : f)),
+    [],
+  );
 
   const charger = useCallback(async () => {
     setChargement(true);
@@ -127,7 +137,7 @@ const DashboardDisques = () => {
 
 
   const liste = useMemo(
-    () => (donnees?.postes ?? []).filter(pc => correspond(filtre, pc)),
+    () => (filtre ? (donnees?.postes ?? []).filter(pc => correspond(filtre, pc)) : []),
     [donnees, filtre],
   );
 
@@ -164,7 +174,8 @@ const DashboardDisques = () => {
   const capacitesHddPremier = groupe('HDD', 'premier');
   const capacitesHddSecond = groupe('HDD', 'second');
   const ssdPrincipal = donnees.configurations.ssd_seul + donnees.configurations.ssd_hdd;
-  const estActif = (f) => filtre.type === f.type && filtre.valeur === f.valeur;
+  const estActif = (f) => memeFiltre(filtre, f);
+  const nbAvecHdd = (donnees.postes ?? []).filter(pc => correspond(FILTRE_HDD, pc)).length;
 
   return (
     <div className="dash-card dparc ddisq">
@@ -200,6 +211,7 @@ const DashboardDisques = () => {
                 title={`${c.libelle} : ${n} PC (${formatPart(n, totalPC)})`}
                 aria-label={`Barre — ${c.libelle} : ${n} PC`}
                 onClick={() => setFiltre(f)}
+                aria-pressed={estActif(f)}
               />
             );
           })}
@@ -311,11 +323,30 @@ const DashboardDisques = () => {
         </div>
       </div>
 
-      {/* Liste des PC du filtre choisi */}
-      <div className="dparc-section">
-        <h4 className="dparc-section-titre">
-          {filtre.libelle} <span className="dparc-compte">({liste.length})</span>
-        </h4>
+      {/* Liste des PC de l'élément cliqué, cachée tant que rien n'est choisi */}
+      {!filtre ? (
+        <p className="dparc-aide ddisq-astuce">
+          Cliquez sur une carte, la barre ou une capacité pour afficher la liste des PC
+          {nbAvecHdd > 0 && (
+            <>
+              , ou{' '}
+              <button type="button" className="ddisq-lien" onClick={() => setFiltre(FILTRE_HDD)}>
+                voir les {nbAvecHdd} PC avec un disque dur
+              </button>
+            </>
+          )}
+          .
+        </p>
+      ) : (
+      <section className="dparc-section ddisq-liste" aria-label={filtre.libelle}>
+        <div className="ddisq-liste-entete">
+          <h4 className="dparc-section-titre">
+            {filtre.libelle} <span className="dparc-compte">({liste.length})</span>
+          </h4>
+          <button type="button" className="ddisq-fermer" onClick={() => setFiltreBrut(null)} aria-label="Fermer la liste des PC">
+            <FaTimes aria-hidden="true" />
+          </button>
+        </div>
         {liste.length === 0 ? (
           <p className="dparc-muted">Aucun PC dans cette catégorie.</p>
         ) : (
@@ -355,7 +386,8 @@ const DashboardDisques = () => {
             </table>
           </div>
         )}
-      </div>
+      </section>
+      )}
     </div>
   );
 };
