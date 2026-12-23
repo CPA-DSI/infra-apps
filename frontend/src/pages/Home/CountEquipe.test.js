@@ -66,8 +66,14 @@ describe('CountEquipe', () => {
 
     expect(carte('Disponibles en stock')).toContain('4');
     expect(carte('Équipes')).toBe('Équipes3hors Stock · 14 PC affectés');
-    expect(carte('Pôle le mieux équipé')).toContain('OPTIQUE 8 PC');
-    expect(carte('Pôle le mieux équipé')).toContain('2 équipes : Sata 5 · Mirado 3');
+    expect(carte('Service le mieux équipé')).toContain('OPTIQUE 8 PC');
+    expect(carte('Service le mieux équipé')).toContain('2 équipes : Sata 5 · Mirado 3');
+
+    // L'explication suit le choix et cite un exemple tiré des données
+    expect(screen.getByText(/Chaque barre = une équipe/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Par service' }));
+    expect(screen.getByText(/Chaque barre = un service/)).toBeInTheDocument();
+    expect(screen.getByText('OPTIQUE = Sata + Mirado')).toBeInTheDocument();
   });
 
   test('un clic sur un local filtre le dashboard, un second clic le retire', async () => {

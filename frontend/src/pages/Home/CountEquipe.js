@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import Chart from 'react-apexcharts';
 import DataTable from 'react-data-table-component';
-import { FaUsers, FaSyncAlt, FaExclamationTriangle } from 'react-icons/fa';
+import { FaUsers, FaSyncAlt, FaExclamationTriangle, FaInfoCircle } from 'react-icons/fa';
 import FilterComponent from './FilterComponent';
 import { fetchCountEquipe } from '../../services/api';
 import { getChartTheme, darkTitleStyle } from '../../styles/chartTheme';
@@ -52,6 +52,9 @@ const agreger = (rows, cle) => {
 };
 
 const nomEquipe = (row) => row.equipe || NON_RENSEIGNE;
+
+/** Nom de l'équipe dans son service : la partie après « / » (« OPTIQUE / Sata » → « Sata »). */
+const sousEquipe = (equipe) => equipe.split('/').slice(1).join('/').trim() || equipe;
 
 // Thème partagé des tableaux, adapté au fond sombre du dashboard
 const equipeTableStyles = tableStyles({
@@ -171,12 +174,24 @@ const CountEquipe = () => {
   const equipes = useMemo(() => agreger(rowsEquipes, nomEquipe), [rowsEquipes]);
   const poles = useMemo(() => agreger(rowsEquipes, (row) => poleDe(row.equipe)), [rowsEquipes]);
 
-  // Pôle le mieux équipé, avec le détail de ses équipes
+  // Service (pôle) le mieux équipé, avec le détail de ses équipes
   const topPole = useMemo(() => {
     const pole = poles[0];
     if (!pole) return null;
     const sesEquipes = equipes.filter((e) => poleDe(e.nom) === pole.nom);
     return { ...pole, equipes: sesEquipes };
+  }, [poles, equipes]);
+
+  // Exemple tiré des données pour expliquer le regroupement : « OPTIQUE = Sata + Mirado »
+  const exempleService = useMemo(() => {
+    for (const pole of poles) {
+      const sesEquipes = equipes.filter((e) => poleDe(e.nom) === pole.nom);
+      if (sesEquipes.length >= 2) {
+        const noms = sesEquipes.slice(0, 3).map((e) => sousEquipe(e.nom));
+        return `${pole.nom} = ${noms.join(' + ')}${sesEquipes.length > 3 ? ' + …' : ''}`;
+      }
+    }
+    return null;
   }, [poles, equipes]);
 
   const partDe = useCallback(
@@ -190,7 +205,7 @@ const CountEquipe = () => {
     const top = groupes.slice(0, TOP_N);
     const reste = groupes.slice(TOP_N);
     const resteSum = reste.reduce((sum, item) => sum + item.total, 0);
-    const motGroupe = regroupement === 'pole' ? 'pôles' : 'équipes';
+    const motGroupe = regroupement === 'pole' ? 'services' : 'équipes';
 
     const barres = top.map((item) => ({ nom: item.nom, total: item.total, couleur: t.secondary }));
     if (resteSum > 0) barres.push({ nom: `${reste.length} autres ${motGroupe}`, total: resteSum, couleur: t.textSub });
@@ -200,7 +215,7 @@ const CountEquipe = () => {
       categories: barres.map((b) => b.nom),
       data: barres.map((b) => b.total),
       colors: barres.map((b) => b.couleur),
-      titre: groupes.length > TOP_N ? `Top ${TOP_N} ${motGroupe} par nombre d'ordinateurs` : `Ordinateurs par ${regroupement === 'pole' ? 'pôle' : 'équipe'}`,
+      titre: groupes.length > TOP_N ? `Top ${TOP_N} ${motGroupe} par nombre d'ordinateurs` : `Ordinateurs par ${regroupement === 'pole' ? 'service' : 'équipe'}`,
     };
   }, [regroupement, poles, equipes, totalStock, t]);
 
@@ -311,7 +326,7 @@ const CountEquipe = () => {
         </div>
 
         <div className="count-equipe-stat-card">
-          <span className="count-equipe-stat-label">Pôle le mieux équipé</span>
+          <span className="count-equipe-stat-label">Service le mieux équipé</span>
           <span className="count-equipe-stat-value">
             {topPole ? topPole.nom : '-'}
             {topPole && <small className="count-equipe-stat-unit"> {topPole.total} PC</small>}
@@ -320,7 +335,7 @@ const CountEquipe = () => {
             <span className="count-equipe-stat-note">
               {topPole.equipes.length} équipe{topPole.equipes.length > 1 ? 's' : ''}
               {topPole.equipes.length > 1 && ` : ${topPole.equipes
-                .map((e) => `${e.nom.split('/').slice(1).join('/').trim() || e.nom} ${e.total}`).join(' · ')}`}
+                .map((e) => `${sousEquipe(e.nom)} ${e.total}`).join(' · ')}`}
             </span>
           )}
         </div>
@@ -376,7 +391,7 @@ const CountEquipe = () => {
               aria-pressed={regroupement === 'equipe'}
               onClick={() => setRegroupement('equipe')}
             >
-              Équipes
+              Par équipe
             </button>
             <button
               type="button"
@@ -384,9 +399,24 @@ const CountEquipe = () => {
               aria-pressed={regroupement === 'pole'}
               onClick={() => setRegroupement('pole')}
             >
-              Pôles
+              Par service
             </button>
           </div>
+          <p className="count-equipe-aide" aria-live="polite">
+            <FaInfoCircle className="count-equipe-aide-icone" aria-hidden="true" />
+            {regroupement === 'pole' ? (
+              <span>
+                <strong>Chaque barre = un service</strong>, toutes ses équipes additionnées
+                {exempleService && <> (ex. <strong>{exempleService}</strong>)</>}.
+                {' '}Le service est le début du nom d'équipe, avant le « / ».
+              </span>
+            ) : (
+              <span>
+                <strong>Chaque barre = une équipe</strong>, telle qu'elle est saisie dans l'inventaire.
+                {' '}Cliquez sur « Par service » pour additionner les équipes d'un même service.
+              </span>
+            )}
+          </p>
           {chartData.data.length > 0 ? (
             <Chart key={regroupement} options={chartOptions} series={chartSeries} type="bar" height={chartHeight} />
           ) : (

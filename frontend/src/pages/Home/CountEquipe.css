@@ -242,6 +242,30 @@
   color: white;
 }
 
+/* Explication sous Par équipe / Par service : change avec le choix */
+.count-equipe-aide {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 8px 12px;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  color: var(--dash-text-sub);
+  background: rgba(139, 92, 246, 0.08);
+  border-radius: var(--radius-md);
+}
+
+.count-equipe-aide strong {
+  color: var(--dash-text);
+}
+
+.count-equipe-aide-icone {
+  flex-shrink: 0;
+  margin-top: 3px;
+  color: var(--color-secondary-lighter);
+}
+
 /* Barre de recherche (FilterComponent) */
 .count-equipe .filter-input-wrapper {
   position: relative;
