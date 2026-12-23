@@ -27,6 +27,7 @@ import { authenticateToken, ensureActiveUser, requirePermission } from '../middl
 import { validateIdParam } from '../middleware/validateIdParam.js';
 import { PERMISSIONS, hasPermission } from '../constants/roles.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { avecFiltre, filtreInterventions } from '../services/societeService.js';
 import { importLimiter } from '../middleware/rateLimiters.js';
 import {
     INTERVENTION_TYPES, InterventionError, bornesPeriode, statistiques, nomTechnicien, lireBooleen,
@@ -134,7 +135,7 @@ router.get('/', requirePermission(PERMISSIONS.INTERVENTIONS_READ), asyncHandler(
         if (req.query.beneficiaire) where.id_n_beneficiaire = entierOptionnel(req.query.beneficiaire, 'beneficiaire');
 
         const interventions = await prisma.intervention.findMany({
-            where,
+            where: avecFiltre(where, filtreInterventions(req.societe)),
             include: INCLUDE,
             orderBy: { date_intervention: 'desc' },
         });
@@ -177,11 +178,11 @@ router.get('/stats', requirePermission(PERMISSIONS.INTERVENTIONS_READ), asyncHan
         // les totaux, eux, s'arrêtent à prec.fin (« à date » si la période est en cours).
         const [courantes, precedentesEntieres] = await Promise.all([
             prisma.intervention.findMany({
-                where: { date_suppression: null, date_intervention: { gte: bornes.debut, lt: bornes.fin } },
+                where: avecFiltre({ date_suppression: null, date_intervention: { gte: bornes.debut, lt: bornes.fin } }, filtreInterventions(req.societe)),
                 select: SELECT_STATS,
             }),
             prisma.intervention.findMany({
-                where: { date_suppression: null, date_intervention: { gte: prec.debut, lt: bornes.debut } },
+                where: avecFiltre({ date_suppression: null, date_intervention: { gte: prec.debut, lt: bornes.debut } }, filtreInterventions(req.societe)),
                 select: { date_intervention: true, duree_minutes: true, utilisateur_bloque: true, id_n_beneficiaire: true, postes: SELECT_POSTES },
             }),
         ]);

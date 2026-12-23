@@ -3,6 +3,7 @@
 // marques, locaux et utilisateurs manquants, écriture groupée des matériels,
 // puis ouverture des affectations et rattachement des écrans.
 import prisma from '../prismaClient.js';
+import { SITES_CPA, societeDuSite } from './societeService.js';
 import { describeRowError } from '../middleware/errorHandler.js';
 import { genererMotDePasse, hacherMotDePasse } from './motDePasseService.js';
 import { encryptSecret } from './passMailCrypto.js';
@@ -138,7 +139,8 @@ const getOrCreateLocalId = async (nomLocal) => {
             local = await prisma.locaux.create({
                 data: {
                     nom_local: nomLocalClean,
-                    description: `Local importé automatiquement depuis l'inventaire`
+                    description: `Local importé automatiquement depuis l'inventaire`,
+                    societe: societeDuSite(nomLocalClean),
                 }
             });
             console.log(`[SUCCÈS] ✅ Local créé: "${local.nom_local}" (ID: ${local.id_local})`);
@@ -193,7 +195,7 @@ async function findOrCreateUser(id_n, nomUtilisateur, equipe, localName, firstEm
         const isFirstEmail = firstEmailState && !firstEmailState.processed;
 
         const localUpper = localName ? localName.toString().trim().toUpperCase() : '';
-        const isExpertSite = ['MATURA', 'MADAFIT', 'ANTSIRABE'].includes(localUpper);
+        const isExpertSite = SITES_CPA.includes(localUpper);
 
         // Deux matricules différents peuvent normaliser vers le même nom (ex: homonymes) :
         // vérifier l'unicité (UserEmail.email @unique) et désambiguïser avec le matricule si besoin.

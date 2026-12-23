@@ -6,10 +6,16 @@ import { FaBuilding, FaAlignLeft, FaExclamationTriangle, FaPlus, FaSave } from "
 import FormItem from "../../components/FormItem/FormItem";
 import AppModal from "../../components/AppModal/AppModal";
 
+const OPTIONS_SOCIETE = [
+  { value: "RFC", label: "RFC" },
+  { value: "CPA", label: "CPA" },
+];
+
 const LocationModal = ({ show, handleClose, onSaveSuccess, initialData, existingLocations = [], existingProducts = [] }) => {
   const [formData, setFormData] = useState({
     nom_local: "",
     description: "",
+    societe: "",
   });
   const [isLoading, setIsLoading] = useState(false);
   const [uniqueNameError, setUniqueNameError] = useState("");
@@ -24,9 +30,10 @@ const LocationModal = ({ show, handleClose, onSaveSuccess, initialData, existing
       setFormData({
         nom_local: initialData.nom_local || "",
         description: initialData.description || "",
+        societe: initialData.societe || "",
       });
     } else {
-      setFormData({ nom_local: "", description: "" });
+      setFormData({ nom_local: "", description: "", societe: "" });
     }
     setUniqueNameError("");
     setProductNameError("");
@@ -117,6 +124,8 @@ const LocationModal = ({ show, handleClose, onSaveSuccess, initialData, existing
       <div className="add-modal-form-grid">
         <FormItem label="Nom du local" name="nom_local" type="text" formData={formData} handleChange={handleChange} icon={FaBuilding} />
         <FormItem label="Description" name="description" type="textarea" formData={formData} handleChange={handleChange} icon={FaAlignLeft} />
+        {/* Société du local : base du sélecteur RFC / CPA (vide = visible sous « Tous » seulement) */}
+        <FormItem label="Société" name="societe" type="select" useNativeSelect options={OPTIONS_SOCIETE} formData={formData} handleChange={handleChange} icon={FaBuilding} required={false} showRequiredMark={false} />
       </div>
     </AppModal>
   );

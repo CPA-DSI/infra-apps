@@ -6,6 +6,7 @@ import { MySwal, swalButtons } from '../../utils/swal';
 import logo from '../../assets/logo.png';
 import { PAGE_TITLES, ROLES, validatePassword, hasPermission, PERMISSIONS } from '../../config/api';
 import { useAuth } from '../../contexts/AuthContext';
+import SelecteurSociete from '../SelecteurSociete/SelecteurSociete';
 import { apiClient } from '../../services/api';
 import './Navbar.css';
 import './ProfileModal.css';
@@ -447,6 +448,9 @@ const FixedNavbarWithLogo = () => {
             </Nav>
 
             <Nav className="align-items-center user-nav">
+              {/* Sélecteur RFC / CPA (IT_ADMIN et DIRECTION) */}
+              <SelecteurSociete />
+
               {/* Menu Utilisateur */}
               {user && (
                 <div className="user-nav-info d-flex align-items-center ms-lg-3" onMouseEnter={() => setIsUserDropdownOpen(true)} onMouseLeave={() => setIsUserDropdownOpen(false)} >

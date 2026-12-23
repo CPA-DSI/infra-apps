@@ -3,6 +3,8 @@ import { BrowserRouter as Router, Routes, Route, Outlet, Navigate, useLocation }
 import FixedNavbarWithLogo from './components/Navbar/FixedNavbarWithLogo';
 import Footer from './components/Footer/Footer';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
+import { SocieteProvider, useSociete } from './contexts/SocieteContext';
+import { BandeauSociete } from './components/SelecteurSociete/SelecteurSociete';
 import { hasPermission, PERMISSIONS } from './config/api';
 import ErreurAffichage from './components/ErreurAffichage';
 
@@ -27,6 +29,7 @@ const NotFound = lazy(() => import('./pages/NotFound/NotFound'));
 
 const AppLayout = () => {
   const { isAuthenticated, isLoading, mustChangePassword } = useAuth();
+  const { societe } = useSociete();
   const { pathname, search } = useLocation();
   // Page demandée (QR scanné, lien d'un e-mail) : ouverte après la connexion
   const state = { retour: `${pathname}${search}` };
@@ -47,7 +50,9 @@ const AppLayout = () => {
     <div className="app-shell">
       <FixedNavbarWithLogo />
       <main className="main-content-wrapper">
-        <Outlet />
+        <BandeauSociete />
+        {/* Changer de société recharge la page affichée avec le nouveau filtre */}
+        <Outlet key={societe || 'tous'} />
       </main>
       <Footer />
     </div>
@@ -157,7 +162,9 @@ function AppInner() {
 function App() {
   return (
     <AuthProvider>
-      <AppInner />
+      <SocieteProvider>
+        <AppInner />
+      </SocieteProvider>
     </AuthProvider>
   );
 }

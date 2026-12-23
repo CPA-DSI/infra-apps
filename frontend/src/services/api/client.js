@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { API_BASE_URL } from '../../config/api';
 import { notifySessionExpired } from '../sessionEvents';
+import { entetesSociete } from '../societe';
 
 const BASE = `${API_BASE_URL}/api`;
 
@@ -120,7 +121,18 @@ export const rejeterReponseHtml = (response) => {
   return response;
 };
 
+// Société du sélecteur RFC / CPA (en-tête X-Societe), lue à chaque requête
+export const ajouterSociete = (config) => {
+  const entetes = entetesSociete();
+  Object.entries(entetes).forEach(([nom, valeur]) => {
+    if (typeof config.headers?.set === 'function') config.headers.set(nom, valeur);
+    else config.headers = { ...config.headers, [nom]: valeur };
+  });
+  return config;
+};
+
 [apiClient, apiClientUpload].forEach((instance) => {
+  instance.interceptors.request.use(ajouterSociete);
   instance.interceptors.response.use(rejeterReponseHtml, handleSessionError);
 });
 

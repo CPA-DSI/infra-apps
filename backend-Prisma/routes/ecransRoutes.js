@@ -8,6 +8,7 @@ import { STATUTS_ECRAN, affecterEcran, modifierEcran, repondreErreurAffectation 
 import { resoudreEcran } from '../services/codeEquipementService.js';
 import { validateIdParam } from '../middleware/validateIdParam.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { avecFiltre, filtreEcrans } from '../services/societeService.js';
 
 const router = express.Router();
 router.param('id', validateIdParam);
@@ -65,7 +66,7 @@ router.get('/', asyncHandler(async (req, res) => {
     }
 
     const ecrans = await prisma.ecran.findMany({
-        where: statut ? { statut } : {},
+        where: avecFiltre(statut ? { statut } : {}, filtreEcrans(req.societe)),
         include: {
             materiel: { select: { id_materiels: true, id_n: true, utilisateur: true, equipe: true, code_pc: true } },
         },

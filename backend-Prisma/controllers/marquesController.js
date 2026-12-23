@@ -24,7 +24,7 @@ export const getMarquesSelect = asyncHandler(async (req, res) => {
 // GET /api/marques/with-count : marques avec nombre d'équipements
 export const getMarquesWithCount = asyncHandler(async (req, res) => {
   try {
-    res.status(200).json(await marquesService.listMarquesAvecComptage());
+    res.status(200).json(await marquesService.listMarquesAvecComptage(req.societe));
   } catch (error) {
     sendError(res, error, 'GET /api/marques/with-count', 'Erreur lors de la récupération des marques avec comptage.');
   }
@@ -33,7 +33,7 @@ export const getMarquesWithCount = asyncHandler(async (req, res) => {
 // GET /api/marques/stats-equipes-etats : statistiques des équipes et états
 export const getStatsEquipesEtats = asyncHandler(async (req, res) => {
   try {
-    res.status(200).json(await marquesService.getStatsEquipesEtats());
+    res.status(200).json(await marquesService.getStatsEquipesEtats(req.societe));
   } catch (error) {
     sendError(res, error, 'GET /api/marques/stats-equipes-etats', 'Erreur lors de la récupération des statistiques.');
   }
@@ -42,7 +42,7 @@ export const getStatsEquipesEtats = asyncHandler(async (req, res) => {
 // GET /api/marques/materiels-by-local : nombre de matériels par local
 export const getMaterielsByLocal = asyncHandler(async (req, res) => {
   try {
-    res.status(200).json(await marquesService.getMaterielsParLocal());
+    res.status(200).json(await marquesService.getMaterielsParLocal(req.societe));
   } catch (error) {
     sendError(res, error, 'GET /api/marques/materiels-by-local', 'Erreur lors de la récupération des statistiques par local.');
   }

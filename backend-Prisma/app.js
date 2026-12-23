@@ -10,6 +10,7 @@ import prisma from './prismaClient.js';
 import { createCsrfGuard, CSRF_HEADER_NAME } from './middleware/csrfMiddleware.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { parseTrustProxy } from './config/trustProxy.js';
+import { societeMiddleware, SOCIETE_HEADER } from './services/societeService.js';
 
 import authRoutes from './routes/authRoutes.js';
 import cronRoutes from './routes/cronRoutes.js';
@@ -47,7 +48,7 @@ const allowedOrigins = process.env.CORS_ORIGIN
 app.use(cors({
     origin: allowedOrigins,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'],
-    allowedHeaders: ['Content-Type', 'Authorization', CSRF_HEADER_NAME],
+    allowedHeaders: ['Content-Type', 'Authorization', CSRF_HEADER_NAME, SOCIETE_HEADER],
     credentials: true
 }));
 
@@ -68,6 +69,9 @@ app.use(express.json({ limit: '1mb' }));
 // que via les routes authentifiées /api/documents/:id/fichier et /api/documents/pj/:pjId/fichier.
 const uploadsDir = path.join(process.cwd(), 'uploads');
 fs.mkdirSync(uploadsDir, { recursive: true });
+
+// Société choisie dans le sélecteur RFC / CPA (en-tête X-Societe) : req.societe
+app.use('/api', societeMiddleware);
 
 app.use((req, res, next) => {
     req.prisma = prisma;

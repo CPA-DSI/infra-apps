@@ -11,6 +11,7 @@ import { SuppressionCompteError, supprimerCompte } from '../services/suppression
 import { validateIdParam } from '../middleware/validateIdParam.js';
 import { sendError, describeRowError } from '../middleware/errorHandler.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { filtreUsers } from '../services/societeService.js';
 
 const router = express.Router();
 router.param('id', validateIdParam);
@@ -20,6 +21,7 @@ router.param('id', validateIdParam);
 router.get('/', authenticateToken, ensureActiveUser, requirePermission(PERMISSIONS.USERS_READ), async (req, res) => {
     try {
         const usersAvecDetails = await prisma.Users.findMany({
+            where: filtreUsers(req.societe) ?? {},
             include: {
                 materiel: {
                     include: {

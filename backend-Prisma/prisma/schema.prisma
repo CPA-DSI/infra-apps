@@ -206,6 +206,10 @@ model Locaux {
   id_local              Int            @id @default(autoincrement())
   nom_local             String?        @db.VarChar(200)
   description           String?
+  // Société du local : le sélecteur RFC / CPA de la barre du haut filtre les
+  // matériels, tickets, interventions et utilisateurs par ce champ (cf.
+  // services/societeService.js). NULL = non attribué, visible sous « Tous » seulement.
+  societe               Societe?
   materiels             Materiels[]
   interventions         Intervention[]
   mouvementsDestination Mouvement[]    @relation("MouvementDestination")
@@ -627,6 +631,11 @@ model InterventionMateriel {
 // ──────────────────────────────────────────────
 // ENUMS
 // ──────────────────────────────────────────────
+
+enum Societe {
+  RFC
+  CPA
+}
 
 enum UserRole {
   USER

@@ -21,6 +21,7 @@ import {
 } from '../services/affectationService.js';
 import { validateIdParam } from '../middleware/validateIdParam.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { avecFiltre, filtreMateriels } from '../services/societeService.js';
 import { sendError } from '../middleware/errorHandler.js';
 import { SYSTEMES } from '../services/etatParcService.js';
 import { formatTicket } from '../services/ticketService.js';
@@ -89,7 +90,7 @@ router.get('/', requirePermission(PERMISSIONS.MATERIELS_READ), asyncHandler(asyn
 
     // 1. On récupère les données avec les relations incluses
     const materielsAvecRelations = await prisma.Materiels.findMany({
-        where,
+        where: avecFiltre(where, filtreMateriels(req.societe)),
         // Lus pour indiquer s'ils existent (signalerMotsDePassePC), jamais renvoyés
         omit: omitMotsDePassePC(req.user?.role),
         include: {

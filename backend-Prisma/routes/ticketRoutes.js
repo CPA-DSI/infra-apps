@@ -6,6 +6,7 @@ import { requireTicketOwnership, isTicketAdmin } from '../middleware/ownershipMi
 import { PERMISSIONS } from '../constants/roles.js';
 import { validateIdParam } from '../middleware/validateIdParam.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { avecFiltre, filtreTickets } from '../services/societeService.js';
 import { formatTicket } from '../services/ticketService.js';
 import { creerInterventionDepuisFermeture, creerCommentaireFermeture, nomTechnicien, STATUTS_FERMES, InterventionError } from '../services/interventionService.js';
 import { lireTypeTicket } from '../services/ticketTypes.js';
@@ -54,7 +55,7 @@ router.get('/', requirePermission(PERMISSIONS.TICKETS_READ), asyncHandler(async 
     : { OR: [{ idDemandeur: userId }, { idAssigne: userId }] };
 
   const tickets = await prisma.ticket.findMany({
-    where,
+    where: avecFiltre(where, filtreTickets(req.societe)),
     // Date de fermeture seule : suffit aux statistiques (délai de résolution),
     // la solution complète reste réservée au détail du ticket.
     include: { ...TICKET_INCLUDE, fermeture: { select: { dateFermeture: true } } },

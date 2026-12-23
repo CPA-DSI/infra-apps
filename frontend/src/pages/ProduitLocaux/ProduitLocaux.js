@@ -166,9 +166,9 @@ const ProduitLocaux = () => {
 
   const handleExportExcelLocations = useCallback(() => {
     const csvContent = [
-      ['ID Local', 'Nom Local', 'Description'].join(','),
+      ['ID Local', 'Nom Local', 'Société', 'Description'].join(','),
       ...filteredLocations.map(l => [
-        l.id_local || '', `"${l.nom_local || ''}"`, `"${l.description || ''}"`
+        l.id_local || '', `"${l.nom_local || ''}"`, l.societe || '', `"${l.description || ''}"`
       ].join(','))
     ].join('\n');
 
@@ -258,6 +258,7 @@ const ProduitLocaux = () => {
 
   const columnsLocations = useMemo(() => [
     { name: 'Nom Local', selector: row => row.nom_local, sortable: true, grow: 2 },
+    { name: 'Société', selector: row => row.societe || 'Non attribuée', sortable: true, grow: 1 },
     { name: 'Description', selector: row => row.description || '-', sortable: true, grow: 3, width: '600px'  },
     {
         name: 'Actions',

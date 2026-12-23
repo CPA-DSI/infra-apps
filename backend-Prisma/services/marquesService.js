@@ -1,6 +1,7 @@
 // services/marquesService.js
 // Gestion des marques et statistiques du tableau de bord des marques.
 import prisma from '../prismaClient.js';
+import { avecFiltre, filtreMateriels } from './societeService.js';
 
 export class MarqueError extends Error {
   constructor(message, status = 400) {
@@ -13,6 +14,9 @@ export class MarqueError extends Error {
 // Matériels pris en compte dans les statistiques : ni supprimés (soft delete),
 // ni fiches "Sans poste" (est_vide).
 const MATERIELS_ACTIFS = { date_suppression: null, est_vide: false };
+
+// Les mêmes, limités à la société du sélecteur RFC / CPA (null = toutes)
+const materielsActifs = (societe) => avecFiltre(MATERIELS_ACTIFS, filtreMateriels(societe));
 
 // URL "vide" stockée en texte ('null', 'undefined') → null
 const nettoyerUrlLue = (url) => (url && url !== 'null' && url !== 'undefined' ? url : null);
@@ -91,7 +95,7 @@ export function listMarquesSelect() {
 }
 
 // Marques avec nombre d'équipements (pour DashboardMarque)
-export async function listMarquesAvecComptage() {
+export async function listMarquesAvecComptage(societe = null) {
   const marques = await prisma.marques.findMany({
     select: {
       id_marque: true,
@@ -108,8 +112,7 @@ export async function listMarquesAvecComptage() {
   const marquesWithCount = await Promise.all(marques.map(async (marque) => {
     const nombre_equipements = await prisma.materiels.count({
       where: {
-        id_marque: marque.id_marque,
-        ...MATERIELS_ACTIFS
+        AND: [{ id_marque: marque.id_marque }, materielsActifs(societe)],
       }
     });
 
@@ -127,9 +130,9 @@ export async function listMarquesAvecComptage() {
 }
 
 // Statistiques des équipes et états (pour DashboardMarque)
-export async function getStatsEquipesEtats() {
+export async function getStatsEquipesEtats(societe = null) {
   const materiels = await prisma.materiels.findMany({
-    where: MATERIELS_ACTIFS,
+    where: materielsActifs(societe),
     select: {
       id_materiels: true,
       equipe: true,
@@ -166,8 +169,9 @@ export async function getStatsEquipesEtats() {
 }
 
 // Nombre de matériels par local (pour DashboardMarque), locaux vides exclus
-export async function getMaterielsParLocal() {
+export async function getMaterielsParLocal(societe = null) {
   const locauxWithCount = await prisma.locaux.findMany({
+    where: societe ? { societe } : {},
     select: {
       id_local: true,
       nom_local: true,

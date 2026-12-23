@@ -9,21 +9,25 @@ import { sendError } from '../middleware/errorHandler.js';
 import { construireEtatParc } from '../services/etatParcService.js';
 import { construireDisques } from '../services/disquesService.js';
 import { construireEtatPhysique } from '../services/etatPhysiqueService.js';
+import { avecFiltre, filtreMateriels, filtreEcrans, filtreUsers, sqlSociete } from '../services/societeService.js';
 
 const router = express.Router();
 
 router.use(authenticateToken, ensureActiveUser, requireRole(UserRole.IT_ADMIN, UserRole.DIRECTION));
+
+// Postes réels (ni supprimés, ni « Sans poste ») de la société choisie dans le sélecteur RFC / CPA
+const postesReels = (req) => avecFiltre({ date_suppression: null, est_vide: false }, filtreMateriels(req.societe));
 
 router.get('/', async (req, res) => {
   try {
     
     // --- CORRECTION 1: Utilisation de prisma.materiels au pluriel ---
     // Les postes vides (utilisateur sans PC) ne sont pas des matériels.
-    const totalMaterielsCount = await prisma.materiels.count({ where: { date_suppression: null, est_vide: false } });
+    const totalMaterielsCount = await prisma.materiels.count({ where: postesReels(req) });
 
     // --- CORRECTION 2 & 3: Utilisation de prisma.materiels au pluriel & include correct ---
     const materielsDetails = await prisma.materiels.findMany({ 
-      where: { date_suppression: null, est_vide: false },
+      where: postesReels(req),
       orderBy: {
         // Le champ id_n existe dans le schéma, on le garde.
         id_n: 'asc', 
@@ -65,10 +69,10 @@ router.get('/', async (req, res) => {
 router.get('/stats-ecrans', async (req, res) => {
     try {
         const ecrans = await prisma.ecran.findMany({
-            where: {
+            where: avecFiltre({
                 modele: { not: null },
                 statut: { not: 'REFORME' },
-            },
+            }, filtreEcrans(req.societe)),
             select: { modele: true, statut: true },
         });
 
@@ -94,7 +98,7 @@ router.get('/stats-ecrans', async (req, res) => {
 router.get('/etat-parc', async (req, res) => {
     try {
         const postes = await prisma.materiels.findMany({
-            where: { date_suppression: null, est_vide: false },
+            where: postesReels(req),
             select: {
                 id_materiels: true, id_n: true, utilisateur: true, code_pc: true, equipe: true,
                 caracteristiques: true, systeme: true, etat_pc: true, etat_batterie: true,
@@ -116,7 +120,7 @@ router.get('/etat-parc', async (req, res) => {
 router.get('/etat-physique', async (req, res) => {
     try {
         const postes = await prisma.materiels.findMany({
-            where: { date_suppression: null, est_vide: false },
+            where: postesReels(req),
             select: {
                 id_materiels: true, id_n: true, utilisateur: true, code_pc: true, equipe: true,
                 etat_pc: true, etat_batterie: true, date_pc: true,
@@ -137,7 +141,7 @@ router.get('/etat-physique', async (req, res) => {
 router.get('/disques', async (req, res) => {
     try {
         const postes = await prisma.materiels.findMany({
-            where: { date_suppression: null, est_vide: false },
+            where: postesReels(req),
             select: { id_materiels: true, id_n: true, utilisateur: true, code_pc: true, equipe: true, caracteristiques: true },
         });
         res.json(construireDisques(postes));
@@ -157,6 +161,7 @@ router.get('/count-equipe', async (req, res) => {
       LEFT JOIN locaux l ON m.id_local = l.id_local
       WHERE m.date_suppression IS NULL
         AND m.est_vide = false
+        ${sqlSociete(req.societe)}
       GROUP BY m.equipe, l.nom_local
     `;
     
@@ -203,6 +208,7 @@ router.get('/equipe-details', async (req, res) => {
       LEFT JOIN marques mr ON m.id_marque = mr.id_marque
       WHERE m.date_suppression IS NULL
         AND m.est_vide = false
+        ${sqlSociete(req.societe)}
       ORDER BY m.equipe, m.utilisateur
     `;
     
@@ -246,6 +252,7 @@ router.get('/count-by-local', async (req, res) => {
       LEFT JOIN locaux l ON m.id_local = l.id_local
       WHERE m.date_suppression IS NULL
         AND m.est_vide = false
+        ${sqlSociete(req.societe)}
       GROUP BY l.nom_local
       ORDER BY nombre_materiels DESC
     `;
@@ -265,6 +272,7 @@ router.get('/count-by-local', async (req, res) => {
 router.get('/mail-count', async (req, res) => {
   try {
     const allUsers = await prisma.Users.findMany({
+      where: filtreUsers(req.societe) ?? {},
       include: { emails: true }
     });
 

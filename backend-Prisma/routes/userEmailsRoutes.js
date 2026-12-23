@@ -8,6 +8,7 @@ import { annulerLiensReinitialisation, hacherMotDePasse, motDePasseNouvelleAdres
 import { consulterMotDePasse, TYPE_SECRET } from '../services/secretsService.js';
 import { validateIdParam } from '../middleware/validateIdParam.js';
 import { sendError } from '../middleware/errorHandler.js';
+import { avecFiltre, filtreUserEmails } from '../services/societeService.js';
 
 const router = express.Router();
 router.param('id', validateIdParam);
@@ -18,11 +19,13 @@ const serializeUserEmail = ({ password, pass_mail, ...email }) => ({ ...email, a
 
 router.get('/stats', authenticateToken, ensureActiveUser, requirePermission(PERMISSIONS.USERS_READ), async (req, res) => {
     try {
-        const totalEmails = await prisma.userEmail.count();
-        const primaryEmails = await prisma.userEmail.count({ where: { is_primary: true } });
-        const secondaryEmails = await prisma.userEmail.count({ where: { is_primary: false } });
-        const verifiedEmails = await prisma.userEmail.count({ where: { is_verified: true } });
-        const nonVerifiedEmails = await prisma.userEmail.count({ where: { is_verified: false } });
+        // Adresses des utilisateurs de la société choisie (sélecteur RFC / CPA)
+        const compter = (where = {}) => prisma.userEmail.count({ where: avecFiltre(where, filtreUserEmails(req.societe)) });
+        const totalEmails = await compter();
+        const primaryEmails = await compter({ is_primary: true });
+        const secondaryEmails = await compter({ is_primary: false });
+        const verifiedEmails = await compter({ is_verified: true });
+        const nonVerifiedEmails = await compter({ is_verified: false });
 
         res.json({
             totalEmails,
