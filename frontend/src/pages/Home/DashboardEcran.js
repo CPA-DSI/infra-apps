@@ -1,39 +1,191 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import Chart from 'react-apexcharts';
-import { FaDesktop, FaRedo, FaChartPie, FaChartLine, FaTrophy, FaExclamationTriangle } from 'react-icons/fa';
+import { FaDesktop, FaRedo, FaChartPie, FaChartBar, FaTrophy, FaExclamationTriangle } from 'react-icons/fa';
 import { fetchEcranStats } from '../../services/api';
 import { getEcranTheme, ecranChartConfig, ecranLabels } from './DashboardEcranTheme';
 import './DashboardEcran.css';
 const labels = ecranLabels.fr;
 
+// Statuts affichés dans les barres empilées (les écrans réformés sont exclus par l'API)
+const STATUTS = ['AFFECTE', 'EN_STOCK', 'EN_REPARATION'];
+const BARRES_PAR_DEFAUT = 10;   // marques visibles avant « Voir toutes les marques »
+const MARQUES_ANNEAU = 6;       // marques détaillées dans l'anneau, le reste devient « Autres »
+const FONT = "'Inter Variable', system-ui, sans-serif";
+
+// Regroupe les lignes de l'API (une par écran) par marque, triées par nombre décroissant
+const grouperParMarque = (rows) => {
+    const parMarque = {};
+    rows.forEach(({ ecran, statut }) => {
+        if (!ecran) return;
+        const m = parMarque[ecran] || (parMarque[ecran] = { name: ecran, total: 0, AFFECTE: 0, EN_STOCK: 0, EN_REPARATION: 0 });
+        // Statut inconnu : compté comme affecté, valeur par défaut du schéma
+        m[STATUTS.includes(statut) ? statut : 'AFFECTE'] += 1;
+        m.total += 1;
+    });
+    return Object.values(parMarque).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, 'fr'));
+};
+
+// « +5 devant HP », ou égalité quand l'écart est de 0 à 2 écrans
+const ecartAvecSecond = (premier, second) => {
+    const ecart = premier.total - second.total;
+    if (ecart === 0) return `${labels.tieWith} ${second.name}`;
+    if (ecart <= 2) return `${labels.nearTieWith} ${second.name} (+${ecart})`;
+    return `+${ecart} ${labels.ahead} ${second.name}`;
+};
+
+// Seuils (part des 3 premières marques) du verdict « Standardisation du parc »
+const SEUIL_HOMOGENE = 75;
+const SEUIL_ASSEZ_HOMOGENE = 50;
+
+// « DELL, LENOVO et PROLINK »
+const listeNoms = (noms) => (noms.length < 2 ? noms.join('') : `${noms.slice(0, -1).join(', ')} et ${noms[noms.length - 1]}`);
+
+// Phrase lisible sans connaître le calcul
+const phraseStandardisation = ({ top3, partTop3, total, uniqueBrands }) => {
+    const noms = listeNoms(top3.map(m => m.name));
+    const debut = `${total} écrans répartis sur ${uniqueBrands} marques.`;
+    if (uniqueBrands <= 3) return `${debut} ${noms} couvrent tout le parc.`;
+    const verbe = partTop3 < SEUIL_ASSEZ_HOMOGENE ? 'ne couvrent que' : 'couvrent';
+    return `${debut} Les 3 principales (${noms}) ${verbe} ${partTop3} % du parc.`;
+};
+
+const petitesMarquesTexte = (n) => (n > 1 ? `${n} ${labels.smallBrands}` : labels.oneSmallBrand);
+
 const EcranChart = () => {
     const ecranTheme = useMemo(getEcranTheme, []);
-    const [totalEcran, setTotalEcran] = useState(0);
+    const statutColors = useMemo(() => [ecranTheme.primary, ecranTheme.success, ecranTheme.warning], [ecranTheme]);
+    const [marques, setMarques] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
-    const [, setSeriesData] = useState([]);
-    const [, setChartLabels] = useState([]);
     const [hoveredBrand, setHoveredBrand] = useState(null);
-
-    const [chartType, setChartType] = useState('line');
+    const [chartType, setChartType] = useState('bar');
+    const [toutesMarques, setToutesMarques] = useState(false);
     const [animated, setAnimated] = useState(false);
 
-    const [pieChartData, setPieChartData] = useState({
-        series: [],
-        options: {
-            chart: {
-                type: 'donut', fontFamily: "'Inter Variable', system-ui, sans-serif",
-                animations: {
-                    enabled: true, easing: 'easeinout', speed: 800
-                }
+    const fetchData = useCallback(async () => {
+        try {
+            const data = await fetchEcranStats();
+            setMarques(grouperParMarque(data));
+            setLoading(false);
+            setAnimated(true);
+        } catch (err) {
+            console.error("Erreur lors de la récupération des données:", err);
+            setError(err.message || "Erreur de chargement des écrans");
+            setLoading(false);
+        }
+    }, []);
+
+    const handleRetry = useCallback(() => {
+        setLoading(true);
+        setError(null);
+        fetchData();
+    }, [fetchData]);
+
+    useEffect(() => {
+        fetchData();
+    }, [fetchData]);
+
+    const stats = useMemo(() => {
+        if (marques.length === 0) return null;
+
+        const total = marques.reduce((s, m) => s + m.total, 0);
+        const partDe = (n) => (total > 0 ? Math.round((n / total) * 100) : 0);
+        const top3 = marques.slice(0, 3).map(m => ({ ...m, part: partDe(m.total) }));
+        const parStatut = STATUTS.reduce((acc, s) => ({ ...acc, [s]: marques.reduce((n, m) => n + m[s], 0) }), {});
+
+        return {
+            total,
+            dominant: top3[0],
+            second: top3[1] || null,
+            top3,
+            partTop3: partDe(top3.reduce((s, m) => s + m.total, 0)),
+            petitesMarques: marques.filter(m => m.total <= 2).length,
+            uniqueBrands: marques.length,
+            parStatut,
+            partDe,
+        };
+    }, [marques]);
+
+    // Barres empilées : les N premières marques, le reste regroupé sur une ligne « Autres »
+    const barChart = useMemo(() => {
+        const visibles = toutesMarques ? marques : marques.slice(0, BARRES_PAR_DEFAUT);
+        const reste = toutesMarques ? [] : marques.slice(BARRES_PAR_DEFAUT);
+        const lignes = reste.length > 0
+            ? [...visibles, STATUTS.reduce(
+                (acc, s) => ({ ...acc, [s]: reste.reduce((n, m) => n + m[s], 0) }),
+                { name: `${reste.length} autres`, total: reste.reduce((n, m) => n + m.total, 0) }
+            )]
+            : visibles;
+
+        return {
+            height: Math.max(220, lignes.length * 34 + 70),
+            series: STATUTS.map(s => ({ name: labels.statuts[s], data: lignes.map(l => l[s]) })),
+            options: {
+                chart: {
+                    type: 'bar', stacked: true, fontFamily: FONT, toolbar: { show: false }, zoom: { enabled: false },
+                    animations: { enabled: true, easing: 'easeinout', speed: 600 },
+                },
+                plotOptions: {
+                    bar: {
+                        horizontal: true, barHeight: '62%', borderRadius: 3, borderRadiusApplication: 'end', borderRadiusWhenStacked: 'last',
+                        dataLabels: {
+                            total: { enabled: true, offsetX: 6, style: { color: ecranTheme.text, fontSize: '12px', fontWeight: 700 } },
+                        },
+                    },
+                },
+                colors: statutColors,
+                dataLabels: { enabled: false },
+                xaxis: {
+                    categories: lignes.map(l => l.name),
+                    labels: { style: { colors: ecranTheme.textSub, fontSize: '11px' } },
+                    axisBorder: { show: false },
+                    axisTicks: { show: false },
+                },
+                yaxis: {
+                    labels: { maxWidth: 140, style: { colors: ecranTheme.text, fontSize: '12px', fontWeight: 600 } },
+                },
+                grid: {
+                    borderColor: ecranTheme.border,
+                    strokeDashArray: ecranChartConfig.line.grid.strokeDashArray,
+                    xaxis: { lines: { show: true } },
+                    yaxis: { lines: { show: false } },
+                },
+                legend: {
+                    show: true, position: 'top', horizontalAlign: 'left',
+                    labels: { colors: ecranTheme.textSub }, markers: { size: 6 },
+                },
+                tooltip: { theme: 'dark', shared: true, intersect: false, y: { formatter: (val) => `${val} unités` } },
             },
-            colors: ecranTheme.colors, labels: [],
+            nbAutres: marques.length - visibles.length,
+        };
+    }, [marques, toutesMarques, ecranTheme, statutColors]);
+
+    // Anneau : top 6 + « Autres »
+    const donutItems = useMemo(() => {
+        if (!stats) return [];
+        const top = marques.slice(0, MARQUES_ANNEAU).map((m, i) => ({
+            name: m.name, value: m.total, color: ecranTheme.colors[i % ecranTheme.colors.length],
+        }));
+        const reste = marques.slice(MARQUES_ANNEAU);
+        if (reste.length > 0) {
+            top.push({
+                name: `${reste.length} autres`, value: reste.reduce((n, m) => n + m.total, 0), color: ecranTheme.border, autres: true,
+            });
+        }
+        return top.map(it => ({ ...it, percentage: stats.partDe(it.value) }));
+    }, [marques, stats, ecranTheme]);
+
+    const donutChart = useMemo(() => ({
+        series: donutItems.map(it => it.value),
+        options: {
+            chart: { type: 'donut', fontFamily: FONT, animations: { enabled: true, easing: 'easeinout', speed: 800 } },
+            colors: donutItems.map(it => it.color),
+            labels: donutItems.map(it => it.name),
             dataLabels: {
                 enabled: true,
-                formatter: (val) => `${val.toFixed(1)}%`,
-                style: {
-                    fontSize: '11px', colors: [ecranTheme.text]
-                }
+                formatter: (val) => `${Math.round(val)}%`,
+                style: { fontSize: '11px', colors: [ecranTheme.text] },
+                dropShadow: { enabled: false },
             },
             plotOptions: {
                 pie: {
@@ -41,201 +193,27 @@ const EcranChart = () => {
                         size: ecranChartConfig.pie.donut.size,
                         labels: {
                             show: true,
-                            name: {
-                                show: true, color: ecranTheme.textSub, fontSize: '12px'
-                            },
-                            value: {
-                               show: true, color: ecranTheme.textMain, fontSize: '14px', fontWeight: 700, formatter: (val) => `${val}`
-                            },
+                            name: { show: true, color: ecranTheme.textSub, fontSize: '12px' },
+                            value: { show: true, color: ecranTheme.textMain, fontSize: '14px', fontWeight: 700, formatter: (val) => `${val}` },
                             total: {
-                               show: true, label: labels.total, color: ecranTheme.textSub,
-                                formatter: (w) => {
-                                    return w.globals.seriesTotals.reduce((a, b) => a + b, 0);
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            tooltip: {
-                theme: 'dark',
-                y: { formatter: (val) => `${val} unités` }
-            },
-            legend: {
-                show: false
-            },
-            stroke: {
-                width: ecranChartConfig.pie.stroke.width,
-                colors: [ecranTheme.bg]
-            }
-        }
-    });
-
-    const [chartData, setChartData] = useState({
-        series: [],
-        options: {
-            chart: {
-                type: 'line', height: ecranChartConfig.line.height, width: '100%', fontFamily: "'Inter Variable', system-ui, sans-serif", toolbar: { show: false }, zoom: { enabled: false },
-                animations: {
-                    enabled: true, easing: 'easeinout', speed: 800,
-                    animateGradually: {
-                        enabled: true,
-                        delay: 150
-                    }
-                }
-            },
-            stroke: {
-                curve: ecranChartConfig.line.stroke.curve,
-                width: ecranChartConfig.line.stroke.width
-            },
-            colors: ecranTheme.colors,
-            xaxis: {
-                categories: [],
-                labels: {
-                    style: { colors: ecranTheme.textSub, fontSize: '11px', fontWeight: 600 },
-                    rotate: -45,
-                },
-                axisBorder: { show: false },
-                axisTicks: { show: false },
-            },
-            yaxis: {
-                title: {
-                    text: "Nombre d'écrans",
-                    style: { color: ecranTheme.textSub, fontSize: '13px', fontWeight: 600 }
-                },
-                labels: { style: { colors: ecranTheme.textSub } }
-            },
-            dataLabels: {
-                enabled: true, offsetY: -10,
-                style: {
-                    fontSize: '11px',
-                    colors: [ecranTheme.textMain]
-                },
-                background: {
-                    enabled: true, foreColor: ecranTheme.bg, padding: 6, borderRadius: 4, borderWidth: 1, borderColor: ecranTheme.border,
+                                show: true, label: labels.total, color: ecranTheme.textSub,
+                                formatter: (w) => w.globals.seriesTotals.reduce((a, b) => a + b, 0),
+                            },
+                        },
+                    },
                 },
             },
-            grid: {
-                borderColor: ecranTheme.border,
-                strokeDashArray: ecranChartConfig.line.grid.strokeDashArray,
-            },
-            markers: {
-                size: ecranChartConfig.line.markers.size, colors: ecranTheme.colors, strokeColors: ecranTheme.text, strokeWidth: ecranChartConfig.line.markers.strokeWidth,
-                hover: { size: ecranChartConfig.line.markers.hover.size }
-            },
-            tooltip: {
-                theme: 'dark',
-                y: { formatter: (val) => `${val} unités` },
-                x: { show: true }
-            },
-            legend: {
-                show: false
-            }
-        }
-    });
+            tooltip: { theme: 'dark', y: { formatter: (val) => `${val} unités` } },
+            legend: { show: false },
+            stroke: { width: ecranChartConfig.pie.stroke.width, colors: [ecranTheme.bg] },
+        },
+    }), [donutItems, ecranTheme]);
 
-    const handleRetry = useCallback(() => {
-        setLoading(true);
-        setError(null);
-        fetchData();
-    }, []);
-
-    const fetchData = async () => {
-        try {
-            const data = await fetchEcranStats();
-            
-            const brandCounts = {};
-            data.forEach(item => {
-                const brandName = item.ecran; 
-                if (brandName) {
-                    brandCounts[brandName] = (brandCounts[brandName] || 0) + 1;
-                }
-            });
-
-            const total = data.length > 0 
-                ? parseInt(data.nombre_total_lignes || data.length, 10) 
-                : 0;
-            setTotalEcran(total); 
-
-            const labelsArray = Object.keys(brandCounts);
-            const counts = Object.values(brandCounts);
-
-            setChartLabels(labelsArray);
-            setSeriesData([{
-                name: "Nombre d'écrans",
-                data: counts
-            }]);
-
-            setChartData(prev => ({
-                series: [{
-                    name: "Nombre d'écrans",
-                    data: counts
-                }],
-                options: {
-                    ...prev.options,
-                    xaxis: {
-                        ...prev.options.xaxis,
-                        categories: labelsArray
-                    }
-                }
-            }));
-
-            setPieChartData(prev => ({
-                ...prev,
-                series: counts,
-                options: {
-                    ...prev.options,
-                    labels: labelsArray
-                }
-            }));
-
-            setLoading(false);
-            setAnimated(true);
-            
-        } catch (error) {
-            console.error("Erreur lors de la récupération des données:", error);
-            setError(error.message || "Erreur de chargement des écrans");
-            setLoading(false);
-        }
-    };
-
-    useEffect(() => {
-        fetchData();
-    }, []);
-
-    const stats = useMemo(() => {
-        const data = chartData.series[0]?.data || [];
-        const categories = chartData.options.xaxis.categories || [];
-        
-        if (data.length === 0) return null;
-
-        const total = data.reduce((a, b) => a + b, 0);
-        const maxCount = Math.max(...data, 0);
-        const minCount = Math.min(...data.filter(d => d > 0), 0);
-        const avgCount = (total / data.length).toFixed(1);
-        const dominantBrand = categories[data.indexOf(maxCount)] || '';
-        const uniqueBrands = categories.length;
-
-        return { 
-            total, maxCount, minCount, avgCount, dominantBrand, uniqueBrands
-        };
-    }, [chartData]);
-
-    const getPercentage = useCallback((count) => {
-        const total = totalEcran;
-        return total > 0 ? ((count / total) * 100).toFixed(1) : 0;
-    }, [totalEcran]);
-
-    const legendData = useMemo(() => {
-        return chartData.series.length > 0 
-            ? chartData.series[0].data.map((value, index) => ({
-                name: chartData.options.xaxis.categories[index],
-                value: value,
-                percentage: getPercentage(value),
-                color: ecranTheme.colors[index % ecranTheme.colors.length]
-            }))
-            : [];
-    }, [chartData, getPercentage, ecranTheme]);
+    // Verdict de standardisation selon la part des 3 premières marques
+    const niveau = !stats ? null
+        : stats.partTop3 >= SEUIL_HOMOGENE ? { label: labels.levelHigh, color: ecranTheme.success }
+        : stats.partTop3 >= SEUIL_ASSEZ_HOMOGENE ? { label: labels.levelMid, color: ecranTheme.primary }
+        : { label: labels.levelLow, color: ecranTheme.warning };
 
     if (loading) return (
         <div className="dash-card dash-card--state ecran-container" role="status" aria-live="polite">
@@ -274,12 +252,12 @@ const EcranChart = () => {
                 <div className="ecran-header-right">
                     <div className="ecran-chart-toggle" role="group" aria-label="Type de graphique" >
                         <button
-                            className={`ecran-toggle-btn ${chartType === 'line' ? 'active' : ''}`}
-                            onClick={() => setChartType('line')}
-                            aria-pressed={chartType === 'line'}
-                            title={labels.lineChart}
+                            className={`ecran-toggle-btn ${chartType === 'bar' ? 'active' : ''}`}
+                            onClick={() => setChartType('bar')}
+                            aria-pressed={chartType === 'bar'}
+                            title={labels.barChart}
                         >
-                            <FaChartLine size={14} aria-hidden="true" />
+                            <FaChartBar size={14} aria-hidden="true" />
                         </button>
                         <button
                             className={`ecran-toggle-btn ${chartType === 'donut' ? 'active' : ''}`}
@@ -296,130 +274,140 @@ const EcranChart = () => {
             {stats && (
                 <section className="ecran-stats-grid" aria-label="Statistiques" >
                     <article className="ecran-stat-card">
-                        <div 
-                            className="ecran-stat-icon" 
-                            style={{ background: `${ecranTheme.primary}20` }}
-                            aria-hidden="true"
-                        >
-                            <FaTrophy size={16} color={ecranTheme.primary} />
-                        </div>
-                        <div className="ecran-stat-content">
+                        <div className="ecran-stat-head">
+                            <div className="ecran-stat-icon" style={{ background: `${ecranTheme.primary}20` }} aria-hidden="true">
+                                <FaTrophy size={16} color={ecranTheme.primary} />
+                            </div>
                             <span className="ecran-stat-label">{labels.dominantBrand}</span>
-                            <span className="ecran-stat-value">{stats.dominantBrand}</span>
                         </div>
+                        <div className="ecran-stat-row">
+                            <span className="ecran-stat-value">{stats.dominant.name}</span>
+                            <span className="ecran-stat-aside"><strong>{stats.dominant.total}</strong> {labels.screens}</span>
+                        </div>
+                        <div className="ecran-stat-bar" aria-hidden="true">
+                            <div className="ecran-stat-bar-fill" style={{ width: `${stats.dominant.part}%`, background: ecranTheme.primary }} />
+                        </div>
+                        <span className="ecran-stat-note">
+                            {stats.dominant.part} % {labels.ofFleet}
+                            {stats.second && ` · ${ecartAvecSecond(stats.dominant, stats.second)}`}
+                        </span>
                     </article>
-                    
+
                     <article className="ecran-stat-card">
-                        <div className="ecran-stat-icon" style={{ background: `${ecranTheme.success}20` }} aria-hidden="true" >
-                            <FaDesktop size={16} color={ecranTheme.success} />
+                        <div className="ecran-stat-head">
+                            <div className="ecran-stat-icon" style={{ background: `${ecranTheme.success}20` }} aria-hidden="true">
+                                <FaDesktop size={16} color={ecranTheme.success} />
+                            </div>
+                            <span className="ecran-stat-label">{labels.totalScreens}</span>
                         </div>
-                        <div className="ecran-stat-content">
-                            <span className="ecran-stat-label">{labels.avgByBrand}</span>
-                            <span className="ecran-stat-value">{stats.avgCount}</span>
+                        <div className="ecran-stat-row ecran-stat-row--start">
+                            <span className="ecran-stat-value">{stats.total}</span>
+                            <span className="ecran-stat-aside">{labels.screens}</span>
                         </div>
+                        <div className="ecran-stat-bar ecran-stat-bar--stacked" aria-hidden="true">
+                            {STATUTS.map((s, i) => stats.parStatut[s] > 0 && (
+                                <div key={s} style={{ width: `${(stats.parStatut[s] / stats.total) * 100}%`, background: statutColors[i] }} />
+                            ))}
+                        </div>
+                        <span className="ecran-stat-note">
+                            {STATUTS.map(s => `${stats.parStatut[s]} ${labels.statutsNote[s]}`).join(' · ')}
+                        </span>
                     </article>
-                    
+
                     <article className="ecran-stat-card">
-                        <div className="ecran-stat-icon" style={{ background: `${ecranTheme.warning}20` }} aria-hidden="true" >
-                            <FaChartPie size={16} color={ecranTheme.warning} />
+                        <div className="ecran-stat-head">
+                            <div className="ecran-stat-icon" style={{ background: `${ecranTheme.warning}20` }} aria-hidden="true">
+                                <FaChartPie size={16} color={ecranTheme.warning} />
+                            </div>
+                            <span className="ecran-stat-label">{labels.concentration}</span>
                         </div>
-                        <div className="ecran-stat-content">
-                            <span className="ecran-stat-label">{labels.uniqueBrands}</span>
-                            <span className="ecran-stat-value">{stats.uniqueBrands}</span>
+                        <div className="ecran-stat-row ecran-stat-row--start">
+                            <span className="ecran-stat-value" style={{ color: niveau.color }}>{niveau.label}</span>
                         </div>
+                        <div className="ecran-stat-bar" aria-hidden="true">
+                            <div className="ecran-stat-bar-fill" style={{ width: `${stats.partTop3}%`, background: niveau.color }} />
+                        </div>
+                        <p className="ecran-stat-text">{phraseStandardisation(stats)}</p>
+                        {stats.petitesMarques > 0 && (
+                            <span className="ecran-stat-note">
+                                {labels.advice} {petitesMarquesTexte(stats.petitesMarques)}
+                            </span>
+                        )}
                     </article>
                 </section>
             )}
-            
-            <div 
-                className="ecran-chart-wrapper"
-                role="img"
-                aria-label={`Graphique ${chartType === 'line' ? 'linéaire' : 'en secteurs'} des écrans`}
-            >
-                {chartType === 'line' ? (
-                    <Chart
-                        options={chartData.options}
-                        series={chartData.series}
-                        type="line"
-                        height={ecranChartConfig.line.height}
-                    />
-                ) : (
-                    <Chart
-                        options={pieChartData.options}
-                        series={pieChartData.series}
-                        type="donut"
-                        height={ecranChartConfig.line.height}
-                    />
-                )}
-            </div>
 
-            <nav className="ecran-legend" aria-label="Légende des marques" >
-                {legendData.map((item) => {
-                    const isHovered = hoveredBrand === item.name;
-                    
-                    return (
-                        <div 
-                            key={item.name}
-                            className="ecran-legend-item"
-                            style={{
-                                background: isHovered ? `${item.color}25` : undefined,
-                                borderColor: isHovered ? item.color : undefined,
-                                boxShadow: isHovered ? `0 8px 20px ${item.color}30` : undefined
-                            }}
-                            onMouseEnter={() => setHoveredBrand(item.name)}
-                            onMouseLeave={() => setHoveredBrand(null)}
-                            role="listitem"
-                            tabIndex={0}
-                            aria-label={`${item.name}: ${item.value} unités (${item.percentage}%)`}
-                        >
-                            <div 
-                                className="ecran-legend-color" 
-                                style={{ 
-                                    backgroundColor: item.color, 
-                                    boxShadow: isHovered ? `0 2px 8px ${item.color}50` : undefined 
-                                }}
-                                aria-hidden="true"
-                            />
-                            <div className="ecran-legend-content">
-                                <div className="ecran-legend-name">
-                                    {item.name}
-                                </div>
-                                <div className="ecran-legend-percentage">
-                                    {item.percentage}%
-                                </div>
-                            </div>
-                            <div 
-                                className="ecran-legend-value" 
-                                style={{ color: item.color }}
-                                aria-hidden="true"
-                            >
-                                {item.value}
-                            </div>
-                        </div>
-                    );
-                })}
-            </nav>
-
-            <div 
-                className="ecran-total-card"
-                style={{
-                    transform: hoveredBrand ? 'scale(1.01)' : undefined
-                }}
-                role="region"
-                aria-label={`${labels.total}: ${totalEcran} ${labels.units}`}
-            >
-                <div className="ecran-total-card-bg" aria-hidden="true" />
-                <div className="ecran-total-card-left">
-                    <div className="ecran-total-card-icon" aria-hidden="true">
-                        <FaDesktop size={18} color={ecranTheme.primaryLight} />
+            {chartType === 'bar' ? (
+                <>
+                    <div
+                        className="ecran-chart-wrapper"
+                        role="img"
+                        aria-label={`Graphique en barres des écrans par marque et par statut`}
+                    >
+                        <Chart
+                            key={toutesMarques ? 'toutes' : 'top'}
+                            options={barChart.options}
+                            series={barChart.series}
+                            type="bar"
+                            height={barChart.height}
+                        />
                     </div>
-                    <span className="ecran-total-card-label">{labels.total}</span>
+                    {marques.length > BARRES_PAR_DEFAUT && (
+                        <button type="button" className="ecran-more-btn" onClick={() => setToutesMarques(v => !v)}>
+                            {toutesMarques ? labels.showTop : `${labels.showAll} (${marques.length})`}
+                        </button>
+                    )}
+                </>
+            ) : (
+                <div className="ecran-donut-layout">
+                    <div
+                        className="ecran-chart-wrapper ecran-chart-wrapper--donut"
+                        role="img"
+                        aria-label={`Graphique en anneau des ${MARQUES_ANNEAU} premières marques d'écrans`}
+                    >
+                        <Chart
+                            options={donutChart.options}
+                            series={donutChart.series}
+                            type="donut"
+                            height={ecranChartConfig.line.height}
+                        />
+                    </div>
+
+                    <nav className="ecran-legend ecran-legend--donut" aria-label="Légende des marques" >
+                        {donutItems.map((item) => {
+                            const isHovered = hoveredBrand === item.name;
+                            return (
+                                <div
+                                    key={item.name}
+                                    className="ecran-legend-item"
+                                    style={{
+                                        background: isHovered ? `${item.color}25` : undefined,
+                                        borderColor: isHovered ? item.color : undefined,
+                                    }}
+                                    onMouseEnter={() => setHoveredBrand(item.name)}
+                                    onMouseLeave={() => setHoveredBrand(null)}
+                                    role="listitem"
+                                    tabIndex={0}
+                                    aria-label={`${item.name}: ${item.value} unités (${item.percentage}%)`}
+                                >
+                                    <div className="ecran-legend-color" style={{ backgroundColor: item.color }} aria-hidden="true" />
+                                    <div className="ecran-legend-content">
+                                        <div className="ecran-legend-name">{item.name}</div>
+                                        <div className="ecran-legend-percentage">{item.percentage}%</div>
+                                    </div>
+                                    <div
+                                        className="ecran-legend-value"
+                                        style={{ color: item.autres ? ecranTheme.textSub : item.color }}
+                                        aria-hidden="true"
+                                    >
+                                        {item.value}
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </nav>
                 </div>
-                <span className="ecran-total-card-value">
-                    {totalEcran}
-                    <small className="ecran-total-card-unit">{labels.units}</small>
-                </span>
-            </div>
+            )}
         </div>
     );
 };

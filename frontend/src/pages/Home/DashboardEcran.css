@@ -194,7 +194,7 @@
 /* Stats Grid - Amélioré */
 .ecran-stats-grid {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 16px;
     margin-bottom: 24px;
     position: relative;
@@ -204,8 +204,8 @@
 /* Cartes de statistiques */
 .ecran-stat-card {
     display: flex;
-    align-items: center;
-    gap: 14px;
+    flex-direction: column;
+    gap: 12px;
     padding: 18px;
     background: linear-gradient(135deg, var(--ecran-bg-secondary) 0%, rgba(30, 41, 59, 0.8) 100%);
     border-radius: var(--radius-lg);
@@ -237,10 +237,84 @@
     opacity: 1;
 }
 
+/* En-tête de carte : icône + libellé */
+.ecran-stat-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.ecran-stat-head .ecran-stat-label {
+    margin-bottom: 0;
+}
+
+/* Valeur principale + complément */
+.ecran-stat-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+}
+
+.ecran-stat-row--start {
+    justify-content: flex-start;
+}
+
+.ecran-stat-row .ecran-stat-value {
+    font-size: 1.5rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ecran-stat-aside {
+    font-size: 0.875rem;
+    color: var(--ecran-text-sub);
+    white-space: nowrap;
+}
+
+.ecran-stat-aside strong {
+    font-size: 1.125rem;
+    color: var(--ecran-text-main);
+}
+
+/* Phrase d'explication d'une carte */
+.ecran-stat-text {
+    margin: 0;
+    font-size: 0.875rem;
+    line-height: 1.5;
+    color: var(--ecran-text-main);
+}
+
+.ecran-stat-note {
+    font-size: 0.8125rem;
+    color: var(--ecran-text-sub);
+}
+
+/* Barre de part du parc */
+.ecran-stat-bar {
+    height: 8px;
+    border-radius: 4px;
+    background: var(--ecran-bg-tertiary);
+    overflow: hidden;
+}
+
+.ecran-stat-bar-fill {
+    height: 100%;
+    border-radius: 4px;
+}
+
+.ecran-stat-bar--stacked {
+    display: flex;
+    gap: 2px;
+}
+
 /* Icône de statistique */
 .ecran-stat-icon {
-    width: 46px;
-    height: 46px;
+    flex-shrink: 0;
+    width: 40px;
+    height: 40px;
     border-radius: var(--radius-md);
     display: flex;
     align-items: center;
@@ -302,6 +376,42 @@
     bottom: 0;
     background: radial-gradient(circle at 50% 0%, rgba(99, 102, 241, 0.08) 0%, transparent 60%);
     pointer-events: none;
+}
+
+/* Bouton « Voir toutes les marques » sous les barres */
+.ecran-more-btn {
+    display: block;
+    margin: 12px auto 0;
+    min-height: 36px;
+    padding: 8px 16px;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--ecran-primary-light);
+    background: transparent;
+    border: 1px solid var(--ecran-border);
+    border-radius: var(--radius-md);
+    cursor: pointer;
+    transition: var(--transition-fast);
+}
+
+.ecran-more-btn:hover {
+    border-color: var(--ecran-primary);
+    background: rgba(99, 102, 241, 0.1);
+}
+
+/* Anneau + légende côte à côte */
+.ecran-donut-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+    gap: 20px;
+    align-items: center;
+}
+
+.ecran-legend--donut {
+    grid-template-columns: 1fr;
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
 }
 
 /* Legend - Améliorée */
@@ -409,130 +519,6 @@
     position: relative;
     z-index: 1;
     transition: var(--transition-fast);
-}
-
-/* Total Card - Amélioré */
-.ecran-total-card {
-    background: linear-gradient(135deg, var(--ecran-primary-dark) 0%, var(--ecran-accent) 50%, var(--ecran-bg-secondary) 100%);
-    color: white;
-    padding: 24px 32px;
-    border-radius: var(--radius-lg);
-    margin-top: 24px;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    box-shadow: 0 8px 32px rgba(49, 46, 129, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.15);
-    transition: var(--transition-base);
-    cursor: default;
-    position: relative;
-    overflow: hidden;
-    border: 1px solid rgba(99, 102, 241, 0.3);
-}
-
-.ecran-total-card::before {
-    content: '';
-    position: absolute;
-    top: -100px;
-    right: -100px;
-    width: 300px;
-    height: 300px;
-    background: radial-gradient(circle, rgba(255, 255, 255, 0.1) 0%, transparent 60%);
-    animation: ecran-float 6s ease-in-out infinite;
-}
-
-.ecran-total-card::after {
-    content: '';
-    position: absolute;
-    bottom: -50px;
-    left: -50px;
-    width: 200px;
-    height: 200px;
-    background: radial-gradient(circle, rgba(99, 102, 241, 0.15) 0%, transparent 60%);
-    animation: ecran-float 8s ease-in-out infinite reverse;
-}
-
-@keyframes ecran-float {
-    0%, 100% { transform: translate(0, 0); }
-    50% { transform: translate(20px, 20px); }
-}
-
-.ecran-total-card:hover {
-    transform: scale(1.02) translateY(-2px);
-    box-shadow: 0 12px 40px rgba(49, 46, 129, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.2);
-}
-
-.ecran-total-card-bg {
-    position: absolute;
-    top: -50%;
-    right: -10%;
-    width: 200px;
-    height: 200px;
-    background: radial-gradient(circle, rgba(255, 255, 255, 0.1) 0%, transparent 70%);
-    border-radius: 50%;
-    pointer-events: none;
-    animation: ecran-pulse 3s ease-in-out infinite;
-}
-
-@keyframes ecran-pulse {
-    0%, 100% { transform: scale(1); opacity: 0.5; }
-    50% { transform: scale(1.1); opacity: 0.8; }
-}
-
-.ecran-total-card-left {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    position: relative;
-    z-index: 1;
-}
-
-.ecran-total-card-icon {
-    background: rgba(255, 255, 255, 0.2);
-    padding: 12px;
-    border-radius: var(--radius-md);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    backdrop-filter: blur(10px);
-    transition: var(--transition-base);
-}
-
-.ecran-total-card:hover .ecran-total-card-icon {
-    transform: scale(1.1) rotate(-5deg);
-    background: rgba(255, 255, 255, 0.25);
-}
-
-.ecran-total-card-label {
-    font-weight: 700;
-    font-size: 0.875rem;
-    letter-spacing: 1.5px;
-    text-transform: uppercase;
-    opacity: 0.9;
-}
-
-.ecran-total-card-value {
-    font-size: 2rem;
-    font-weight: 900;
-    position: relative;
-    z-index: 1;
-    text-shadow: 0 2px 15px rgba(0, 0, 0, 0.3);
-    background: linear-gradient(135deg, white 0%, var(--ecran-primary-light) 100%);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    background-clip: text;
-    transition: var(--transition-base);
-}
-
-.ecran-total-card:hover .ecran-total-card-value {
-    transform: scale(1.05);
-}
-
-.ecran-total-card-unit {
-    font-size: 0.8125rem;
-    font-weight: 600;
-    opacity: 0.7;
-    margin-left: 8px;
-    letter-spacing: 1px;
 }
 
 /* Loading - Amélioré */
@@ -693,7 +679,11 @@
         grid-template-columns: 1fr;
         gap: 12px;
     }
-    
+
+    .ecran-donut-layout {
+        grid-template-columns: 1fr;
+    }
+
     .ecran-chart-wrapper {
         min-height: 280px;
         padding: 15px;
@@ -712,21 +702,6 @@
     
     .ecran-title {
         font-size: 1.125rem;
-    }
-    
-    .ecran-total-card {
-        flex-direction: column;
-        gap: 16px;
-        text-align: center;
-        padding: 20px;
-    }
-    
-    .ecran-total-card-left {
-        justify-content: center;
-    }
-    
-    .ecran-total-card-value {
-        font-size: 1.75rem;
     }
     
     .ecran-legend {
