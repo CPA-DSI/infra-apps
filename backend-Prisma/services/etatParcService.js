@@ -5,7 +5,7 @@
 //
 // Règles (Windows 11 exige un Intel de 8e génération ou plus, un AMD Ryzen 2000 ou plus) :
 // L'état physique décide seul du remplacement ; le matériel ne classe que les autres PC.
-//   remplacer          : PC en « Mauvais » état ou hors service (« HS »)
+//   remplacer          : PC affecté en « Mauvais » état ou hors service (« HS »)
 //   remplacer_ensuite  : PC en état « Moyen »
 //   non_compatible_win11 : processeur non pris en charge par Windows 11
 //   migrer_win11       : processeur compatible, mais encore sous Windows 10
@@ -14,8 +14,10 @@
 //                        ou batterie à remplacer (0H)
 //   a_completer        : processeur non identifié dans la fiche
 //   ok                 : le reste
+//   hors_service       : PC en stock (sans utilisateur) en « Mauvais » état ou « HS » :
+//                        à sortir du parc, personne n'est à rééquiper
 
-export const PRIORITES = ['remplacer', 'remplacer_ensuite', 'non_compatible_win11', 'migrer_win11', 'mettre_a_niveau', 'a_completer', 'ok'];
+export const PRIORITES = ['remplacer', 'remplacer_ensuite', 'non_compatible_win11', 'migrer_win11', 'mettre_a_niveau', 'a_completer', 'ok', 'hors_service'];
 
 // Valeurs du champ « systeme » d'une fiche matériel (NULL = non renseigné).
 export const SYSTEMES = ['Windows 10', 'Windows 11', 'Autre'];
@@ -42,6 +44,11 @@ export const GENERATION_LIVREE_WIN11 = 12;
 export const ETAT_HS = 'HS';
 export const ETAT_MAUVAIS = 'Mauvais';
 export const ETAT_MOYEN = 'Moyen';
+
+// Un PC en stock (fiche sans utilisateur : id_n null) en mauvais état ou HS
+// est compté hors service, pas « à remplacer ». L'état saisi n'est pas modifié :
+// réaffecté, le PC reprend sa place. id_n absent (undefined) = non précisé.
+export const estEnStock = (poste) => poste?.id_n === null;
 
 // Autonomie de la batterie (texte libre : « 0H », « Moins de 30 mn », « Plus de 1H »...).
 // 'hs' : à remplacer (0 heure, « HS », « morte ») ; 'faible' : moins de 30 minutes ;
@@ -149,8 +156,8 @@ export const deduireSysteme = (analyse) =>
     (analyse.marque === 'Intel' && analyse.generation >= GENERATION_LIVREE_WIN11 ? WINDOWS_11 : WINDOWS_10);
 
 // Champs de la fiche : systeme (null = non renseigné, déduit du processeur),
-// etat_pc (état physique) et etat_batterie (autonomie).
-export const evaluerPC = (analyse, { systeme = null, etat_pc = null, etat_batterie = null } = {}) => {
+// etat_pc (état physique), etat_batterie (autonomie) et en_stock (sans utilisateur).
+export const evaluerPC = (analyse, { systeme = null, etat_pc = null, etat_batterie = null, en_stock = false } = {}) => {
     const raisons = [];
     const win11 = compatibleWindows11(analyse);
     const { marque, generation, ram_go, ssd_go } = analyse;
@@ -178,7 +185,10 @@ export const evaluerPC = (analyse, { systeme = null, etat_pc = null, etat_batter
     if (win11 === null) raisons.push('Processeur non identifié dans les caractéristiques');
 
     let priorite;
-    if (etat_pc === ETAT_HS || etat_pc === ETAT_MAUVAIS) {
+    if (en_stock && (etat_pc === ETAT_HS || etat_pc === ETAT_MAUVAIS)) {
+        priorite = 'hors_service';
+        raisons.unshift('En stock : à sortir du parc');
+    } else if (etat_pc === ETAT_HS || etat_pc === ETAT_MAUVAIS) {
         priorite = 'remplacer';
     } else if (etat_pc === ETAT_MOYEN) {
         priorite = 'remplacer_ensuite';
@@ -229,7 +239,9 @@ const ordreGroupe = (groupe) => {
 export const construireEtatParc = (postes) => {
     const evalues = postes.map((p) => {
         const analyse = analyserCaracteristiques(p.caracteristiques);
-        const fiche = { systeme: p.systeme ?? null, etat_pc: p.etat_pc ?? null, etat_batterie: p.etat_batterie ?? null };
+        const fiche = {
+            systeme: p.systeme ?? null, etat_pc: p.etat_pc ?? null, etat_batterie: p.etat_batterie ?? null, en_stock: estEnStock(p),
+        };
         return { ...p, ...analyse, ...evaluerPC(analyse, fiche), groupe: groupeProcesseur(analyse) };
     });
 

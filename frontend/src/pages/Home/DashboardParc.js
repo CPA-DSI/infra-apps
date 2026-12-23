@@ -8,7 +8,7 @@ import Chart from 'react-apexcharts';
 import {
   FaLaptop, FaWindows, FaHdd, FaMemory,
   FaExclamationCircle, FaExclamationTriangle, FaTools, FaCheckCircle, FaQuestionCircle,
-  FaArrowCircleUp, FaBatteryQuarter, FaBan,
+  FaArrowCircleUp, FaBatteryQuarter, FaBan, FaTimesCircle,
 } from 'react-icons/fa';
 import { fetchEtatParc } from '../../services/api';
 import { getChartTheme, darkChartBase } from '../../styles/chartTheme';
@@ -19,7 +19,7 @@ import './DashboardParc.css';
 // Couleurs fixes : la couleur suit la priorité, jamais son rang dans la liste.
 export const PRIORITES = [
   { cle: 'remplacer', libelle: 'À remplacer en priorité', couleur: '#dc3c3d', Icone: FaExclamationCircle,
-    aide: 'PC en mauvais état ou hors service (HS)' },
+    aide: 'PC affecté en mauvais état ou hors service (HS)' },
   { cle: 'remplacer_ensuite', libelle: 'À remplacer ensuite', couleur: '#f18a59', Icone: FaExclamationTriangle,
     aide: 'PC en état moyen' },
   { cle: 'non_compatible_win11', libelle: 'Non compatible Windows 11', couleur: '#9b6ee0', Icone: FaBan,
@@ -30,6 +30,8 @@ export const PRIORITES = [
     aide: 'Processeur compatible, mais SSD de 128 Go ou moins, moins de 8 Go de RAM, ou batterie à remplacer (0H)' },
   { cle: 'ok', libelle: 'OK', couleur: '#0aac23', Icone: FaCheckCircle,
     aide: 'PC en bon état, compatible Windows 11, pas sous Windows 10, SSD, RAM et batterie suffisants' },
+  { cle: 'hors_service', libelle: 'Hors service (stock)', couleur: '#64748b', Icone: FaTimesCircle,
+    aide: 'PC en stock en mauvais état ou HS : à sortir du parc, personne n\'est à rééquiper' },
   { cle: 'a_completer', libelle: 'À compléter', couleur: '#94a3b8', Icone: FaQuestionCircle,
     aide: 'Processeur non identifié dans les caractéristiques' },
 ];
@@ -259,7 +261,7 @@ const DashboardParc = () => {
         <div className="dparc-priorites">
           {PRIORITES_CARTES.map(p => {
             const f = filtrePriorite(p.cle);
-            const n = donnees.par_priorite[p.cle];
+            const n = donnees.par_priorite[p.cle] ?? 0;
             return (
               <button
                 key={p.cle}

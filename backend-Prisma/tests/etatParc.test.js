@@ -149,6 +149,19 @@ describe('état physique et batterie', () => {
             .toMatchObject({ priorite: 'remplacer', raisons: ['PC en mauvais état'] });
     });
 
+    it('PC en stock HS ou en mauvais état : hors service, pas à remplacer', () => {
+        for (const etat_pc of ['HS', 'Mauvais']) {
+            const r = evaluer(PC_OK, 'Windows 11', { etat_pc, en_stock: true });
+            expect(r.priorite).toBe('hors_service');
+            expect(r.raisons[0]).toBe('En stock : à sortir du parc');
+        }
+    });
+
+    it('PC en stock en état moyen ou bon : classé comme les autres', () => {
+        expect(evaluer(PC_OK, 'Windows 11', { etat_pc: 'Moyen', en_stock: true }).priorite).toBe('remplacer_ensuite');
+        expect(evaluer(PC_OK, 'Windows 11', { etat_pc: 'Bon', en_stock: true }).priorite).toBe('ok');
+    });
+
     it('PC en état moyen : à remplacer ensuite, même récent', () => {
         expect(evaluer(PC_OK, 'Windows 11', { etat_pc: 'Moyen' }))
             .toMatchObject({ priorite: 'remplacer_ensuite', raisons: ['PC en état moyen'] });
@@ -237,7 +250,7 @@ describe('construireEtatParc', () => {
             non_compatibles_win11: 3, sous_windows10: 3, ssd_petit: 2, ram_faible: 1, batterie_faible: 0, a_completer: 0,
         });
         expect(r.par_priorite).toEqual({
-            remplacer: 0, remplacer_ensuite: 0, non_compatible_win11: 3, migrer_win11: 0, mettre_a_niveau: 0, a_completer: 0, ok: 1,
+            remplacer: 0, remplacer_ensuite: 0, non_compatible_win11: 3, migrer_win11: 0, mettre_a_niveau: 0, a_completer: 0, ok: 1, hors_service: 0,
         });
         expect(r.par_processeur.map(g => g.groupe)).toEqual(['Intel 1re', 'Intel 4e', 'Intel 7e', 'Intel 13e']);
         expect(r.postes.map(p => p.id_materiels)).toEqual([2, 4, 3, 1]);
@@ -262,6 +275,16 @@ describe('construireEtatParc', () => {
         ]);
         expect(r.par_priorite).toMatchObject({ remplacer: 1, remplacer_ensuite: 1, mettre_a_niveau: 1, ok: 1 });
         expect(r.indicateurs.batterie_faible).toBe(2);
+    });
+
+    it('un PC en stock (id_n null) en mauvais état est hors service, pas à remplacer', () => {
+        const r = construireEtatParc([
+            { id_materiels: 1, id_n: 1, caracteristiques: PC_OK, systeme: 'Windows 11', etat_pc: 'Mauvais' },
+            { id_materiels: 2, id_n: null, caracteristiques: PC_OK, systeme: 'Windows 11', etat_pc: 'Mauvais' },
+            { id_materiels: 3, id_n: null, caracteristiques: PC_OK, systeme: 'Windows 11', etat_pc: 'HS' },
+        ]);
+        expect(r.par_priorite).toMatchObject({ remplacer: 1, hors_service: 2 });
+        expect(r.postes.map(p => [p.id_materiels, p.priorite])).toEqual([[1, 'remplacer'], [2, 'hors_service'], [3, 'hors_service']]);
     });
 });
 

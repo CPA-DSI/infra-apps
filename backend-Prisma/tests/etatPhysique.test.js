@@ -41,6 +41,8 @@ describe('actionConseillee', () => {
         expect(actionConseillee({ etat: 'bon', age: 4, batterie: 'hs' })).toBe('Changer la batterie');
         expect(actionConseillee({ etat: 'moyen', age: 4, batterie: 'faible' })).toBe('Surveiller la batterie');
         expect(actionConseillee({ etat: 'tres_bon', age: 1, batterie: null })).toBeNull();
+        expect(actionConseillee({ etat: 'mauvais', age: 8, batterie: null, en_stock: true })).toBe('Sortir du parc');
+        expect(actionConseillee({ etat: 'hs', age: 2, batterie: null, en_stock: true })).toBe('Sortir du parc');
     });
 });
 
@@ -67,7 +69,7 @@ describe('construireEtatPhysique', () => {
         expect(r.total).toBe(5);
         expect(r.par_etat).toEqual({ tres_bon: 1, bon: 1, moyen: 0, mauvais: 1, hs: 1, non_renseigne: 1 });
         expect(r.indicateurs).toEqual({
-            a_intervenir: 2, hs: 1, mauvais: 1, batterie_hs: 1, batterie_faible: 1, non_renseigne: 1,
+            a_intervenir: 2, hs: 1, hs_stock: 0, mauvais: 1, batterie_hs: 1, batterie_faible: 1, non_renseigne: 1,
         });
         expect(r.indice_sante).toBe(50);
         // De la moins bonne à la meilleure, indice inconnu en dernier.
@@ -83,6 +85,18 @@ describe('construireEtatPhysique', () => {
         expect(r.postes.map(p => p.id_materiels)).toEqual([2, 3, 5, 4, 1]);
         expect(r.postes[0]).toMatchObject({ etat: 'hs', age: 8, tranche_age: 'plus_7', batterie: 'hs', action: 'Sortir du parc et remplacer' });
         expect(r.postes[1]).toMatchObject({ etat: 'mauvais', batterie: 'faible', action: 'Faire diagnostiquer (réparation possible)' });
+    });
+
+    it('un PC en stock en mauvais état compte hors service, son état saisi est gardé', () => {
+        const r = construireEtatPhysique([
+            { id_materiels: 1, id_n: 1, etat_pc: 'Mauvais', date_pc: ilYa(2) },
+            { id_materiels: 2, id_n: null, etat_pc: 'Mauvais', date_pc: ilYa(2) },
+            { id_materiels: 3, id_n: null, etat_pc: 'Bon', date_pc: ilYa(2) },
+        ], MAINTENANT);
+        expect(r.par_etat).toMatchObject({ mauvais: 2, bon: 1, hs: 0 });
+        expect(r.indicateurs).toMatchObject({ a_intervenir: 2, hs: 1, hs_stock: 1, mauvais: 1 });
+        expect(r.postes.find(p => p.id_materiels === 2)).toMatchObject({ en_stock: true, hors_service: true, action: 'Sortir du parc' });
+        expect(r.postes.find(p => p.id_materiels === 1)).toMatchObject({ en_stock: false, hors_service: false });
     });
 });
 

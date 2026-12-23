@@ -4,9 +4,12 @@
 //
 // Indice de santé : moyenne des PC dont l'état est renseigné, pondérée par
 // état (Très Bon 100, Bon 75, Moyen 50, Mauvais 25, HS 0) ; null si aucun.
+//
+// Hors service : PC « HS », plus les PC en stock (sans utilisateur) en état
+// « Mauvais », à sortir du parc. La répartition par état garde l'état saisi.
 
 import { ETATS_PHYSIQUES } from './affectationService.js';
-import { lireBatterie } from './etatParcService.js';
+import { lireBatterie, estEnStock } from './etatParcService.js';
 
 // Clés des états, dans l'ordre d'affichage (même ordre que ETATS_PHYSIQUES),
 // plus « non_renseigne » (vide ou ancienne valeur hors liste).
@@ -50,8 +53,10 @@ export const trancheAge = (age) => {
     return TRANCHES_AGE.find(t => t.max !== null && age < t.max).cle;
 };
 
-// Action conseillée pour un PC ; null si rien à faire.
-export const actionConseillee = ({ etat, age, batterie }) => {
+// Action conseillée pour un PC ; null si rien à faire. Un PC en stock HS ou en
+// mauvais état n'a personne à rééquiper : il sort simplement du parc.
+export const actionConseillee = ({ etat, age, batterie, en_stock = false }) => {
+    if (en_stock && (etat === 'hs' || etat === 'mauvais')) return 'Sortir du parc';
     if (etat === 'hs') return 'Sortir du parc et remplacer';
     if (etat === 'mauvais') {
         if (age !== null && age >= AGE_REMPLACEMENT_ANS) return 'Planifier le remplacement';
@@ -85,6 +90,7 @@ export const construireEtatPhysique = (postes, maintenant = new Date()) => {
         const etat = cleEtat(p.etat_pc);
         const age = ageEnAnnees(p.date_pc, maintenant);
         const batterie = lireBatterie(p.etat_batterie);
+        const enStock = estEnStock(p);
         return {
             id_materiels: p.id_materiels,
             id_n: p.id_n ?? null,
@@ -97,7 +103,9 @@ export const construireEtatPhysique = (postes, maintenant = new Date()) => {
             age,
             tranche_age: trancheAge(age),
             batterie,
-            action: actionConseillee({ etat, age, batterie }),
+            en_stock: enStock,
+            hors_service: etat === 'hs' || (enStock && etat === 'mauvais'),
+            action: actionConseillee({ etat, age, batterie, en_stock: enStock }),
         };
     });
 
@@ -126,8 +134,11 @@ export const construireEtatPhysique = (postes, maintenant = new Date()) => {
         indice_sante: indiceSante(parEtat),
         indicateurs: {
             a_intervenir: parEtat.hs + parEtat.mauvais,
-            hs: parEtat.hs,
-            mauvais: parEtat.mauvais,
+            // PC HS et PC en stock en mauvais état ; hs_stock : dont en stock.
+            hs: evalues.filter(pc => pc.hors_service).length,
+            hs_stock: evalues.filter(pc => pc.hors_service && pc.en_stock).length,
+            // PC affectés en mauvais état (ceux en stock sont hors service).
+            mauvais: evalues.filter(pc => pc.etat === 'mauvais' && !pc.hors_service).length,
             batterie_hs: evalues.filter(pc => pc.batterie === 'hs').length,
             batterie_faible: evalues.filter(pc => pc.batterie === 'faible').length,
             non_renseigne: parEtat.non_renseigne,

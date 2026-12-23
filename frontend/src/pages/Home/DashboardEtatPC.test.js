@@ -54,6 +54,10 @@ describe('correspond', () => {
     expect(correspond({ type: 'batterie' }, { batterie: 'faible' })).toBe(false);
     expect(correspond({ type: 'equipe', equipe: 'Sans équipe', valeur: 'hs' }, { equipe: null, etat: 'hs' })).toBe(true);
     expect(correspond({ type: 'age', tranche: 'plus_7' }, { tranche_age: 'plus_7' })).toBe(true);
+    expect(correspond({ type: 'hors_service' }, { etat: 'mauvais', hors_service: true })).toBe(true);
+    expect(correspond({ type: 'hors_service' }, { etat: 'mauvais', hors_service: false })).toBe(false);
+    expect(correspond({ type: 'mauvais' }, { etat: 'mauvais', hors_service: true })).toBe(false);
+    expect(correspond({ type: 'mauvais' }, { etat: 'mauvais', hors_service: false })).toBe(true);
   });
 });
 

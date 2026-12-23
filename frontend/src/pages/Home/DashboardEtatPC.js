@@ -28,9 +28,9 @@ const FILTRE_INTERVENIR = { type: 'intervenir', libelle: 'PC à intervenir (HS o
 
 const INDICATEURS = [
   { cle: 'hs', libelle: 'PC hors service', Icone: FaTimesCircle,
-    filtre: { type: 'etat', valeur: 'hs', libelle: 'PC hors service' } },
+    filtre: { type: 'hors_service', libelle: 'PC hors service (HS, ou en stock en mauvais état)' } },
   { cle: 'mauvais', libelle: 'PC en mauvais état', Icone: FaExclamationCircle,
-    filtre: { type: 'etat', valeur: 'mauvais', libelle: 'PC en mauvais état' } },
+    filtre: { type: 'mauvais', libelle: 'PC affectés en mauvais état' } },
   { cle: 'batterie_hs', libelle: 'Batteries à remplacer', Icone: FaBatteryEmpty,
     filtre: { type: 'batterie', libelle: 'PC avec une batterie à remplacer (0H)' } },
   { cle: 'non_renseigne', libelle: 'État non renseigné', Icone: FaClipboardList,
@@ -42,6 +42,8 @@ const filtreEtat = (cle) => ({ type: 'etat', valeur: cle, libelle: `PC « ${ETAT
 export const correspond = (filtre, pc) => {
   switch (filtre.type) {
     case 'intervenir': return pc.etat === 'hs' || pc.etat === 'mauvais';
+    case 'hors_service': return pc.hors_service === true;
+    case 'mauvais': return pc.etat === 'mauvais' && !pc.hors_service;
     case 'etat': return pc.etat === filtre.valeur;
     case 'batterie': return pc.batterie === 'hs';
     case 'equipe': return (pc.equipe || 'Sans équipe') === filtre.equipe && pc.etat === filtre.valeur;
@@ -198,7 +200,8 @@ const DashboardEtatPC = () => {
             <span className="dparc-indicateur-part">
               {cle === 'batterie_hs'
                 ? `${indicateurs.batterie_faible} autres faibles (moins de 30 mn)`
-                : `${pourcentage(indicateurs[cle], total)} % du parc`}
+                : `${pourcentage(indicateurs[cle], total)} % du parc`
+                  + (cle === 'hs' && indicateurs.hs_stock > 0 ? ` · dont ${indicateurs.hs_stock} en stock` : '')}
             </span>
           </button>
         ))}
