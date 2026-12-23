@@ -1,15 +1,91 @@
 // Dashboard Marques : les ordinateurs par marque, avec la marque en tête en
-// bandeau. Un clic sur une marque affiche ses PC à côté du graphique.
+// bandeau et, à côté, deux cartes (parc le plus jeune, le plus de PC en
+// mauvais état / HS), calculées par le serveur
+// (GET /marques/comparatif). Un clic sur une marque affiche ses PC à côté du graphique.
 // Les états, les équipes et le total du parc sont déjà dans Dashboard État PC,
 // CountEquipe et Dashboard Parc (même onglet) : ils ne sont pas répétés ici.
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { FaLaptop, FaStar, FaTimes, FaExternalLinkAlt } from 'react-icons/fa';
-import { fetchMarquesWithCount, fetchAllMateriels } from '../../services/api';
+import {
+  FaLaptop, FaStar, FaTimes, FaExternalLinkAlt, FaSeedling, FaShieldAlt, FaExclamationTriangle,
+} from 'react-icons/fa';
+import { fetchMarquesWithCount, fetchAllMateriels, fetchComparatifMarques } from '../../services/api';
 import './DashboardMarque.css';
 
 // Au-delà, les plus petites marques sont regroupées dans « Autres »
 export const MARQUES_AFFICHEES = 10;
+
+// Nombre de PC minimum pour qu'une marque figure dans les cartes (évite qu'une
+// marque à 1 PC soit « la plus jeune » ou « la plus en panne »)
+export const MIN_PC_CARTES = 5;
+
+const nombreFr = (x) => (x === null || x === undefined ? '—' : x.toLocaleString('fr-FR', { maximumFractionDigits: 1 }));
+const ans = (x) => (x === null || x === undefined ? '—' : `${nombreFr(x)} an${x >= 2 ? 's' : ''}`);
+const tauxFr = (x) => (x === null || x === undefined ? '—' : `${nombreFr(x)} %`);
+
+/**
+ * Cartes du haut, d'après le comparatif du serveur : parc le plus jeune et
+ * marque qui a le plus fort taux de PC en mauvais état ou HS. Seules les
+ * marques d'au moins `min` PC comptent.
+ */
+export const faitsMarquants = (comparatif, min = MIN_PC_CARTES) => {
+  const marques = comparatif?.marques || [];
+  const parTaille = (a, b) => b.nombre - a.nombre;
+  const jeunes = marques.filter(m => m.avec_date >= min && m.age_moyen !== null)
+    .sort((a, b) => a.age_moyen - b.age_moyen || parTaille(a, b));
+  const pannes = marques.filter(m => m.nombre >= min && m.en_panne > 0)
+    .sort((a, b) => b.en_panne_pct - a.en_panne_pct || parTaille(a, b));
+  return {
+    plusJeune: jeunes[0] || null,
+    assezDeMarques: marques.some(m => m.nombre >= min),
+    plusEnPanne: pannes[0] || null,
+    parc: comparatif?.parc || null,
+    marques,
+  };
+};
+
+const CarteFait = ({ Icone, ton, libelle, marque, chiffre, detail }) => (
+  <div className={`dm-fait dm-fait--${ton}`}>
+    <span className="dm-fait-libelle"><Icone aria-hidden="true" /> {libelle}</span>
+    <span className="dm-fait-marque">{marque}</span>
+    <span className="dm-fait-chiffre">{chiffre}</span>
+    {detail && <span className="dm-fait-detail">{detail}</span>}
+  </div>
+);
+
+const CartesFaits = ({ faits, premiere }) => {
+  const { plusJeune, plusEnPanne, assezDeMarques, parc } = faits;
+  if (!parc) return null;
+  const premiereStats = premiere && plusJeune && premiere.nom !== plusJeune.nom_marque
+    ? faits.marques?.find(m => m.nom_marque === premiere.nom) : null;
+  return (
+    <>
+      {plusJeune && (
+        <CarteFait
+          Icone={FaSeedling} ton="succes" libelle="Parc le plus jeune" marque={plusJeune.nom_marque}
+          chiffre={`${ans(plusJeune.age_moyen)} en moyenne`}
+          detail={[
+            premiereStats ? `${premiereStats.nom_marque} : ${ans(premiereStats.age_moyen)}` : null,
+            `moyenne du parc ${ans(parc.age_moyen)}`,
+          ].filter(Boolean).join(' · ')}
+        />
+      )}
+      {assezDeMarques && (plusEnPanne ? (
+        <CarteFait
+          Icone={FaExclamationTriangle} ton="alerte" libelle="Le plus de PC en mauvais état / HS"
+          marque={plusEnPanne.nom_marque}
+          chiffre={`${plusEnPanne.en_panne} PC sur ${plusEnPanne.nombre} · ${tauxFr(plusEnPanne.en_panne_pct)}`}
+          detail={`moyenne du parc : ${tauxFr(parc.en_panne_pct)}`}
+        />
+      ) : (
+        <CarteFait
+          Icone={FaShieldAlt} ton="succes" libelle="PC en mauvais état / HS" marque="Aucun"
+          chiffre="aucune marque n'a de PC en mauvais état ou HS"
+        />
+      ))}
+    </>
+  );
+};
 
 const pourcentage = (n, total) => {
   if (total <= 0 || n <= 0) return '0 %';
@@ -134,6 +210,7 @@ const DashboardMarque = () => {
   const [chargement, setChargement] = useState(true);
   const [erreur, setErreur] = useState(null);
   const [miseAJour, setMiseAJour] = useState(null);
+  const [comparatif, setComparatif] = useState(null);
 
   // Ligne choisie (par son nom) et PC du parc, chargés au premier clic
   const [choix, setChoix] = useState(null);
@@ -154,19 +231,32 @@ const DashboardMarque = () => {
     }
   }, []);
 
+  // Données des cartes ; en cas d'erreur les cartes sont masquées, le graphique reste
+  const chargerComparatif = useCallback(async () => {
+    try {
+      setComparatif((await fetchComparatifMarques()) || null);
+    } catch (err) {
+      console.error('Erreur chargement comparatif des marques:', err);
+      setComparatif(null);
+    }
+  }, []);
+
   const charger = useCallback(async () => {
     setChargement(true);
     setErreur(null);
-    try {
-      setMarques((await fetchMarquesWithCount()) || []);
+    const [resultat] = await Promise.all([
+      Promise.resolve().then(fetchMarquesWithCount).then(donnees => ({ donnees }), err => ({ err })),
+      chargerComparatif(),
+    ]);
+    if (resultat.err) {
+      console.error('Erreur chargement dashboard marques:', resultat.err);
+      setErreur(resultat.err.message || 'Erreur lors du chargement des marques');
+    } else {
+      setMarques(resultat.donnees || []);
       setMiseAJour(new Date());
-    } catch (err) {
-      console.error('Erreur chargement dashboard marques:', err);
-      setErreur(err.message || 'Erreur lors du chargement des marques');
-    } finally {
-      setChargement(false);
     }
-  }, []);
+    setChargement(false);
+  }, [chargerComparatif]);
 
   useEffect(() => { charger(); }, [charger]);
 
@@ -177,6 +267,8 @@ const DashboardMarque = () => {
   };
 
   const { total, nbMarques, premiere, deuxieme, lignes } = useMemo(() => repartitionMarques(marques), [marques]);
+
+  const faits = useMemo(() => faitsMarquants(comparatif), [comparatif]);
 
   const ligneChoisie = lignes.find(l => l.nom === choix) || null;
   const pcs = useMemo(
@@ -236,14 +328,17 @@ const DashboardMarque = () => {
         <p className="dm-muted dm-vide">Aucun PC rattaché à une marque.</p>
       ) : (
         <>
-          <div className="dm-bandeau">
-            <FaStar className="dm-bandeau-icone" aria-hidden="true" />
-            <span className="dm-bandeau-libelle">Marque la plus utilisée</span>
-            <span className="dm-bandeau-marque">{premiere.nom}</span>
-            <span className="dm-bandeau-chiffre">
-              {premiere.n} ordinateur{premiere.n > 1 ? 's' : ''} · {pourcentage(premiere.n, total)} du parc
-            </span>
-            {deuxieme && <span className="dm-bandeau-suite">devant {deuxieme.nom} ({deuxieme.n})</span>}
+          <div className={`dm-cartes${faits.parc ? ' has-faits' : ''}`}>
+            <div className="dm-bandeau">
+              <FaStar className="dm-bandeau-icone" aria-hidden="true" />
+              <span className="dm-bandeau-libelle">Marque la plus utilisée</span>
+              <span className="dm-bandeau-marque">{premiere.nom}</span>
+              <span className="dm-bandeau-chiffre">
+                {premiere.n} ordinateur{premiere.n > 1 ? 's' : ''} · {pourcentage(premiere.n, total)} du parc
+              </span>
+              {deuxieme && <span className="dm-bandeau-suite">devant {deuxieme.nom} ({deuxieme.n})</span>}
+            </div>
+            <CartesFaits faits={faits} premiere={premiere} />
           </div>
 
           <div className={`dm-corps${ligneChoisie ? ' has-panneau' : ''}`}>

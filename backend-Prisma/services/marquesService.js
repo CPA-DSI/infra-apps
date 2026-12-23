@@ -2,6 +2,7 @@
 // Gestion des marques et statistiques du tableau de bord des marques.
 import prisma from '../prismaClient.js';
 import { avecFiltre, filtreMateriels } from './societeService.js';
+import { ageEnAnnees, cleEtat } from './etatPhysiqueService.js';
 
 export class MarqueError extends Error {
   constructor(message, status = 400) {
@@ -113,6 +114,56 @@ export async function listMarquesAvecComptage(societe = null) {
   return marques
     .map(m => ({ ...m, nombre_equipements: nombreParMarque.get(m.id_marque) }))
     .sort((a, b) => b.nombre_equipements - a.nombre_equipements || a.nom_marque.localeCompare(b.nom_marque, 'fr'));
+}
+
+// Chiffres par marque pour les cartes du Dashboard Marques : âge moyen et PC en
+// mauvais état ou HS (état lu par cleEtat).
+const arrondi1 = (x) => Math.round(x * 10) / 10;
+
+const statsGroupe = (postes, maintenant) => {
+  const ages = postes.map(p => ageEnAnnees(p.date_pc, maintenant)).filter(a => a !== null);
+  const enPanne = (p) => ['hs', 'mauvais'].includes(cleEtat(p.etat_pc));
+  const nombre = postes.length;
+  const nbEnPanne = postes.filter(enPanne).length;
+  return {
+    nombre,
+    age_moyen: ages.length > 0 ? arrondi1(ages.reduce((s, a) => s + a, 0) / ages.length) : null,
+    avec_date: ages.length,
+    en_panne: nbEnPanne,
+    en_panne_pct: nombre > 0 ? arrondi1((nbEnPanne / nombre) * 100) : null,
+  };
+};
+
+/**
+ * postes : [{ id_materiels, id_marque, date_pc, etat_pc }]
+ * marques : [{ id_marque, nom_marque }].
+ * Les PC sans marque comptent dans « parc », pas dans « marques ».
+ */
+export const construireComparatifMarques = (postes, marques, maintenant = new Date()) => {
+  const parMarque = new Map();
+  for (const p of postes) {
+    if (p.id_marque === null || p.id_marque === undefined) continue;
+    if (!parMarque.has(p.id_marque)) parMarque.set(p.id_marque, []);
+    parMarque.get(p.id_marque).push(p);
+  }
+  const noms = new Map(marques.map(m => [m.id_marque, m.nom_marque]));
+  return {
+    parc: statsGroupe(postes, maintenant),
+    marques: [...parMarque.entries()]
+      .map(([id, liste]) => ({ id_marque: id, nom_marque: noms.get(id) || 'Sans nom', ...statsGroupe(liste, maintenant) }))
+      .sort((a, b) => b.nombre - a.nombre || a.nom_marque.localeCompare(b.nom_marque, 'fr')),
+  };
+};
+
+export async function getComparatifMarques(societe = null, maintenant = new Date()) {
+  const [postes, marques] = await Promise.all([
+    prisma.materiels.findMany({
+      where: materielsActifs(societe),
+      select: { id_materiels: true, id_marque: true, date_pc: true, etat_pc: true },
+    }),
+    prisma.marques.findMany({ select: { id_marque: true, nom_marque: true } }),
+  ]);
+  return construireComparatifMarques(postes, marques, maintenant);
 }
 
 // Statistiques des équipes et états (pour DashboardMarque)

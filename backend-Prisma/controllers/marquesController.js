@@ -30,6 +30,15 @@ export const getMarquesWithCount = asyncHandler(async (req, res) => {
   }
 });
 
+// GET /api/marques/comparatif : âge et PC en mauvais état / HS, par marque
+export const getComparatifMarques = asyncHandler(async (req, res) => {
+  try {
+    res.status(200).json(await marquesService.getComparatifMarques(req.societe));
+  } catch (error) {
+    sendError(res, error, 'GET /api/marques/comparatif', 'Erreur lors du calcul du comparatif des marques.');
+  }
+});
+
 // GET /api/marques/stats-equipes-etats : statistiques des équipes et états
 export const getStatsEquipesEtats = asyncHandler(async (req, res) => {
   try {

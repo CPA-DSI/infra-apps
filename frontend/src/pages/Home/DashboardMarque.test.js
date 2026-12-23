@@ -1,10 +1,19 @@
 import React from 'react';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import DashboardMarque, { repartitionMarques, pcsDeLaLigne } from './DashboardMarque';
-import { fetchMarquesWithCount, fetchAllMateriels } from '../../services/api';
+import DashboardMarque, { repartitionMarques, pcsDeLaLigne, faitsMarquants } from './DashboardMarque';
+import { fetchMarquesWithCount, fetchAllMateriels, fetchComparatifMarques } from '../../services/api';
 
-vi.mock('../../services/api', () => ({ fetchMarquesWithCount: vi.fn(), fetchAllMateriels: vi.fn() }));
+vi.mock('../../services/api', () => ({
+  fetchMarquesWithCount: vi.fn(), fetchAllMateriels: vi.fn(), fetchComparatifMarques: vi.fn(),
+}));
+
+// Ligne du comparatif renvoyé par GET /marques/comparatif
+const stats = (id, nom, nombre, extra = {}) => ({
+  id_marque: id, nom_marque: nom, nombre, avec_date: nombre, age_moyen: 3,
+  en_panne: 0, en_panne_pct: 0, ...extra,
+});
+const PARC = stats(null, 'parc', 60, { age_moyen: 3.4, en_panne: 4, en_panne_pct: 6.7 });
 
 const marque = (id, nom, n, url = null) => ({ id_marque: id, nom_marque: nom, nombre_equipements: n, url });
 const pc = (id, idMarque, code, extra = {}) => ({
@@ -156,5 +165,68 @@ describe('DashboardMarque', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Réessayer' }));
     expect(await screen.findByText('2 ordinateurs · 100 % du parc')).toBeInTheDocument();
     expect(fetchMarquesWithCount).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('faitsMarquants', () => {
+  const comparatif = {
+    parc: PARC,
+    marques: [
+      stats(1, 'HP', 30, { age_moyen: 4.3, en_panne: 3, en_panne_pct: 10 }),
+      stats(2, 'Dell', 20, { age_moyen: 2.1, en_panne: 1, en_panne_pct: 5 }),
+      stats(3, 'Asus', 6, { age_moyen: 2.8, en_panne: 0, en_panne_pct: 0 }),
+      stats(4, 'Mini', 2, { age_moyen: 0.5, en_panne: 2, en_panne_pct: 100 }), // trop petite
+    ],
+  };
+
+  test('parc le plus jeune et plus en panne, sans les marques de moins de 5 PC', () => {
+    const f = faitsMarquants(comparatif);
+    expect(f.plusJeune.nom_marque).toBe('Dell');
+    expect(f.plusEnPanne.nom_marque).toBe('HP');
+  });
+
+  test('aucune panne : pas de marque « plus en panne »', () => {
+    const f = faitsMarquants({ parc: PARC, marques: [stats(1, 'HP', 10), stats(2, 'Dell', 8)] });
+    expect(f.plusEnPanne).toBeNull();
+    expect(f.assezDeMarques).toBe(true);
+  });
+
+  test('sans comparatif', () => {
+    expect(faitsMarquants(null)).toMatchObject({ plusJeune: null, plusEnPanne: null, parc: null });
+  });
+});
+
+describe('DashboardMarque : cartes', () => {
+  const comparatif = {
+    parc: PARC,
+    marques: [
+      stats(1, 'HP', 30, { age_moyen: 4.3, en_panne: 3, en_panne_pct: 10 }),
+      stats(2, 'Dell', 25, { age_moyen: 2.1, en_panne: 1, en_panne_pct: 4 }),
+      stats(3, 'Asus', 5, { age_moyen: 2.8 }),
+    ],
+  };
+
+  test('deux cartes à côté du bandeau, sans tableau ni carte de stock', async () => {
+    fetchMarquesWithCount.mockResolvedValue([marque(1, 'HP', 30), marque(2, 'Dell', 25), marque(3, 'Asus', 5)]);
+    fetchComparatifMarques.mockResolvedValue(comparatif);
+    afficher();
+
+    expect(await screen.findByText('Parc le plus jeune')).toBeInTheDocument();
+    expect(screen.getByText('2,1 ans en moyenne')).toBeInTheDocument();
+    expect(screen.getByText('HP : 4,3 ans · moyenne du parc 3,4 ans')).toBeInTheDocument();
+    expect(screen.queryByText('PC en stock')).not.toBeInTheDocument();
+    expect(screen.queryByText('Marque la plus fiable')).not.toBeInTheDocument();
+    expect(screen.getByText('3 PC sur 30 · 10 %')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Comparatif par marque' })).not.toBeInTheDocument();
+  });
+
+  test('erreur des données des cartes : pas de cartes, le graphique reste', async () => {
+    fetchMarquesWithCount.mockResolvedValue([marque(1, 'HP', 3)]);
+    fetchComparatifMarques.mockRejectedValue(new Error('Comparatif indisponible'));
+    afficher();
+
+    expect(await screen.findByText('Marque la plus utilisée')).toBeInTheDocument();
+    expect(screen.queryByText('Parc le plus jeune')).not.toBeInTheDocument();
+    expect(barres()).toHaveLength(1);
   });
 });

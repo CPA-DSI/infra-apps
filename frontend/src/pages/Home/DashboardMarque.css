@@ -121,6 +121,71 @@
   color: var(--color-success);
 }
 
+/* Bandeau et cartes « faits marquants » côte à côte */
+.dm-cartes {
+  margin-bottom: 20px;
+}
+
+.dm-cartes .dm-bandeau {
+  margin-bottom: 0;
+}
+
+.dm-cartes.has-faits {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px;
+}
+
+.dm-cartes.has-faits .dm-bandeau {
+  grid-column: span 2;
+  align-content: center;
+}
+
+.dm-fait {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 14px 18px;
+  border: 1px solid var(--dash-border);
+  border-radius: var(--radius-lg);
+  background: var(--dash-surface);
+}
+
+.dm-fait-libelle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8125rem;
+  color: var(--dash-text-sub);
+}
+
+.dm-fait--succes .dm-fait-libelle svg,
+.dm-fait--succes .dm-fait-chiffre {
+  color: var(--color-success);
+}
+
+.dm-fait--alerte .dm-fait-libelle svg,
+.dm-fait--alerte .dm-fait-chiffre {
+  color: var(--color-warning);
+}
+
+.dm-fait-marque {
+  font-size: 1.375rem;
+  font-weight: 700;
+  color: var(--dash-text);
+}
+
+.dm-fait-chiffre {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.dm-fait-detail {
+  font-size: 0.75rem;
+  color: var(--dash-text-sub);
+}
+
 /* Corps : graphique, et panneau des PC quand une marque est choisie */
 .dm-corps {
   display: grid;
@@ -352,6 +417,10 @@
 }
 
 @media (max-width: 576px) {
+  .dm-cartes.has-faits .dm-bandeau {
+    grid-column: auto;
+  }
+
   .dm-ligne {
     grid-template-columns: minmax(70px, 110px) minmax(0, 1fr) 40px 44px;
     gap: 8px;

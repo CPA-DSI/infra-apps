@@ -44,3 +44,13 @@ export const deleteMarque = async (id_marque) => {
     throw new Error(getErrorMessage(error));
   }
 };
+
+// Comparatif par marque : âge, Windows 11, PC en mauvais état ou HS, tickets sur 12 mois
+export const fetchComparatifMarques = async () => {
+  try {
+    const response = await apiClient.get('/marques/comparatif');
+    return response.data;
+  } catch (error) {
+    throw new Error(getErrorMessage(error));
+  }
+};

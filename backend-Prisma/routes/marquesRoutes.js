@@ -8,6 +8,7 @@ import {
   getMarques,
   getMarquesSelect,
   getMarquesWithCount,
+  getComparatifMarques,
   getStatsEquipesEtats,
   getMaterielsByLocal,
   getMarqueById,
@@ -34,6 +35,7 @@ const canWrite = requirePermission(PERMISSIONS.STOCKS_WRITE);
 router.get('/', canRead, getMarques);
 router.get('/select', canRead, getMarquesSelect);
 router.get('/with-count', canRead, getMarquesWithCount);
+router.get('/comparatif', canRead, getComparatifMarques);
 router.get('/stats-equipes-etats', canRead, getStatsEquipesEtats);
 router.get('/materiels-by-local', canRead, getMaterielsByLocal);
 router.get('/:id_marque', canRead, getMarqueById);

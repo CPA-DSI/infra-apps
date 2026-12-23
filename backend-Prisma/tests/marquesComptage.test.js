@@ -68,3 +68,45 @@ describe('comptage des PC par marque', () => {
         expect(res.body).toEqual([]);
     });
 });
+
+// GET /api/marques/comparatif : âge et PC en mauvais état ou HS, par marque
+// (cartes du Dashboard Marques).
+describe('comparatif par marque', () => {
+    let admin;
+
+    beforeEach(async () => {
+        await resetDatabase();
+        admin = await createUser({ idN: 1, role: 'IT_ADMIN' });
+    });
+
+    it('calcule les chiffres de chaque marque et du parc', async () => {
+        const [dell, hp] = await Promise.all(
+            ['Dell', 'HP'].map(nom => prisma.marques.create({ data: { nom_marque: nom } })),
+        );
+        const poste = async (marque, data) => {
+            const m = await createMateriel();
+            return prisma.materiels.update({ where: { id_materiels: m.id_materiels }, data: { id_marque: marque?.id_marque ?? null, ...data } });
+        };
+        const ilYa = (ans) => new Date(Date.now() - ans * 365.25 * 24 * 3600 * 1000);
+
+        await poste(dell, { date_pc: ilYa(1.05), etat_pc: 'Bon' });
+        await poste(dell, { date_pc: ilYa(3.05), etat_pc: 'Très Bon' });
+        await poste(hp, { date_pc: ilYa(6.05), etat_pc: 'HS' });
+        await poste(hp, { date_pc: null, etat_pc: 'Mauvais' });
+        await poste(null, { etat_pc: 'Bon' }); // sans marque : parc seulement
+        await poste(dell, { date_suppression: new Date() }); // supprimé : ignoré
+
+        const res = await as(admin).get('/api/marques/comparatif').expect(200);
+        expect(res.body.marques).toEqual([
+            { id_marque: dell.id_marque, nom_marque: 'Dell', nombre: 2, age_moyen: 2, avec_date: 2, en_panne: 0, en_panne_pct: 0 },
+            { id_marque: hp.id_marque, nom_marque: 'HP', nombre: 2, age_moyen: 6, avec_date: 1, en_panne: 2, en_panne_pct: 100 },
+        ]);
+        expect(res.body.parc).toMatchObject({ nombre: 5, en_panne: 2, en_panne_pct: 40 });
+    });
+
+    it('aucun PC : listes vides', async () => {
+        const res = await as(admin).get('/api/marques/comparatif').expect(200);
+        expect(res.body.marques).toEqual([]);
+        expect(res.body.parc.nombre).toBe(0);
+    });
+});
