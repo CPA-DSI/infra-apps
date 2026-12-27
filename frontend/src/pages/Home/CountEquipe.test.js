@@ -1,10 +1,17 @@
 import React from 'react';
-import { render, screen, fireEvent, within } from '@testing-library/react';
-import CountEquipe, { totauxParLocal, poleDe, estStock } from './CountEquipe';
-import { fetchCountEquipe } from '../../services/api';
+import { render, screen, fireEvent, within, act } from '@testing-library/react';
+import CountEquipe, { totauxParLocal, poleDe, estStock, pcsDeLaSelection } from './CountEquipe';
+import { fetchCountEquipe, fetchAllMateriels } from '../../services/api';
 
-vi.mock('react-apexcharts', () => ({ default: () => null }));
-vi.mock('../../services/api', () => ({ fetchCountEquipe: vi.fn() }));
+// Le graphique est remplacé par un relevé de ses options, pour simuler un clic sur une barre
+const graphique = vi.hoisted(() => ({ options: null }));
+vi.mock('react-apexcharts', () => ({
+  default: (props) => {
+    graphique.options = props.options;
+    return null;
+  },
+}));
+vi.mock('../../services/api', () => ({ fetchCountEquipe: vi.fn(), fetchAllMateriels: vi.fn() }));
 
 // L'API renvoie nombre_equipe en texte (COUNT(*) en BigInt)
 const ligne = (equipe, nom_local, n) => ({ equipe, nom_local, nombre_equipe: String(n) });
@@ -114,5 +121,99 @@ describe('CountEquipe', () => {
     render(<CountEquipe />);
     expect(await screen.findByText('Aucune donnée à afficher')).toBeInTheDocument();
     expect(screen.queryByRole('list', { name: 'Ordinateurs par local' })).not.toBeInTheDocument();
+  });
+});
+
+// --- Liste des PC de la barre ou de la ligne cliquée ---
+const pc = (id, code_pc, equipe, nom_local, autres = {}) => ({
+  id_materiels: id, code_pc, equipe, nom_local, utilisateur: `Util ${id}`, nom_marque: 'DELL', etat_pc: 'Bon', est_vide: false, ...autres,
+});
+
+const LIGNES = [
+  { equipe: 'AUDIT CPA', nom_local: 'MATURA', nombre_equipe: 2 },
+  { equipe: 'AUDIT CPA', nom_local: 'ANTSIRABE', nombre_equipe: 1 },
+  { equipe: 'OPTIQUE / Sata', nom_local: 'BNI', nombre_equipe: 1 },
+  { equipe: 'OPTIQUE / Mirado', nom_local: 'BNI', nombre_equipe: 1 },
+  { equipe: 'Stock', nom_local: 'RESERVE', nombre_equipe: 1 },
+  { equipe: 'Non assignée', nom_local: 'Lieu inconnu', nombre_equipe: 1 },
+];
+const PCS = [
+  pc(1, 'PC-10', 'AUDIT CPA', 'MATURA'),
+  pc(2, 'PC-2', 'AUDIT CPA', 'MATURA'),
+  pc(3, 'PC-3', 'AUDIT CPA', 'ANTSIRABE'),
+  pc(4, 'PC-4', 'OPTIQUE / Sata', 'BNI'),
+  pc(5, 'PC-5', 'OPTIQUE / Mirado', 'BNI'),
+  pc(6, 'PC-6', 'Stock', 'RESERVE'),
+  pc(7, 'PC-7', null, 'Non assigné'),
+  pc(8, 'PC-8', 'AUDIT CPA', 'MATURA', { est_vide: true }),
+];
+const codes = (liste) => liste.map((p) => p.code_pc);
+
+describe('pcsDeLaSelection', () => {
+  test('une équipe : tous ses locaux, triés par code, sans les fiches « Sans poste »', () => {
+    expect(codes(pcsDeLaSelection(PCS, LIGNES, { type: 'equipe', nom: 'AUDIT CPA' }))).toEqual(['PC-2', 'PC-3', 'PC-10']);
+  });
+
+  test('une ligne du tableau : l\'équipe dans ce local seulement', () => {
+    expect(codes(pcsDeLaSelection(PCS, LIGNES, { type: 'ligne', equipe: 'AUDIT CPA', local: 'ANTSIRABE' }))).toEqual(['PC-3']);
+  });
+
+  test('un service réunit ses équipes ; le Stock et « autres » à part', () => {
+    expect(codes(pcsDeLaSelection(PCS, LIGNES, { type: 'pole', nom: 'OPTIQUE' }))).toEqual(['PC-4', 'PC-5']);
+    expect(codes(pcsDeLaSelection(PCS, LIGNES, { type: 'stock' }))).toEqual(['PC-6']);
+    expect(codes(pcsDeLaSelection(PCS, LIGNES, { type: 'autres', mode: 'equipe', noms: ['OPTIQUE / Mirado', 'Non assignée'] })))
+      .toEqual(['PC-5', 'PC-7']);
+  });
+
+  test('suit les lignes affichées : un local filtré retire les autres PC', () => {
+    const bni = LIGNES.filter((l) => l.nom_local === 'MATURA');
+    expect(codes(pcsDeLaSelection(PCS, bni, { type: 'equipe', nom: 'AUDIT CPA' }))).toEqual(['PC-2', 'PC-10']);
+    expect(pcsDeLaSelection(PCS, LIGNES, null)).toEqual([]);
+  });
+});
+
+describe('CountEquipe : la carte de droite devient la liste des PC', () => {
+  beforeEach(() => {
+    graphique.options = null;
+    fetchCountEquipe.mockResolvedValue(LIGNES.map((l) => ({ ...l, nombre_equipe: String(l.nombre_equipe) })));
+    fetchAllMateriels.mockResolvedValue(PCS);
+  });
+
+  test('un clic sur une barre remplace le classement, « Retour au classement » le remet', async () => {
+    render(<CountEquipe />);
+    await screen.findByRole('list', { name: 'Ordinateurs par local' });
+
+    act(() => graphique.options.chart.events.dataPointSelection(null, null, { dataPointIndex: 0 }));
+    const panneau = await screen.findByRole('region', { name: 'PC de AUDIT CPA' });
+    expect(await within(panneau).findByRole('heading', { name: 'AUDIT CPA · 3 PC' })).toBeInTheDocument();
+    expect(fetchAllMateriels).toHaveBeenCalledTimes(1);
+
+    // Filtre par local dans la liste
+    fireEvent.click(within(panneau).getByRole('button', { name: 'ANTSIRABE · 1' }));
+    expect(within(panneau).getAllByRole('row')).toHaveLength(2);
+    expect(within(panneau).getByRole('cell', { name: 'PC-3' })).toBeInTheDocument();
+
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Retour au classement' }));
+    expect(screen.queryByRole('region', { name: 'PC de AUDIT CPA' })).not.toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: /Ordinateurs/ })).toBeInTheDocument();
+  });
+
+  test('le nom d\'équipe du tableau ouvre l\'équipe dans ce local', async () => {
+    render(<CountEquipe />);
+    await screen.findByRole('list', { name: 'Ordinateurs par local' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'OPTIQUE / Sata' }));
+    const panneau = await screen.findByRole('region', { name: 'PC de OPTIQUE / Sata · BNI' });
+    expect(await within(panneau).findByRole('cell', { name: 'PC-4' })).toBeInTheDocument();
+    expect(within(panneau).getAllByRole('row')).toHaveLength(2);
+  });
+
+  test('le menu ouvre une barre au clavier, par exemple le Stock', async () => {
+    render(<CountEquipe />);
+    const menu = await screen.findByRole('combobox', { name: /ou choisissez/ });
+
+    fireEvent.change(menu, { target: { value: 'stock' } });
+    const panneau = await screen.findByRole('region', { name: 'PC de Stock (non affecté)' });
+    expect(await within(panneau).findByRole('cell', { name: 'PC-6' })).toBeInTheDocument();
   });
 });

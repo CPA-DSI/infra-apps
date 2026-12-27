@@ -335,6 +335,141 @@
   border: 1px solid var(--dash-border);
 }
 
+/* Carte de droite : liste des PC de la barre ou de la ligne cliquée */
+.count-equipe-table-card.has-pcs {
+  border-color: var(--color-secondary, #8b5cf6);
+}
+
+.count-equipe-choix {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin: 0 0 8px;
+  font-size: 0.8125rem;
+  color: var(--dash-text-sub);
+}
+
+.count-equipe-choix-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.count-equipe-choix-select {
+  min-height: 36px;
+  max-width: 240px;
+  padding: 4px 8px;
+  border: 1px solid var(--dash-border);
+  border-radius: var(--radius-md);
+  background: var(--dash-bg);
+  color: var(--dash-text);
+  font: inherit;
+}
+
+.count-equipe-chart-card .apexcharts-bar-area {
+  cursor: pointer;
+}
+
+.count-equipe-ligne-btn {
+  padding: 4px 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.count-equipe-ligne-btn:hover,
+.count-equipe-ligne-btn:focus-visible {
+  text-decoration: underline;
+}
+
+.count-equipe-pcs {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.count-equipe-pcs-entete {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.count-equipe-pcs-retour {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid var(--dash-border);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--dash-text);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.count-equipe-pcs-retour:hover {
+  border-color: var(--color-secondary, #8b5cf6);
+}
+
+.count-equipe-pcs-titre {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--dash-text);
+}
+
+.count-equipe-pcs-filtres {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.count-equipe-pcs-etat {
+  margin: 0;
+  padding: 16px 0;
+  color: var(--dash-text-sub);
+}
+
+.count-equipe-pcs-cadre {
+  max-height: 460px;
+  overflow: auto;
+}
+
+.count-equipe-pcs-tableau {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+}
+
+.count-equipe-pcs-tableau th {
+  position: sticky;
+  top: 0;
+  padding: 8px 6px;
+  background: var(--dash-surface);
+  border-bottom: 1px solid var(--dash-border);
+  color: var(--dash-text-sub);
+  font-weight: 600;
+  text-align: left;
+}
+
+.count-equipe-pcs-tableau td {
+  padding: 8px 6px;
+  border-bottom: 1px solid var(--dash-border);
+  color: var(--dash-text);
+}
+
 /* Menu d'export du graphique (Download SVG/PNG/CSV) : le texte hérite du
    color clair de .count-equipe alors que le fond du menu ApexCharts est
    blanc par défaut, d'où le texte illisible. On thème le menu en sombre. */
