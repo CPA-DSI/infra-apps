@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import Chart from 'react-apexcharts';
-import { FaDesktop, FaRedo, FaChartPie, FaChartBar, FaTrophy, FaExclamationTriangle } from 'react-icons/fa';
+import { FaDesktop, FaRedo, FaChartPie, FaChartBar, FaTrophy, FaExclamationTriangle, FaTimes } from 'react-icons/fa';
 import { fetchEcranStats } from '../../services/api';
 import { getEcranTheme, ecranChartConfig, ecranLabels } from './DashboardEcranTheme';
 import './DashboardEcran.css';
@@ -23,6 +23,86 @@ const grouperParMarque = (rows) => {
         m.total += 1;
     });
     return Object.values(parMarque).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, 'fr'));
+};
+
+// Statut d'un écran ; inconnu = affecté, valeur par défaut du schéma
+const statutDe = (statut) => (STATUTS.includes(statut) ? statut : 'AFFECTE');
+
+/** Écrans d'une ligne du graphique (une marque, ou « N autres ») triés par code, filtrés par statut sauf 'TOUS'. */
+export const ecransDeLaLigne = (rows, ligne, statut = 'TOUS') => {
+    const noms = new Set(ligne?.noms || []);
+    return (rows || [])
+        .filter(r => noms.has(r.ecran) && (statut === 'TOUS' || statutDe(r.statut) === statut))
+        .sort((a, b) => (a.code_ecran || '').localeCompare(b.code_ecran || '', 'fr', { numeric: true }));
+};
+
+// Panneau à droite du graphique : les écrans de la ligne cliquée (même principe que Dashboard Marques)
+const PanneauEcrans = ({ ligne, rows, statut, onStatut, onFermer }) => {
+    const tous = ecransDeLaLigne(rows, ligne);
+    const ecrans = statut === 'TOUS' ? tous : tous.filter(r => statutDe(r.statut) === statut);
+    const filtres = [
+        { cle: 'TOUS', label: 'Tous', n: tous.length },
+        ...STATUTS.map(s => ({ cle: s, label: labels.statuts[s], n: tous.filter(r => statutDe(r.statut) === s).length })),
+    ];
+    return (
+        <section className="ecran-panneau" aria-label={`Écrans de ${ligne.name}`}>
+            <div className="ecran-panneau-entete">
+                <h4 className="ecran-panneau-titre">{ligne.name} · {tous.length} écran{tous.length > 1 ? 's' : ''}</h4>
+                <button type="button" className="ecran-fermer" onClick={onFermer} aria-label="Fermer la liste des écrans">
+                    <FaTimes aria-hidden="true" />
+                </button>
+            </div>
+            <div className="ecran-filtres" role="group" aria-label="Filtrer par statut">
+                {filtres.map(f => (
+                    <button
+                        key={f.cle}
+                        type="button"
+                        className={`ecran-filtre ecran-filtre--${f.cle.toLowerCase()}${statut === f.cle ? ' is-actif' : ''}`}
+                        onClick={() => onStatut(f.cle)}
+                        aria-pressed={statut === f.cle}
+                    >
+                        {f.label} · {f.n}
+                    </button>
+                ))}
+            </div>
+            {ecrans.length === 0 ? (
+                <p className="ecran-panneau-vide">Aucun écran avec ce statut.</p>
+            ) : (
+                <div className="ecran-tableau-cadre">
+                    <table className="ecran-tableau">
+                        <thead>
+                            <tr>
+                                <th scope="col">Code écran</th>
+                                {ligne.noms.length > 1 && <th scope="col">Marque</th>}
+                                <th scope="col">Statut</th>
+                                <th scope="col">PC lié</th>
+                                <th scope="col">Utilisateur</th>
+                                <th scope="col">Équipe</th>
+                                <th scope="col">Local</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {ecrans.map(e => (
+                                <tr key={e.id_ecran ?? e.code_ecran}>
+                                    <td>{e.code_ecran || '—'}</td>
+                                    {ligne.noms.length > 1 && <td>{e.ecran}</td>}
+                                    <td>
+                                        <span className={`ecran-statut ecran-statut--${statutDe(e.statut).toLowerCase()}`}>
+                                            {labels.statuts[statutDe(e.statut)]}
+                                        </span>
+                                    </td>
+                                    <td>{e.code_pc || '—'}</td>
+                                    <td>{e.utilisateur || '—'}</td>
+                                    <td>{e.equipe || '—'}</td>
+                                    <td>{e.nom_local || '—'}</td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+            )}
+        </section>
+    );
 };
 
 // « +5 devant HP », ou égalité quand l'écart est de 0 à 2 écrans
@@ -55,6 +135,10 @@ const EcranChart = () => {
     const ecranTheme = useMemo(getEcranTheme, []);
     const statutColors = useMemo(() => [ecranTheme.primary, ecranTheme.success, ecranTheme.warning], [ecranTheme]);
     const [marques, setMarques] = useState([]);
+    const [rows, setRows] = useState([]);
+    // Ligne du graphique choisie (par son nom) et filtre de statut du panneau
+    const [choix, setChoix] = useState(null);
+    const [filtreStatut, setFiltreStatut] = useState('TOUS');
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
     const [hoveredBrand, setHoveredBrand] = useState(null);
@@ -65,7 +149,8 @@ const EcranChart = () => {
     const fetchData = useCallback(async () => {
         try {
             const data = await fetchEcranStats();
-            setMarques(grouperParMarque(data));
+            setRows(data || []);
+            setMarques(grouperParMarque(data || []));
             setLoading(false);
             setAnimated(true);
         } catch (err) {
@@ -106,25 +191,40 @@ const EcranChart = () => {
         };
     }, [marques]);
 
+    // Un clic sur la ligne déjà ouverte referme le panneau, comme dans Dashboard Marques
+    const choisir = useCallback((nom) => {
+        setChoix(c => (c === nom ? null : nom));
+        setFiltreStatut('TOUS');
+    }, []);
+
     // Barres empilées : les N premières marques, le reste regroupé sur une ligne « Autres »
     const barChart = useMemo(() => {
-        const visibles = toutesMarques ? marques : marques.slice(0, BARRES_PAR_DEFAUT);
+        const visibles = (toutesMarques ? marques : marques.slice(0, BARRES_PAR_DEFAUT)).map(m => ({ ...m, noms: [m.name] }));
         const reste = toutesMarques ? [] : marques.slice(BARRES_PAR_DEFAUT);
         const lignes = reste.length > 0
             ? [...visibles, STATUTS.reduce(
                 (acc, s) => ({ ...acc, [s]: reste.reduce((n, m) => n + m[s], 0) }),
-                { name: `${reste.length} autres`, total: reste.reduce((n, m) => n + m.total, 0) }
+                { name: `${reste.length} autres`, total: reste.reduce((n, m) => n + m.total, 0), noms: reste.map(m => m.name) }
             )]
             : visibles;
 
         return {
+            lignes,
             height: Math.max(220, lignes.length * 34 + 70),
             series: STATUTS.map(s => ({ name: labels.statuts[s], data: lignes.map(l => l[s]) })),
             options: {
                 chart: {
                     type: 'bar', stacked: true, fontFamily: FONT, toolbar: { show: false }, zoom: { enabled: false },
                     animations: { enabled: true, easing: 'easeinout', speed: 600 },
+                    events: {
+                        dataPointSelection: (event, ctx, { dataPointIndex }) => {
+                            const ligne = lignes[dataPointIndex];
+                            if (ligne) choisir(ligne.name);
+                        },
+                    },
                 },
+                // La ligne choisie est signalée par le panneau, pas par un assombrissement qui resterait après fermeture
+                states: { active: { filter: { type: 'none' } } },
                 plotOptions: {
                     bar: {
                         horizontal: true, barHeight: '62%', borderRadius: 3, borderRadiusApplication: 'end', borderRadiusWhenStacked: 'last',
@@ -158,7 +258,10 @@ const EcranChart = () => {
             },
             nbAutres: marques.length - visibles.length,
         };
-    }, [marques, toutesMarques, ecranTheme, statutColors]);
+    }, [marques, toutesMarques, ecranTheme, statutColors, choisir]);
+
+    // « Voir toutes les marques » peut faire disparaître la ligne « N autres » choisie
+    const ligneChoisie = barChart.lignes.find(l => l.name === choix) || null;
 
     // Anneau : top 6 + « Autres »
     const donutItems = useMemo(() => {
@@ -338,26 +441,53 @@ const EcranChart = () => {
             )}
 
             {chartType === 'bar' ? (
-                <>
-                    <div
-                        className="ecran-chart-wrapper"
-                        role="img"
-                        aria-label={`Graphique en barres des écrans par marque et par statut`}
-                    >
-                        <Chart
-                            key={toutesMarques ? 'toutes' : 'top'}
-                            options={barChart.options}
-                            series={barChart.series}
-                            type="bar"
-                            height={barChart.height}
-                        />
+                <div className={`ecran-corps${ligneChoisie ? ' has-panneau' : ''}`}>
+                    <div className="ecran-corps-graphique">
+                        <div className="ecran-choix">
+                            <span className="ecran-astuce">Cliquez sur une barre pour voir ses écrans</span>
+                            <label className="ecran-choix-label">
+                                ou choisissez
+                                <select
+                                    className="ecran-choix-select"
+                                    value={ligneChoisie ? ligneChoisie.name : ''}
+                                    onChange={(e) => { setChoix(e.target.value || null); setFiltreStatut('TOUS'); }}
+                                >
+                                    <option value="">Une marque…</option>
+                                    {barChart.lignes.map(l => (
+                                        <option key={l.name} value={l.name}>{l.name} ({l.total})</option>
+                                    ))}
+                                </select>
+                            </label>
+                        </div>
+                        <div
+                            className="ecran-chart-wrapper ecran-chart-wrapper--cliquable"
+                            role="img"
+                            aria-label={`Graphique en barres des écrans par marque et par statut`}
+                        >
+                            <Chart
+                                key={toutesMarques ? 'toutes' : 'top'}
+                                options={barChart.options}
+                                series={barChart.series}
+                                type="bar"
+                                height={barChart.height}
+                            />
+                        </div>
+                        {marques.length > BARRES_PAR_DEFAUT && (
+                            <button type="button" className="ecran-more-btn" onClick={() => setToutesMarques(v => !v)}>
+                                {toutesMarques ? labels.showTop : `${labels.showAll} (${marques.length})`}
+                            </button>
+                        )}
                     </div>
-                    {marques.length > BARRES_PAR_DEFAUT && (
-                        <button type="button" className="ecran-more-btn" onClick={() => setToutesMarques(v => !v)}>
-                            {toutesMarques ? labels.showTop : `${labels.showAll} (${marques.length})`}
-                        </button>
+                    {ligneChoisie && (
+                        <PanneauEcrans
+                            ligne={ligneChoisie}
+                            rows={rows}
+                            statut={filtreStatut}
+                            onStatut={setFiltreStatut}
+                            onFermer={() => setChoix(null)}
+                        />
                     )}
-                </>
+                </div>
             ) : (
                 <div className="ecran-donut-layout">
                     <div

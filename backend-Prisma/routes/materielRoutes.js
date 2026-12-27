@@ -64,8 +64,8 @@ router.get('/', async (req, res) => {
 
 // Nouvelle route : GET /api/materiels/stats-ecrans
 // Lit la table ecrans (écrans affectés, en stock ou en réparation ; les écrans
-// réformés sont exclus). Format inchangé pour DashboardEcran : une ligne par
-// écran avec son modèle dans `ecran`, plus son statut.
+// réformés sont exclus). Une ligne par écran : son modèle dans `ecran`, son
+// statut, et pour la liste du Dashboard Écrans son code et le PC qui l'accueille.
 router.get('/stats-ecrans', async (req, res) => {
     try {
         const ecrans = await prisma.ecran.findMany({
@@ -73,12 +73,27 @@ router.get('/stats-ecrans', async (req, res) => {
                 modele: { not: null },
                 statut: { not: 'REFORME' },
             }, filtreEcrans(req.societe)),
-            select: { modele: true, statut: true },
+            select: {
+                id_ecran: true,
+                code_ecran: true,
+                modele: true,
+                statut: true,
+                materiel: {
+                    select: { code_pc: true, utilisateur: true, equipe: true, local: { select: { nom_local: true } } },
+                },
+            },
+            orderBy: { code_ecran: 'asc' },
         });
 
         const formattedData = ecrans.map(item => ({
+            id_ecran: item.id_ecran,
+            code_ecran: item.code_ecran,
             ecran: item.modele,
             statut: item.statut,
+            code_pc: item.materiel?.code_pc || null,
+            utilisateur: item.materiel?.utilisateur || null,
+            equipe: item.materiel?.equipe || null,
+            nom_local: item.materiel?.local?.nom_local || null,
             nombre_total_lignes: ecrans.length
         }));
 
