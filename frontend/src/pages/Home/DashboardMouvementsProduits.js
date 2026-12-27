@@ -10,7 +10,7 @@ import { fetchStatsMouvementsProduits, fetchHistoriqueProduit, fetchAnneesDispon
 import { cssVar } from '../../styles/cssVar';
 import {
   TYPES_MOUVEMENT, TOUS_ACTIFS, MOIS_COURTS, fmt, classerProduits, filtrerMouvements,
-  seriesMensuelles, anneesEntre, volumeActif,
+  seriesMensuelles, anneesEntre, volumeActif, uniteProduit, libelleUnite,
 } from '../HistoriqueArrivees/mouvementsProduits';
 import MouvementsProduitTable from '../HistoriqueArrivees/MouvementsProduitTable';
 import './DashboardMouvementsProduits.css';
@@ -25,10 +25,15 @@ const COULEURS = {
   entrees: cssVar('--color-primary-light'),
   ajustements: cssVar('--color-sky-light'),
   sorties: cssVar('--color-rose'),
+  corrections: cssVar('--dash-text-sub'),
 };
 
-const DashboardMouvementsProduits = () => {
-  const [annee, setAnnee] = useState(ANNEE_COURANTE);
+// annee / onAnneeChange (facultatifs) : année choisie par le parent, pour la
+// partager avec d'autres tableaux ; sans eux, le tableau garde sa propre année.
+const DashboardMouvementsProduits = ({ annee: anneeParent, onAnneeChange } = {}) => {
+  const [anneeInterne, setAnneeInterne] = useState(ANNEE_COURANTE);
+  const annee = anneeParent ?? anneeInterne;
+  const setAnnee = onAnneeChange ?? setAnneeInterne;
   const [annees, setAnnees] = useState([ANNEE_COURANTE]);
   const [stats, setStats] = useState(null);
   const [erreur, setErreur] = useState(null);
@@ -78,6 +83,12 @@ const DashboardMouvementsProduits = () => {
     return Object.values(suivant).some(Boolean) ? suivant : prev;
   });
 
+  const unite = uniteProduit(choisi?.nom_produit);
+  // « 220 pièces », « −900 m » : unité en petit après la valeur
+  const avecUnite = (texte, quantite) => (
+    <>{texte}<span className="dmp-kpi-unite">{'\u00a0'}{libelleUnite(unite, quantite)}</span></>
+  );
+
   const series = useMemo(
     () => (choisi ? seriesMensuelles(choisi.mois, actifs, { miroir: true }) : []),
     [choisi, actifs],
@@ -94,8 +105,8 @@ const DashboardMouvementsProduits = () => {
     xaxis: { categories: MOIS_COURTS, labels: { style: { colors: cssVar('--dash-text-sub') } }, axisBorder: { show: false }, axisTicks: { show: false } },
     yaxis: { labels: { formatter: v => fmt(Math.abs(Math.round(v))), style: { colors: cssVar('--dash-text-sub') } } },
     annotations: { yaxis: [{ y: 0, borderColor: cssVar('--dash-text-sub'), strokeDashArray: 0 }] },
-    tooltip: { theme: 'dark', shared: true, intersect: false, y: { formatter: v => `${fmt(Math.abs(v))} unité(s)` } },
-  }), [series]);
+    tooltip: { theme: 'dark', shared: true, intersect: false, y: { formatter: v => `${fmt(Math.abs(v))} ${libelleUnite(unite, v)}` } },
+  }), [series, unite]);
 
   // Historique encore celui d'un autre produit / d'une autre année : pas affiché
   const historiqueAJour = historique?.produit?.id_produit === idProduit && historique?.annee === annee;
@@ -114,12 +125,13 @@ const DashboardMouvementsProduits = () => {
         <section className="dmp-panel dmp-classement" aria-label="Produits les plus mouvementés">
           <div className="dmp-panel-head">
             <h3 className="dmp-panel-title">Produits les plus mouvementés</h3>
-            <span className="dmp-panel-sub">unités · {annee}</span>
+            <span className="dmp-panel-sub">en mètres ou en pièces · {annee}</span>
           </div>
           <ul className="dmp-liste">
             {classement.map(p => {
               const actif = p.id_produit === choisi.id_produit;
               const entrees = (p.totaux.entrees || 0) + (p.totaux.ajustements || 0);
+              const corrections = p.totaux.corrections || 0;
               return (
                 <li key={p.id_produit}>
                   <button
@@ -130,7 +142,10 @@ const DashboardMouvementsProduits = () => {
                   >
                     <span className="dmp-produit-ligne">
                       <span className="dmp-produit-nom">{p.nom_produit}</span>
-                      <span className="dmp-produit-resume">+{fmt(entrees)} / −{fmt(p.totaux.sorties)}</span>
+                      <span className="dmp-produit-resume">
+                        {fmt(entrees)} / −{fmt(p.totaux.sorties)} {libelleUnite(uniteProduit(p.nom_produit))}
+                        {corrections > 0 && <span className="dmp-produit-correction" title="Corrections de stock"> · corr. −{fmt(corrections)}</span>}
+                      </span>
                     </span>
                     <span className="dmp-barre" aria-hidden="true">
                       {TYPES_MOUVEMENT.filter(t => actifs[t.categorie]).map(t => (
@@ -158,18 +173,22 @@ const DashboardMouvementsProduits = () => {
               {TYPES_MOUVEMENT.map(t => (
                 <div key={t.categorie} className={`dmp-kpi dmp-kpi-${t.categorie}`}>
                   <span className="dmp-kpi-label">{t.pluriel}</span>
-                  <span className="dmp-kpi-valeur">{t.sens < 0 ? '−' : '+'}{fmt(choisi.totaux[t.categorie])}</span>
+                  <span className="dmp-kpi-valeur">{avecUnite(`${t.sens < 0 ? '−' : ''}${fmt(choisi.totaux[t.categorie])}`, choisi.totaux[t.categorie])}</span>
                 </div>
               ))}
+              <div className="dmp-kpi" title="Stock actuel moins tous les mouvements depuis le 1er janvier">
+                <span className="dmp-kpi-label">Stock au 1er janv.</span>
+                <span className="dmp-kpi-valeur">{historiqueAJour && Number.isFinite(historique.stock_debut) ? avecUnite(fmt(historique.stock_debut), historique.stock_debut) : '…'}</span>
+              </div>
               <div className="dmp-kpi">
                 <span className="dmp-kpi-label">Stock actuel</span>
-                <span className="dmp-kpi-valeur">{fmt(choisi.quantite_en_stock)}</span>
+                <span className="dmp-kpi-valeur">{avecUnite(fmt(choisi.quantite_en_stock), choisi.quantite_en_stock)}</span>
               </div>
             </div>
           </div>
 
           <div className="dmp-chart">
-            <p className="dmp-chart-legende">Entrées au-dessus de l'axe, sorties en dessous</p>
+            <p className="dmp-chart-legende">Entrées au-dessus de l'axe, sorties et corrections de stock en dessous</p>
             {volumeActif(choisi.totaux, actifs) > 0 && (
               <Chart key={`${choisi.id_produit}-${annee}`} options={options} series={series} type="bar" height={260} />
             )}
@@ -185,6 +204,7 @@ const DashboardMouvementsProduits = () => {
             ) : (
               <MouvementsProduitTable
                 theme="sombre"
+                unite={unite}
                 mouvements={mouvements.slice(0, NB_MOUVEMENTS)}
                 vide={historiqueAJour ? `Aucun mouvement de ces types en ${annee}.` : 'Chargement…'}
               />

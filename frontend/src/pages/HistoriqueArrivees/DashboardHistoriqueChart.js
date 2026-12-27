@@ -463,9 +463,13 @@ const MonthlyTable = ({ monthlyEntrees, monthlySorties, year, visibleRange }) =>
 };
 
 // ─── Composant principal ──────────────────────────────────────────────────────
-const DashboardHistoriqueChart = () => {
+// annee / onAnneeChange (facultatifs) : année choisie par le parent, pour la
+// partager avec d'autres tableaux ; sans eux, le tableau garde sa propre année.
+const DashboardHistoriqueChart = ({ annee, onAnneeChange } = {}) => {
   // ── États ─────────────────────────────────────────────────────────────────
-  const [year,       setYear]       = useState(CURRENT_YEAR);
+  const [yearInterne, setYearInterne] = useState(CURRENT_YEAR);
+  const year    = annee ?? yearInterne;
+  const setYear = onAnneeChange ?? setYearInterne;
   const [yearBounds, setYearBounds] = useState(DEFAULT_YEAR_BOUNDS);
   const [data,       setData]       = useState(null); // { entrees, sorties, ajustements, corrections, prevEntrees, prevSorties, stockDebut }
   const [chartType,  setChartType]  = useState('bar'); // 'bar' | 'line'

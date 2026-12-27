@@ -23,6 +23,13 @@ describe('mouvementsStatsService (unitaire)', () => {
         expect(categorieMouvement(null)).toBeNull();
     });
 
+    it('met les corrections de stock en sortie dans leur propre catégorie', () => {
+        expect(categorieMouvement('SORTIE', 'Correction de stock 22/12/2026')).toBe('corrections');
+        expect(categorieMouvement('SORTIE', 'Régularisation 22/12/2026')).toBe('sorties');
+        // en entrée, une correction reste une entrée ajustement
+        expect(categorieMouvement('ENTREE_QUANTITE', 'Correction de stock 22/12/2026')).toBe('ajustements');
+    });
+
     it('reconnaît les ajustements automatiques de l\'ancien outil', () => {
         expect(estAjustementAuto('Ajustement automatique')).toBe(true);
         expect(estAjustementAuto('  AJUSTEMENT AUTOMATIQUE (sorties > entrées)')).toBe(true);
@@ -88,11 +95,11 @@ describe('Routes stats des mouvements par produit', () => {
         const [ligne] = res.body.produits;
         expect(ligne).toMatchObject({
             id_produit: souris.id_produit, quantite_en_stock: 12, seuil_alerte: 3,
-            totaux: { entrees: 10, ajustements: 5, sorties: 3 },
+            totaux: { entrees: 10, ajustements: 5, sorties: 3, corrections: 0 },
         });
         expect(ligne.mois).toHaveLength(12);
-        expect(ligne.mois[0]).toEqual({ mois: 1, entrees: 10, ajustements: 0, sorties: 0 });
-        expect(ligne.mois[1]).toEqual({ mois: 2, entrees: 0, ajustements: 5, sorties: 3 });
+        expect(ligne.mois[0]).toEqual({ mois: 1, entrees: 10, ajustements: 0, sorties: 0, corrections: 0 });
+        expect(ligne.mois[1]).toEqual({ mois: 2, entrees: 0, ajustements: 5, sorties: 3, corrections: 0 });
     });
 
     it('GET /api/mouvements/produits/stats/:year refuse une année invalide et un rôle sans accès au stock', async () => {
@@ -111,12 +118,33 @@ describe('Routes stats des mouvements par produit', () => {
 
         expect(res.status).toBe(200);
         expect(res.body.produit).toMatchObject({ nom_produit: 'Souris', quantite_en_stock: 9 });
-        expect(res.body.totaux).toEqual({ entrees: 0, ajustements: 4, sorties: 3, solde: 1 });
+        expect(res.body.totaux).toEqual({ entrees: 0, ajustements: 4, sorties: 3, corrections: 0, solde: 1 });
+        // 9 aujourd'hui, +2 (sortie 2027), −4 (ajustement), +3 (sortie) : 10 au 1er janvier 2026
+        expect(res.body.stock_debut).toBe(10);
         expect(res.body.mois[1]).toMatchObject({ sorties: 3 });
         expect(res.body.mouvements).toEqual([
             expect.objectContaining({ date_mouvement: '2026-03-10', categorie: 'ajustements', quantite: 4, stock_apres: 11, local: 'Magasin' }),
             expect.objectContaining({ date_mouvement: '2026-02-03', categorie: 'sorties', quantite: 3, stock_apres: 7, local: 'Magasin', motif: 'Panne', nom_saisi_par: 'DSI' }),
         ]);
+    });
+
+    it('stats et historique par produit : les corrections de stock ne sont pas des sorties', async () => {
+        // Cas du câble réseau : 900 au 1er janvier, arrivées distribuées le jour même,
+        // puis l'inventaire en compte 0 → correction de −900
+        const cable = await createProduit({ nom: 'Câble réseau', quantite: 0 });
+        await mouvement(cable, 'ENTREE', 900, '2025-06-01');
+        await mouvement(cable, 'ENTREE', 600, '2026-03-04');
+        await mouvement(cable, 'SORTIE', 600, '2026-03-04', { id_local_source: magasin.id_local });
+        await mouvement(cable, 'SORTIE', 900, '2026-12-22', { motif: 'Correction de stock 22/12/2026', id_local_source: magasin.id_local });
+
+        const stats = await as(admin).get('/api/mouvements/produits/stats/2026');
+        expect(stats.body.produits[0].totaux).toEqual({ entrees: 600, ajustements: 0, sorties: 600, corrections: 900 });
+        expect(stats.body.produits[0].mois[11]).toMatchObject({ sorties: 0, corrections: 900 });
+
+        const res = await as(admin).get(`/api/mouvements/produit/${cable.id_produit}/historique?annee=2026`);
+        expect(res.body.totaux).toEqual({ entrees: 600, ajustements: 0, sorties: 600, corrections: 900, solde: -900 });
+        expect(res.body.stock_debut).toBe(900);
+        expect(res.body.mouvements[0]).toMatchObject({ categorie: 'corrections', quantite: 900, stock_apres: 0, local: 'Magasin' });
     });
 
     it('GET /api/mouvements/produit/:id/historique : 404 produit inconnu, 400 année invalide', async () => {

@@ -14,6 +14,7 @@
 .hpm-onglet-entrees.active { border-bottom-color: var(--color-primary-dark); }
 .hpm-onglet-ajustements.active { border-bottom-color: var(--color-sky); }
 .hpm-onglet-sorties.active { border-bottom-color: var(--color-rose); }
+.hpm-onglet-corrections.active { border-bottom-color: var(--color-text-muted); }
 .hpm-onglet:focus-visible, .hpm-annee select:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 .hpm-compte { font-size: 0.72rem; padding: 1px 8px; border-radius: 999px; background: var(--color-bg-alt); color: var(--color-text-secondary); }
 .hpm-onglet.active .hpm-compte { background: var(--color-primary-soft); color: var(--color-primary-fg); }
@@ -28,6 +29,7 @@
 .hpm-kpi { display: flex; flex-direction: column; padding: 10px 14px; border-radius: 12px; background: var(--color-bg-alt); }
 .hpm-kpi-label { font-size: 0.72rem; color: var(--color-text-sub); }
 .hpm-kpi-valeur { font-size: 1.3rem; font-weight: 700; color: var(--color-text-main); font-variant-numeric: tabular-nums; }
+.hpm-kpi-unite { font-size: 0.78rem; font-weight: 500; }
 .hpm-kpi-entrees { background: var(--color-primary-soft); }
 .hpm-kpi-entrees .hpm-kpi-valeur, .hpm-kpi-entrees .hpm-kpi-label { color: var(--color-primary-fg); }
 .hpm-kpi-ajustements { background: var(--color-sky-soft); }

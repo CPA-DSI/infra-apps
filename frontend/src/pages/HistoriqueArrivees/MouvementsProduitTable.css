@@ -11,6 +11,8 @@
     --mpt-ajustements-bg: var(--color-sky-soft);
     --mpt-sorties: var(--color-rose-fg);
     --mpt-sorties-bg: var(--color-rose-soft);
+    --mpt-corrections: var(--color-text-secondary);
+    --mpt-corrections-bg: var(--color-bg-alt);
 
     overflow-x: auto;
     border: 1px solid var(--mpt-line);
@@ -28,6 +30,8 @@
     --mpt-ajustements-bg: rgba(56, 189, 248, 0.15);
     --mpt-sorties: var(--color-rose-border);
     --mpt-sorties-bg: rgba(244, 63, 94, 0.18);
+    --mpt-corrections: var(--dash-text-sub);
+    --mpt-corrections-bg: rgba(148, 163, 184, 0.16);
 }
 
 .mpt-table {
@@ -68,6 +72,7 @@
 .mpt-qte-entrees { color: var(--mpt-entrees); }
 .mpt-qte-ajustements { color: var(--mpt-ajustements); }
 .mpt-qte-sorties { color: var(--mpt-sorties); }
+.mpt-qte-corrections { color: var(--mpt-corrections); }
 
 .mpt-badge {
     display: inline-block;
@@ -80,3 +85,4 @@
 .mpt-badge-entrees { background: var(--mpt-entrees-bg); color: var(--mpt-entrees); }
 .mpt-badge-ajustements { background: var(--mpt-ajustements-bg); color: var(--mpt-ajustements); }
 .mpt-badge-sorties { background: var(--mpt-sorties-bg); color: var(--mpt-sorties); }
+.mpt-badge-corrections { background: var(--mpt-corrections-bg); color: var(--mpt-corrections); }

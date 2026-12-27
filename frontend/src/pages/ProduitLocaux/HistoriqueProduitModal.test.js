@@ -20,6 +20,9 @@ const afficher = () => render(
   <HistoriqueProduitModal show onClose={vi.fn()} produit={{ id_produit: 7, nom_produit: 'Souris' }} />,
 );
 
+// Texte complet d'une valeur (chiffre + unité dans un <span>), espaces insécables compris
+const valeur = (selecteur, texte) => (_, el) => el.matches(selecteur) && el.textContent.replace(/\s+/g, ' ') === texte;
+
 const lignes = () => screen.getAllByRole('row').slice(1);
 
 beforeEach(() => {
@@ -42,9 +45,11 @@ describe('HistoriqueProduitModal', () => {
   test('affiche les totaux, le solde, le stock et les mouvements avec le stock après chacun', async () => {
     afficher();
 
-    expect(await screen.findByText('+40', { selector: '.hpm-kpi-valeur' })).toBeTruthy();
-    expect(screen.getByText('−29')).toBeTruthy();
-    expect(screen.getByText('+21')).toBeTruthy();
+    expect(await screen.findByText(valeur('.hpm-kpi-valeur', '40 pièces'))).toBeTruthy();
+    expect(screen.getByText(valeur('.hpm-kpi-valeur', '−29 pièces'))).toBeTruthy();
+    // Solde et stock actuel : 21 pièces, sans « + »
+    expect(screen.getAllByText(valeur('.hpm-kpi-valeur', '21 pièces'))).toHaveLength(2);
+    expect(screen.getByRole('columnheader', { name: 'Qté (pièces)' })).toBeTruthy();
     expect(fetchHistoriqueProduit).toHaveBeenCalledWith(7, ANNEE, expect.anything());
 
     expect(lignes()).toHaveLength(3);
@@ -57,13 +62,13 @@ describe('HistoriqueProduitModal', () => {
 
   test('les onglets filtrent la liste et affichent le nombre de mouvements', async () => {
     afficher();
-    await screen.findByText('+40', { selector: '.hpm-kpi-valeur' });
+    await screen.findByText(valeur('.hpm-kpi-valeur', '40 pièces'));
 
     expect(screen.getByRole('tab', { name: /Tous\s*3/ }).getAttribute('aria-selected')).toBe('true');
 
     fireEvent.click(screen.getByRole('tab', { name: /Entrées ajustement\s*1/ }));
     expect(lignes()).toHaveLength(1);
-    expect(within(lignes()[0]).getByText('+10')).toBeTruthy();
+    expect(within(lignes()[0]).getByText('10')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('tab', { name: /^Sorties/ }));
     expect(lignes()).toHaveLength(1);
@@ -72,7 +77,7 @@ describe('HistoriqueProduitModal', () => {
 
   test('changer d\'année recharge l\'historique', async () => {
     afficher();
-    await screen.findByText('+40', { selector: '.hpm-kpi-valeur' });
+    await screen.findByText(valeur('.hpm-kpi-valeur', '40 pièces'));
     await screen.findByRole('option', { name: String(ANNEE - 1) });
 
     fireEvent.change(screen.getByLabelText('Année'), { target: { value: String(ANNEE - 1) } });

@@ -1,19 +1,11 @@
 // backend-Prisma/services/mouvementsStatsService.js
 //
-// Statistiques des mouvements de stock par produit, en distinguant les trois
-// types : ENTREE (création / stock initial), ENTREE_QUANTITE (entrée
-// ajustement) et SORTIE.
+// Statistiques des mouvements de stock par produit, en distinguant : ENTREE
+// (création / stock initial), ENTREE_QUANTITE (entrée ajustement), SORTIE, et
+// les corrections de stock en sortie (SORTIE « Correction de stock… »), comptées
+// à part comme dans le bilan des arrivées : ce ne sont pas des distributions.
 
 import { sensMouvement } from './stockService.js';
-
-// Type de mouvement → clé des totaux. Un type inconnu n'est pas compté.
-export function categorieMouvement(typeMouvement) {
-    const type = typeMouvement ? String(typeMouvement).trim().toUpperCase() : '';
-    if (type === 'ENTREE') return 'entrees';
-    if (type === 'ENTREE_QUANTITE') return 'ajustements';
-    if (type === 'SORTIE') return 'sorties';
-    return null;
-}
 
 // Motif des ajustements créés par l'ancien outil quand les sorties d'un produit
 // dépassaient ses entrées (« Ajustement automatique », arrivés par l'import Excel).
@@ -34,7 +26,16 @@ export const estAjustement = (motif) => estAjustementAuto(motif) || estCorrectio
 // Préfixes de ces motifs, pour les filtres Prisma (startsWith, insensible à la casse)
 export const MOTIFS_AJUSTEMENT = [MOTIF_AJUSTEMENT_AUTO, MOTIF_CORRECTION_STOCK];
 
-const totauxVides = () => ({ entrees: 0, ajustements: 0, sorties: 0 });
+// Type de mouvement (et motif) → clé des totaux. Un type inconnu n'est pas compté.
+export function categorieMouvement(typeMouvement, motif) {
+    const type = typeMouvement ? String(typeMouvement).trim().toUpperCase() : '';
+    if (type === 'ENTREE') return 'entrees';
+    if (type === 'ENTREE_QUANTITE') return 'ajustements';
+    if (type === 'SORTIE') return estCorrectionStock(motif) ? 'corrections' : 'sorties';
+    return null;
+}
+
+const totauxVides = () => ({ entrees: 0, ajustements: 0, sorties: 0, corrections: 0 });
 const moisVides = () => Array.from({ length: 12 }, (_, i) => ({ mois: i + 1, ...totauxVides() }));
 
 /** Année "AAAA" entre 1900 et 2100, sinon null. */
@@ -55,7 +56,7 @@ const versDateIso = (date) => new Date(date).toISOString().slice(0, 10);
  * Ajoute un mouvement aux totaux et au mois correspondant.
  */
 function cumuler(cible, mouvement) {
-    const categorie = categorieMouvement(mouvement.type_mouvement);
+    const categorie = categorieMouvement(mouvement.type_mouvement, mouvement.motif);
     if (!categorie) return;
     const quantite = Number(mouvement.quantite) || 0;
     cible.totaux[categorie] += quantite;
@@ -84,7 +85,7 @@ export function agregerMouvementsParProduit(mouvements) {
         }
         cumuler(ligne, m);
     }
-    const volume = ({ totaux: t }) => t.entrees + t.ajustements + t.sorties;
+    const volume = ({ totaux: t }) => t.entrees + t.ajustements + t.sorties + t.corrections;
     return [...parProduit.values()]
         .sort((a, b) => (volume(b) - volume(a)) || a.nom_produit.localeCompare(b.nom_produit));
 }
@@ -113,7 +114,7 @@ export async function statsProduitsAnnee(prisma, annee) {
     const mouvements = await prisma.mouvement.findMany({
         where: { date_mouvement: bornesAnnee(annee) },
         select: {
-            id_produit: true, date_mouvement: true, type_mouvement: true, quantite: true,
+            id_produit: true, date_mouvement: true, type_mouvement: true, quantite: true, motif: true,
             produits: { select: { nom_produit: true, quantite_en_stock: true, seuil_alerte: true } },
         },
     });
@@ -144,12 +145,19 @@ export async function historiqueProduit(prisma, idProduit, annee) {
         },
     });
     const stockApres = calculerStockApres(tous, produit.quantite_en_stock);
+    const stockActuel = Number(produit.quantite_en_stock) || 0;
+    // Stock au 1er janvier : le stock actuel moins tout ce qui a bougé depuis
+    // (approximatif si le stock a été corrigé à la main sur la fiche produit)
+    const debutAnnee = bornesAnnee(annee).gte;
+    const stockDebut = tous
+        .filter(m => new Date(m.date_mouvement) >= debutAnnee)
+        .reduce((stock, m) => stock - sensMouvement(m.type_mouvement) * (Number(m.quantite) || 0), stockActuel);
 
     const cible = { totaux: totauxVides(), mois: moisVides() };
     const mouvements = [];
     for (const m of tous) {
         if (new Date(m.date_mouvement).getUTCFullYear() !== annee) continue;
-        const categorie = categorieMouvement(m.type_mouvement);
+        const categorie = categorieMouvement(m.type_mouvement, m.motif);
         if (!categorie) continue;
         cumuler(cible, m);
         mouvements.push({
@@ -160,18 +168,19 @@ export async function historiqueProduit(prisma, idProduit, annee) {
             quantite: Number(m.quantite) || 0,
             stock_apres: stockApres.get(m.id_mouvement),
             nom_utilisateur: m.nom_utilisateur || null,
-            local: (categorie === 'sorties' ? m.localSource : m.localDestination)?.nom_local ?? null,
+            local: (sensMouvement(m.type_mouvement) < 0 ? m.localSource : m.localDestination)?.nom_local ?? null,
             motif: m.motif || m.remarque || null,
             nom_saisi_par: m.nom_saisi_par || null,
         });
     }
     mouvements.reverse(); // du plus récent au plus ancien
 
-    const { entrees, ajustements, sorties } = cible.totaux;
+    const { entrees, ajustements, sorties, corrections } = cible.totaux;
     return {
         produit: { ...produit, quantite_en_stock: produit.quantite_en_stock ?? 0 },
         annee,
-        totaux: { ...cible.totaux, solde: entrees + ajustements - sorties },
+        stock_debut: stockDebut,
+        totaux: { ...cible.totaux, solde: entrees + ajustements - sorties - corrections },
         mois: cible.mois,
         mouvements,
     };

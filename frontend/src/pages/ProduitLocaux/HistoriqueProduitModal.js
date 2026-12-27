@@ -8,8 +8,8 @@ import AppModal from '../../components/AppModal/AppModal';
 import { fetchHistoriqueProduit, fetchAnneesDisponibles } from '../../services/api';
 import { cssVar } from '../../styles/cssVar';
 import {
-  TYPES_MOUVEMENT, TOUS_ACTIFS, MOIS_COURTS, fmt, filtrerMouvements, compterParCategorie,
-  seriesMensuelles, anneesEntre,
+  TYPES_MOUVEMENT, TOUS_ACTIFS, AUCUN_ACTIF, MOIS_COURTS, fmt, filtrerMouvements, compterParCategorie,
+  seriesMensuelles, anneesEntre, uniteProduit, libelleUnite,
 } from '../HistoriqueArrivees/mouvementsProduits';
 import MouvementsProduitTable from '../HistoriqueArrivees/MouvementsProduitTable';
 import './HistoriqueProduitModal.css';
@@ -26,9 +26,10 @@ const COULEURS = {
   entrees: cssVar('--color-primary-dark'),
   ajustements: cssVar('--color-sky'),
   sorties: cssVar('--color-rose'),
+  corrections: cssVar('--color-text-muted'),
 };
 
-const actifsPour = (onglet) => (onglet === 'tous' ? TOUS_ACTIFS : { entrees: false, ajustements: false, sorties: false, [onglet]: true });
+const actifsPour = (onglet) => (onglet === 'tous' ? TOUS_ACTIFS : { ...AUCUN_ACTIF, [onglet]: true });
 
 const HistoriqueProduitModal = ({ show, onClose, produit }) => {
   const [annee, setAnnee] = useState(ANNEE_COURANTE);
@@ -67,6 +68,7 @@ const HistoriqueProduitModal = ({ show, onClose, produit }) => {
   const compte = useMemo(() => compterParCategorie(data?.mouvements), [data]);
   const mouvements = useMemo(() => filtrerMouvements(data?.mouvements, actifs), [data, actifs]);
   const series = useMemo(() => seriesMensuelles(data?.mois, actifs), [data, actifs]);
+  const unite = uniteProduit(produit?.nom_produit);
 
   const options = useMemo(() => ({
     chart: { type: 'bar', toolbar: { show: false }, fontFamily: FONT, animations: { enabled: false } },
@@ -77,8 +79,8 @@ const HistoriqueProduitModal = ({ show, onClose, produit }) => {
     grid: { borderColor: cssVar('--color-border'), strokeDashArray: 3 },
     xaxis: { categories: MOIS_COURTS, axisTicks: { show: false } },
     yaxis: { labels: { formatter: v => fmt(Math.round(v)) } },
-    tooltip: { shared: true, intersect: false, y: { formatter: v => `${fmt(v)} unité(s)` } },
-  }), [series]);
+    tooltip: { shared: true, intersect: false, y: { formatter: v => `${fmt(v)} ${libelleUnite(unite, v)}` } },
+  }), [series, unite]);
 
   const totaux = data?.totaux;
   const aDesMouvements = (data?.mouvements?.length || 0) > 0;
@@ -128,16 +130,16 @@ const HistoriqueProduitModal = ({ show, onClose, produit }) => {
               {TYPES_MOUVEMENT.map(t => (
                 <div key={t.categorie} className={`hpm-kpi hpm-kpi-${t.categorie}`}>
                   <span className="hpm-kpi-label">{t.pluriel}</span>
-                  <span className="hpm-kpi-valeur">{t.sens < 0 ? '−' : '+'}{fmt(totaux[t.categorie])}</span>
+                  <span className="hpm-kpi-valeur">{t.sens < 0 ? '−' : ''}{fmt(totaux[t.categorie])}<span className="hpm-kpi-unite">{'\u00a0'}{libelleUnite(unite, totaux[t.categorie])}</span></span>
                 </div>
               ))}
               <div className="hpm-kpi">
                 <span className="hpm-kpi-label">Solde de l'année</span>
-                <span className="hpm-kpi-valeur">{totaux.solde > 0 ? '+' : totaux.solde < 0 ? '−' : ''}{fmt(Math.abs(totaux.solde))}</span>
+                <span className="hpm-kpi-valeur">{totaux.solde < 0 ? '−' : ''}{fmt(Math.abs(totaux.solde))}<span className="hpm-kpi-unite">{'\u00a0'}{libelleUnite(unite, totaux.solde)}</span></span>
               </div>
               <div className="hpm-kpi">
                 <span className="hpm-kpi-label">Stock actuel</span>
-                <span className="hpm-kpi-valeur">{fmt(data.produit.quantite_en_stock)}</span>
+                <span className="hpm-kpi-valeur">{fmt(data.produit.quantite_en_stock)}<span className="hpm-kpi-unite">{'\u00a0'}{libelleUnite(unite, data.produit.quantite_en_stock)}</span></span>
               </div>
             </div>
 
@@ -153,6 +155,7 @@ const HistoriqueProduitModal = ({ show, onClose, produit }) => {
               <MouvementsProduitTable
                 theme="clair"
                 afficherStock
+                unite={unite}
                 mouvements={mouvements}
                 vide="Aucun mouvement de ce type sur l'année."
               />

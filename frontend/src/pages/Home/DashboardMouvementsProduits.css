@@ -5,6 +5,7 @@
     --dmp-entrees: var(--color-primary-light);
     --dmp-ajustements: var(--color-sky-light);
     --dmp-sorties: var(--color-rose);
+    --dmp-corrections: var(--dash-text-sub);
     --dmp-surface: rgba(30, 41, 59, 0.55);
     --dmp-line: rgba(100, 116, 139, 0.22);
 
@@ -44,6 +45,9 @@
 .dmp-type.active .dmp-dot-entrees { background: var(--dmp-entrees); }
 .dmp-type.active .dmp-dot-ajustements { background: var(--dmp-ajustements); }
 .dmp-type.active .dmp-dot-sorties { background: var(--dmp-sorties); }
+/* Corrections : point creux, pour le distinguer du point gris d'un type désactivé */
+.dmp-dot-corrections { background: transparent; border: 2px solid var(--dash-text-sub); box-sizing: border-box; }
+.dmp-type.active .dmp-dot-corrections { background: var(--dmp-corrections); border-color: var(--dmp-corrections); }
 
 .dmp-annee { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 0.78rem; font-weight: 600; color: var(--dash-text-sub); }
 .dmp-annee select {
@@ -78,6 +82,8 @@
 .dmp-segment-entrees { background: var(--dmp-entrees); }
 .dmp-segment-ajustements { background: var(--dmp-ajustements); }
 .dmp-segment-sorties { background: var(--dmp-sorties); }
+.dmp-segment-corrections { background: var(--dmp-corrections); }
+.dmp-produit-correction { color: var(--dash-text-sub); }
 
 /* ── Détail ── */
 .dmp-detail-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; }
@@ -86,9 +92,11 @@
 .dmp-kpi { display: flex; flex-direction: column; padding: 8px 12px; border-radius: 10px; background: rgba(15, 23, 42, 0.6); min-width: 92px; }
 .dmp-kpi-label { font-size: 0.7rem; color: var(--dash-text-sub); }
 .dmp-kpi-valeur { font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.dmp-kpi-unite { font-size: 0.75rem; font-weight: 500; color: var(--dash-text-sub); }
 .dmp-kpi-entrees .dmp-kpi-valeur { color: var(--color-primary-lighter); }
 .dmp-kpi-ajustements .dmp-kpi-valeur { color: var(--dmp-ajustements); }
 .dmp-kpi-sorties .dmp-kpi-valeur { color: var(--color-rose-border); }
+.dmp-kpi-corrections .dmp-kpi-valeur { color: var(--dash-text); }
 
 .dmp-chart { min-height: 120px; }
 .dmp-chart-legende { margin: 0 0 4px; font-size: 0.75rem; color: var(--dash-text-sub); }
